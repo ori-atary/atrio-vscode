@@ -5,7 +5,8 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BriefView, NeedItem, StateFileSummary } from './types';
+import { BacklogItem, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
+import { summarise } from './summary';
 
 const MAX_BRIEFS = 400;
 
@@ -68,6 +69,19 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   const dec = decisionsForCeo(text);
   if (dec) {
     brief.decisionsForCeo = dec;
+    const items = decisionItems(text);
+    if (items.length > 1) {
+      brief.decisionItems = items;
+    }
+  }
+  const short = labelled(text, /The short version/i);
+  if (short && !/^<.*>$/.test(short.raw.trim())) {
+    brief.short = plain(short.raw, 600);
+    brief.shortSrc = { file: rel(root, file), line: short.line };
+  }
+  const defs = labelled(text, /Definitions/i);
+  if (defs && !/^<.*>$/.test(defs.raw.trim())) {
+    brief.definitions = definitionsOf(defs);
   }
   const laneFile = path.join(path.dirname(file), id, 'lanes.md');
   const lanesText = await readText(laneFile);
@@ -146,6 +160,60 @@ export async function parseBrief(root: string, file: string, text: string): Prom
 
 function stripDate(t: string): string {
   return t.replace(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?(?:,?\s*\w+)?\s*:\s*/, '');
+}
+
+/** A bold-labelled paragraph ("**The short version.** ..."), with its continuation lines. */
+export function labelled(text: string, label: RegExp): { raw: string; line: number; lines: { text: string; line: number }[] } | undefined {
+  const ls = lines(text);
+  const re = new RegExp('^\\*\\*(?:' + label.source + ')\\.?\\*\\*\\.?\\s*(.*)$', 'i');
+  for (let i = 0; i < ls.length; i++) {
+    const m = re.exec(ls[i].text);
+    if (!m) {
+      continue;
+    }
+    const out = [{ text: m[1], line: ls[i].line }];
+    for (let j = i + 1; j < ls.length && ls[j].text.trim() !== '' && !/^\*\*[^*]+\*\*/.test(ls[j].text) && !/^#/.test(ls[j].text); j++) {
+      out.push({ text: ls[j].text, line: ls[j].line });
+    }
+    return { raw: out.map((l) => l.text.trim()).join(' ').trim(), line: ls[i].line, lines: out };
+  }
+  return undefined;
+}
+
+/** "Decisions for the CEO" written as a list: one item per decision. */
+export function decisionItems(text: string, label: RegExp = /Decisions for the CEO/i): { text: string; line: number }[] {
+  const l = labelled(text, label);
+  if (!l) {
+    return [];
+  }
+  const out: { text: string; line: number }[] = [];
+  for (const x of l.lines) {
+    const m = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/.exec(x.text);
+    if (m) {
+      out.push({ text: m[1], line: x.line });
+    } else if (out.length && x.text.trim()) {
+      out[out.length - 1].text += ' ' + x.text.trim();
+    }
+  }
+  return out.map((o) => ({ text: plain(o.text, 600), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
+}
+
+/** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
+function definitionsOf(l: { raw: string; lines: { text: string; line: number }[] }): { term: string; meaning: string; line: number }[] {
+  const out: { term: string; meaning: string; line: number }[] = [];
+  const take = (s: string, line: number) => {
+    const m = /^\s*(?:[-*]\s+)?\**([^:*]{1,60}?)\**\s*(?::|\s[-–—]\s)\s*(.{3,})$/.exec(s);
+    if (m) {
+      out.push({ term: plain(m[1], 60), meaning: plain(m[2], 300), line });
+    }
+  };
+  const lineOf = (s: string) => (l.lines.find((x) => x.text.includes(s.trim().slice(0, 20))) ?? l.lines[0]).line;
+  const items = decisionItems('**Definitions.**\n' + l.lines.map((x) => x.text).join('\n'), /Definitions/i);
+  const chunks = items.length ? items.map((i) => i.text) : l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/);
+  for (const c of chunks) {
+    take(c, lineOf(c));
+  }
+  return out.slice(0, 40);
 }
 
 export function decisionsForCeo(text: string): { text: string; line: number } | undefined {
@@ -326,7 +394,8 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       if (/^<.*>$/.test(b.text.trim())) {
         continue;
       }
-      add({ id: `board:${b.line}`, question: plain(b.text, 300), askRole: 'cto', src: { file: rel(root, boardFile), line: b.line } });
+      const q = plain(b.text, 600);
+      add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs }) });
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -334,11 +403,15 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
       asked.push(b.id);
-      add({
-        id: `brief:${b.id}`,
-        question: `Brief ${b.id}: ${b.decisionsForCeo.text}`,
-        askRole: 'cto',
-        src: { file: b.src.file, line: b.decisionsForCeo.line },
+      const items = b.decisionItems ?? [b.decisionsForCeo];
+      items.forEach((d, i) => {
+        add({
+          id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
+          question: `Brief ${b.id}: ${d.text}`,
+          askRole: 'cto',
+          src: { file: b.src.file, line: d.line },
+          summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+        });
       });
     }
   }
@@ -352,7 +425,8 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         // A sentence about a brief whose question is listed from the brief itself says the same thing again.
         const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
         if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
-          add({ id: `cto:${item.line}:${n}`, question: asQuestion(plain(sentence, 280)), detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line } });
+          const q = asQuestion(plain(sentence, 280));
+          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs }) });
           n++;
         }
       }
@@ -438,4 +512,49 @@ export function briefOrder(a: BriefView, b: BriefView): number {
   const na = Number(/-(\d+)$/.exec(a.id)?.[1] ?? 0);
   const nb = Number(/-(\d+)$/.exec(b.id)?.[1] ?? 0);
   return na - nb || a.id.localeCompare(b.id);
+}
+
+/**
+ * The project's glossary: board/GLOSSARY.md where the project keeps one ("**Term**: meaning" items, or a table of
+ * term and meaning), then the Definitions of the briefs in flight. ATRIO 2.6 has no glossary file of its own; the
+ * file is the one a request to the CTO proposes, and the panel reads it the day it exists.
+ */
+export async function readGlossary(root: string, briefs: BriefView[]): Promise<GlossaryTerm[]> {
+  const out: GlossaryTerm[] = [];
+  const seen = new Set<string>();
+  const add = (term: string, meaning: string, src: { file: string; line?: number }) => {
+    const k = term.toLowerCase();
+    if (term && meaning && !seen.has(k) && out.length < 200) {
+      seen.add(k);
+      out.push({ term, meaning: meaning.charAt(0).toUpperCase() + meaning.slice(1), src });
+    }
+  };
+  for (const name of ['board/GLOSSARY.md', 'docs/glossary.md', 'GLOSSARY.md']) {
+    const file = path.join(root, ...name.split('/'));
+    const text = await readText(file, 256 * 1024);
+    if (text === null) {
+      continue;
+    }
+    const r = rel(root, file);
+    for (const tb of tables(text)) {
+      for (const row of tb.rows) {
+        if (row.cells.length >= 2 && !/^term$/i.test(row.cells[0].trim())) {
+          add(plain(row.cells[0], 60), plain(row.cells[1], 400), { file: r, line: row.line });
+        }
+      }
+    }
+    for (const l of lines(text)) {
+      const m = /^\s*[-*]\s+\*\*([^*]{1,60})\*\*\s*[:.\-–—]?\s*(.{3,})$/.exec(l.text) ?? /^\s*[-*]\s+([^:]{1,60}):\s+(.{3,})$/.exec(l.text);
+      if (m && !/^<.*>$/.test(m[2].trim())) {
+        add(plain(m[1], 60), plain(m[2], 400), { file: r, line: l.line });
+      }
+    }
+    break;
+  }
+  for (const b of briefs.filter(inFlight)) {
+    for (const d of b.definitions ?? []) {
+      add(d.term, d.meaning, { file: b.src.file, line: d.line });
+    }
+  }
+  return out;
 }

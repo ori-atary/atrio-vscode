@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { Capacity, RoleView, Snapshot, Source } from '../data/types';
+import { Capacity, GlossaryTerm, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 
@@ -52,9 +52,10 @@ export interface ViewData {
   builtAt: number;
   project: { name: string; version?: string; prefix: string; branch: string; folder: string; others: number };
   trusted: boolean;
-  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number };
+  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source }[];
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary }[];
+  glossary: GlossaryTerm[];
   inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string }[];
   inFlightMore: number;
   backlog: { num: string; level: string; title: string; size: string; src: Source }[];
@@ -140,6 +141,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       readTranscripts: settings.readTranscripts,
       delivery: settings.delivery,
       activityHours: settings.activityHours,
+      grillMe: settings.grillMe,
     },
     roles: s.roles.map((r) => ({
       ...roleCard(r),
@@ -156,7 +158,8 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
           }
         : undefined,
     })),
-    needs: s.needs.slice(0, 12).map((n) => ({ id: n.id, question: cut(n.question, 400), detail: n.detail ? cut(n.detail, 1200) : undefined, askRole: n.askRole, inferred: !!n.inferred, src: n.src })),
+    needs: s.needs.slice(0, 12).map((n) => ({ id: n.id, question: cut(n.question, 400), detail: n.detail ? cut(n.detail, 1200) : undefined, askRole: n.askRole, inferred: !!n.inferred, src: n.src, summary: n.summary })),
+    glossary: (s.glossary ?? []).slice(0, 200),
     inFlight: shown.map((b) => {
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();

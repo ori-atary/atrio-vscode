@@ -114,6 +114,29 @@ export interface NeedItem {
   src: Source;
   /** Read out of a state file's prose, not a record of a decision; the view says so. */
   inferred?: boolean;
+  /** The CEO's executive summary of it (feature and effect; What, So what, Now what). */
+  summary?: NeedSummary;
+}
+
+export interface NeedSummary {
+  /** The brief the decision belongs to: its one-line outcome as the feature's name, its short version as the effect. */
+  feature?: { name: string; impact?: string; briefId: string; src: Source };
+  /** What: the question itself. */
+  what: string;
+  /** So what: why it matters, in the record's own words. */
+  soWhat?: string;
+  /** Now what: the options, the recommended one marked. Empty for an open question. */
+  options: { label: string; recommended: boolean }[];
+  /** The record's default or recommendation, as written. */
+  recommendation?: string;
+  /** The parts cut from free words rather than read from a labelled field; the view marks them. */
+  derived: ('feature' | 'what' | 'soWhat' | 'options')[];
+}
+
+export interface GlossaryTerm {
+  term: string;
+  meaning: string;
+  src: Source;
 }
 
 export interface LaneItem {
@@ -137,6 +160,13 @@ export interface BriefView {
   /** Latest dated line of the lane file's state section. */
   latest?: { text: string; line: number };
   decisionsForCeo?: { text: string; line: number };
+  /** Each decision in "Decisions for the CEO", when the brief lists more than one. */
+  decisionItems?: { text: string; line: number }[];
+  /** "The short version": what the CEO gets and why now. */
+  short?: string;
+  shortSrc?: Source;
+  /** The full form's "Definitions": each word the brief uses in a fixed sense. */
+  definitions?: { term: string; meaning: string; line: number }[];
   /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
   listed?: boolean;
   src: Source;
@@ -215,6 +245,8 @@ export interface Snapshot {
   trusted: boolean;
   roles: RoleView[];
   needs: NeedItem[];
+  /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
+  glossary: GlossaryTerm[];
   briefs: BriefView[];
   backlog: BacklogItem[];
   backlogTotal: number;

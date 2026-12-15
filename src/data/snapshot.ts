@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { readActivity } from './activity';
-import { readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile } from './board';
+import { readBacklog, readBriefs, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { isRecord, readJson, readText } from './fsutil';
 import { MachinePaths, newestForRole, readGauge } from './gauge';
 import { worktrees } from './git';
@@ -52,6 +52,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
+  const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
 
@@ -105,6 +106,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     trusted: opts.trusted,
     roles,
     needs,
+    glossary,
     briefs,
     backlog: backlog.items.slice(0, opts.backlogTop),
     backlogTotal: backlog.total,

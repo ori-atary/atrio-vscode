@@ -11,6 +11,8 @@ function save() {
   vscodeApi.setState(ui);
 }
 
+const store = { ui, save, render: () => render() };
+
 window.addEventListener('message', (e) => {
   const m = e.data;
   if (!m) {
@@ -83,6 +85,7 @@ function render() {
   const act = document.activeElement;
   const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentDrafts();
+  clearSentAnswers(data, ui, save);
   clear(app);
   draw();
   if (keep) {
@@ -92,6 +95,7 @@ function render() {
       again.setSelectionRange(keep.a, keep.b);
     }
   }
+  focusAnswer(app, ui, save);
   if (ui.tab === 'map' && ui.sel && !explanations[ui.sel] && !asked[ui.sel]) {
     asked[ui.sel] = true;
     post({ type: 'explain', eventId: ui.sel });
@@ -505,11 +509,18 @@ function ceoPage(page) {
     page.appendChild(h('p', { class: 'muted' }, 'No record shows anything waiting on you.'));
   }
   for (const n of data.needs) {
-    page.appendChild(h('div', { class: 'card ask' },
-      h('div', { class: 'wrap' }, n.question),
-      n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
-      n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
-      h('div', { class: 'btns' }, btn('Answer', () => post({ type: 'answer', needId: n.id }), 'primary mini'), srcLink(n.src))));
+    page.appendChild(needCard(n, data, store));
   }
-  page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: Answer asks for your own words and shows them, quoted against the question, before they go to the window that asked.'));
+  page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
+  glossaryPart(page);
+}
+
+function glossaryPart(page) {
+  const g = data.glossary || [];
+  page.appendChild(h('h3', {}, 'Glossary (' + g.length + ')'));
+  if (!g.length) {
+    page.appendChild(h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.'));
+    return;
+  }
+  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, t.meaning, ' ', srcLink(t.src))])));
 }

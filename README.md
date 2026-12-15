@@ -21,10 +21,16 @@ panel, and this one does not try to be it.
 
 **The sidebar** (the ATRIO trio in the activity bar):
 
-- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on the board (`board/BOARD.md`), then the
-  "Decisions for the CEO" of each brief in flight, then lines of the CTO's state worded as a wait on you (marked
-  *inferred*, with the line they came from). **Answer** puts your words, quoting the question and its record, into
-  the window that asked.
+- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on
+  the board (`board/BOARD.md`), then the "Decisions for the CEO" of each brief in flight, then lines of the CTO's
+  state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
+  brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
+  buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
+  carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
+  question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
+- **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
+  the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
+  the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
@@ -116,6 +122,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |

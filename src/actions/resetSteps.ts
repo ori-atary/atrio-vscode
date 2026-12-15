@@ -20,7 +20,7 @@ import type { StepKind, StepRecord } from './stepRules';
 import { SAFE_RESET_TEXT, label, prepareText, refusal, saveText, warnings } from './stepRules';
 export type { StepKind, StepRecord } from './stepRules';
 import { PanelModel } from '../model';
-import { readSettings } from '../settings';
+import { DeliveryMode, readSettings } from '../settings';
 import { Deliverer, DeliveryResult } from './deliver';
 
 const WATCH_MS = 20 * 60 * 1000;
@@ -74,7 +74,7 @@ export class ResetSteps implements vscode.Disposable {
     return [...this.records];
   }
 
-  async run(kind: StepKind, seat: string, freeText?: string): Promise<StepRecord | undefined> {
+  async run(kind: StepKind, seat: string, freeText?: string, via?: DeliveryMode): Promise<StepRecord | undefined> {
     // A fresh reading: the gate below must not rest on a snapshot up to a poll old.
     const snap = await this.model.refresh('step');
     const role = snap.roles.find((r) => r.seat === seat);
@@ -112,7 +112,7 @@ export class ResetSteps implements vscode.Disposable {
     if (!text.trim()) {
       return undefined;
     }
-    const res = await this.deliverer.deliver({ role, text, purpose: label(kind, true) });
+    const res = await this.deliverer.deliver({ role, text, purpose: label(kind, true) }, via);
     return this.record(kind, role, text, res);
   }
 

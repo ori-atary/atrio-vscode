@@ -280,6 +280,11 @@
           "default": "ask",
           "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send. Text with a line break, and any text in a folder you have not trusted, goes by the clipboard only."
         },
+        "atrio.grillMe": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Add a **Grill me first** button to each decision waiting on you. It asks the role that put the question to question you on it, one hard question at a time, before you answer. It goes like any message: you see the whole text first."
+        },
         "atrio.experimental.claudePanelLink": {
           "type": "boolean",
           "default": false,

@@ -20,6 +20,7 @@ export interface Settings {
   modelSummaries: boolean;
   modelSummaryBudgetUsd: number;
   claudeCommand: string;
+  grillMe: boolean;
 }
 
 function clamp(n: number, lo: number, hi: number, fallback: number): number {
@@ -44,5 +45,6 @@ export function readSettings(): Settings {
     modelSummaries: c.get<boolean>('experimental.modelSummaries', false),
     modelSummaryBudgetUsd: clamp(c.get<number>('modelSummaryBudgetUsd', 0.25), 0.01, 5, 0.25),
     claudeCommand: c.get<string>('claudeCommand', 'claude').trim() || 'claude',
+    grillMe: c.get<boolean>('grillMe', false),
   };
 }

@@ -153,6 +153,7 @@ export class PanelModel implements vscode.Disposable {
         trusted: vscode.workspace.isTrusted,
         roles: [],
         needs: [],
+        glossary: [],
         briefs: [],
         backlog: [],
         backlogTotal: 0,

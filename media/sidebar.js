@@ -15,6 +15,8 @@ window.addEventListener('message', (e) => {
 });
 post({ type: 'ready' });
 
+const store = { ui, save: () => vscodeApi.setState(ui), render: () => render() };
+
 function toggle(key) {
   ui.open[key] = !ui.open[key];
   vscodeApi.setState(ui);
@@ -25,7 +27,22 @@ function render() {
   if (!data) {
     return;
   }
-  const d = data;
+  // Each data message redraws the view; keep the CEO's place in a text box he is typing in.
+  const act = document.activeElement;
+  const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  clearSentAnswers(data, ui, store.save);
+  draw(data);
+  if (keep) {
+    const again = app.querySelector('textarea[data-key="' + keep.key + '"]');
+    if (again) {
+      again.focus();
+      again.setSelectionRange(keep.a, keep.b);
+    }
+  }
+  focusAnswer(app, ui, store.save);
+}
+
+function draw(d) {
   clear(app);
   app.appendChild(h('div', { class: 'head' },
     h('span', { class: 'title grow ellipsis', title: d.project.name }, (d.project.version ? 'ATRIO v' + d.project.version : 'ATRIO standard')),
@@ -51,15 +68,7 @@ function render() {
     needs.appendChild(h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
   }
   for (const n of d.needs.slice(0, 6)) {
-    const open = !!ui.open['need:' + n.id];
-    needs.appendChild(h('div', { class: 'card ask' },
-      h('div', { class: 'wrap' }, n.question),
-      n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
-      open && n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
-      h('div', { class: 'btns' },
-        btn('Answer the ' + roleName(n.askRole), () => post({ type: 'answer', needId: n.id }), 'primary mini', 'Your own words, delivered to that window; you see them before they go.'),
-        n.detail ? btn(open ? 'Less' : 'More', () => toggle('need:' + n.id), 'mini') : null,
-        srcLink(n.src))));
+    needs.appendChild(needCard(n, d, store));
   }
   if (d.needs.length > 6) {
     needs.appendChild(h('button', { class: 'link small', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'and ' + (d.needs.length - 6) + ' more on the CEO page'));
@@ -142,6 +151,3 @@ function render() {
   app.appendChild(foot);
 }
 
-function roleName(kind) {
-  return { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' }[kind] || kind;
-}

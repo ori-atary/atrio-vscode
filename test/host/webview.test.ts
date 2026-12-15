@@ -163,6 +163,120 @@ suite('webview pages', () => {
     assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'cto' }, { type: 'openTab', tab: 'map' }]);
   });
 
+  test('a decision reads as an executive summary: feature and effect on top, then What, So what, Now what', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
+    assert.ok(card, 'the brief\'s decision is a summary card');
+    assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The export command');
+    assert.match(card.querySelector('.ximpact')?.textContent ?? '', /^You can hand the whole board/);
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
+    const labels = [...card.querySelectorAll('button')].map((b) => b.textContent);
+    assert.deepStrictEqual(labels.slice(0, 3), ['With the reviews', 'The briefs only (recommended)', 'Other answer']);
+    assert.ok(!labels.includes('Grill me first'), 'grill me is off by default');
+    assert.strictEqual(card.querySelector('.xdetails'), null, 'the record\'s full text folds away');
+    // A glossary term is marked, with its meaning on hover.
+    const abbr = card.querySelector('abbr.term') as HTMLElement;
+    assert.ok(abbr);
+    assert.match(abbr.getAttribute('title') ?? '', /^(Export|Brief|Lane|Gauge): /);
+    // Picking an option starts the answer with it; nothing is posted yet.
+    p.posted.length = 0;
+    (([...card.querySelectorAll('button')].find((b) => b.textContent === 'The briefs only (recommended)')) as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, []);
+    const ta = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"] textarea') as HTMLTextAreaElement;
+    assert.strictEqual(ta.value, 'The briefs only. ');
+    assert.strictEqual(doc.activeElement, ta);
+    button(p, 'Copy').click();
+    assert.deepStrictEqual(p.posted, [{ type: 'answer', needId: 'brief:demo-20261215-1', text: 'The briefs only.', via: 'clipboard' }]);
+    // Details shows the record as written.
+    button(p, 'Cancel').click();
+    const again = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
+    ([...again.querySelectorAll('button')].find((b) => b.textContent === 'Details') as HTMLElement).click();
+    const det = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"] .xdetails') as HTMLElement;
+    assert.match(det.textContent ?? '', /Options: with the reviews; the briefs only\. Default:/);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('Grill me first shows when the setting is on, and asks the host for it', () => {
+    const on = JSON.parse(JSON.stringify(sideData));
+    on.settings.grillMe = true;
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: on });
+    p.posted.length = 0;
+    button(p, 'Grill me first').click();
+    assert.strictEqual((p.posted[0] as { type: string }).type, 'grill');
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('the CEO page lists the glossary with each term\'s source', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'ceo' });
+    const doc = p.dom.window.document;
+    assert.deepStrictEqual([...doc.querySelectorAll('.glossary dt')].map((x) => x.textContent), ['Brief', 'Gauge', 'Export', 'Lane']);
+    assert.ok([...doc.querySelectorAll('h3')].some((x) => x.textContent === 'Glossary (4)'));
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('Answer opens a box under the question, not at the top of the window: typed words, Copy, Cancel', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const card = doc.querySelector('.card.ask') as HTMLElement;
+    assert.ok(card, 'a question in Needs you');
+    const answerBtn = [...card.querySelectorAll('button')].find((b) => /^(Answer the |Other answer)/.test(b.textContent ?? ''));
+    assert.ok(answerBtn);
+    p.posted.length = 0;
+    (answerBtn as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [], 'opening the box asks the host for nothing');
+    const ta = doc.querySelector('.card.ask textarea') as HTMLTextAreaElement;
+    assert.ok(ta, 'the box is inside the question\'s card');
+    assert.strictEqual(doc.activeElement, ta, 'and takes the focus');
+    button(p, 'Copy').click();
+    assert.deepStrictEqual(p.posted, [], 'an empty answer sends nothing');
+    ta.value = '  Yes, the CSV first.  ';
+    ta.dispatchEvent(new p.dom.window.Event('input'));
+    // A redraw while typing keeps the words.
+    p.send({ type: 'data', data: sideData });
+    const again = doc.querySelector('.card.ask textarea') as HTMLTextAreaElement;
+    assert.strictEqual(again.value, '  Yes, the CSV first.  ');
+    button(p, 'Copy').click();
+    const need = (sideData as { needs: { id: string }[] }).needs[0];
+    assert.deepStrictEqual(p.posted, [{ type: 'answer', needId: need.id, text: 'Yes, the CSV first.', via: 'clipboard' }]);
+    // Until a step record shows it went, the draft stays (a cancelled dialog loses nothing).
+    p.send({ type: 'data', data: sideData });
+    assert.strictEqual((doc.querySelector('.card.ask textarea') as HTMLTextAreaElement).value, '  Yes, the CSV first.  ');
+    const sent = JSON.parse(JSON.stringify(sideData));
+    sent.steps = [{ seat: 'cto', role: 'CTO', kind: 'message', text: 'The CEO, on "x" (board/a.md:1): Yes, the CSV first.', sentAt: Date.now(), outcome: 'no record expected', note: '' }];
+    p.send({ type: 'data', data: sent });
+    assert.strictEqual(doc.querySelector('.card.ask textarea'), null, 'sent: the box closes');
+    button(p, (answerBtn as HTMLElement).textContent as string).click();
+    assert.strictEqual((doc.querySelector('.card.ask textarea') as HTMLTextAreaElement).value, '', 'and the draft is gone');
+    button(p, 'Cancel').click();
+    assert.strictEqual(doc.querySelector('.card.ask textarea'), null);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('Answer on the CEO page opens the same box, with Type into its terminal when the folder is trusted', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'ceo' });
+    button(p, 'Other answer').click();
+    const ta = p.dom.window.document.querySelector('.card.ask textarea') as HTMLTextAreaElement;
+    assert.ok(ta);
+    ta.value = 'Go ahead.';
+    ta.dispatchEvent(new p.dom.window.Event('input'));
+    p.posted.length = 0;
+    button(p, 'Type into its terminal').click();
+    assert.strictEqual((p.posted[0] as { via: string }).via, 'terminal');
+    const other = JSON.parse(JSON.stringify(mainData));
+    other.settings.delivery = 'terminal';
+    const q = page('main.js');
+    q.send({ type: 'data', data: other, tab: 'ceo' });
+    button(q, 'Other answer').click();
+    assert.ok(button(q, 'Send...'), 'with a delivery setting, one Send that follows it');
+    assert.deepStrictEqual([p.errors, q.errors], [[], []]);
+  });
+
   test('main: the activity map draws the six nodes and numbered moves; a move shows its detail', () => {
     const p = page('main.js');
     p.send({ type: 'data', data: mainData, tab: 'map' });

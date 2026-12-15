@@ -368,6 +368,65 @@ suite('host: activation, views and the reset buttons', () => {
     assert.match(host.clipboard, /\(board\/[^)]+:\d+\)/);
   });
 
+  test('Answer typed in the view: Copy goes straight to the whole-text confirmation, with no box at the top', async () => {
+    const need = api.snapshot()?.needs[0];
+    assert.ok(need);
+    host.buttonAnswers = ['Copy'];
+    host.clipboard = '';
+    sidebar.webview.send({ type: 'answer', needId: need.id, text: 'Yes, the CSV first.', via: 'clipboard' });
+    for (let i = 0; i < 50 && !host.clipboard; i++) {
+      await tick();
+    }
+    assert.ok(host.clipboard.startsWith('The CEO, on "'), host.clipboard);
+    assert.ok(host.clipboard.endsWith(': Yes, the CSV first.'));
+    assert.ok(!host.prompts.some((p) => p.kind === 'inputBox' || p.kind === 'quickPick'), 'no input box and no list at the top of the window');
+    assert.ok(host.prompts.some((p) => p.kind === 'info' && /Copy/.test(p.message) === false), 'a confirmation was shown');
+  });
+
+  test('Answer typed in the view: a cancelled confirmation copies nothing; an unknown way falls back to the setting', async () => {
+    const need = api.snapshot()?.needs[0];
+    host.buttonAnswers = [undefined];
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'clipboard' });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+    }
+    assert.strictEqual(host.clipboard, 'untouched');
+    host.reset();
+    host.pickAnswers = [-1];
+    sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'rm -rf' });
+    for (let i = 0; i < 20 && !host.prompts.length; i++) {
+      await tick();
+    }
+    assert.ok(host.prompts.some((p) => p.kind === 'quickPick'), 'the setting (ask) decides');
+    assert.strictEqual(host.clipboard, 'untouched');
+  });
+
+  test('Grill me first: off by default sends nothing; on, it asks the role to question the CEO, quoting the question', async () => {
+    const need = api.snapshot()?.needs.find((n) => n.id === 'brief:demo-20261215-1');
+    assert.ok(need);
+    host.reset();
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'grill', needId: need.id });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+    }
+    assert.strictEqual(host.clipboard, 'untouched');
+    assert.deepStrictEqual(host.prompts, []);
+    host.config['atrio.grillMe'] = true;
+    try {
+      host.pickAnswers = [0];
+      host.buttonAnswers = ['Copy'];
+      sidebar.webview.send({ type: 'grill', needId: need.id });
+      for (let i = 0; i < 50 && host.clipboard === 'untouched'; i++) {
+        await tick();
+      }
+      assert.match(host.clipboard, /^The CEO, on "Whether the export includes the reviews, or the briefs only\." \(board\/briefs\/demo-20261215-1\.md:\d+\): before I answer, grill me/);
+    } finally {
+      delete host.config['atrio.grillMe'];
+    }
+  });
+
   test('Answer with no words sends nothing', async () => {
     const need = api.snapshot()?.needs[0];
     host.inputAnswers = ['   '];

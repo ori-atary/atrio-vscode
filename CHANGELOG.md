@@ -9,6 +9,19 @@
   hexagon is gone.
 - Publisher is `atriostandard`, so the extension's ID is `atriostandard.atrio-vscode`.
 
+### Decisions as an executive summary
+
+- Each decision waiting on you shows the feature and its effect on top, then What, So what and Now what, with the
+  options as buttons and the recommended one marked; the record's full text folds away under Details. Where ATRIO
+  2.6 has no labelled field for a part, it is cut from the record's words and marked with `*`.
+- You answer right under the question, in the sidebar and on the CEO page: pick an option or type your own words.
+  The confirmation that shows the whole text opens in the middle of the window, not at its top edge.
+- A brief that lists several decisions shows each one on its own.
+- A project glossary (`board/GLOSSARY.md` or `docs/glossary.md`, and the in-flight briefs' Definitions) is read, never
+  written: its terms are underlined in decisions with their meaning on hover, and listed on the CEO page.
+- `atrio.grillMe` (off by default) adds Grill me first: the role that asked questions you on the decision before you
+  answer, through the same confirmation as any message.
+
 ### The ATRIO icon always shows
 
 - The extension starts in every window, so its icon is in the activity bar even when no ATRIO project is open (it
