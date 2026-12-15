@@ -49,9 +49,9 @@ a:hover, .link:hover { text-decoration: underline; }
 section { margin-top: 10px; }
 section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .count { background: var(--badge-bg); color: var(--badge-fg); border-radius: 9px; padding: 0 6px; font-size: 0.95em; letter-spacing: 0; }
-.count.hot { background: var(--warn); color: #1e1e1e; }
+.count.hot { background: var(--vscode-activityBarBadge-background, var(--acc)); color: var(--vscode-activityBarBadge-foreground, #fff); }
 .card { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; background: var(--card); }
-.card.ask { border-left: 3px solid var(--warn); }
+.card.ask { border-left: 3px solid var(--acc); }
 .banner { border: 1px solid var(--warn); border-radius: 4px; padding: 6px 8px; margin: 6px 0; }
 .banner.bad { border-color: var(--bad); }
 .note { font-size: 0.85em; color: var(--muted); margin-top: 3px; }
@@ -200,7 +200,7 @@ abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; curso
 @media (max-width: 760px) { .board { grid-template-columns: 1fr; } }
 .bcol { border: 1px solid var(--line); border-radius: 5px; display: flex; flex-direction: column; min-height: 120px; }
 .bcol > h3 { margin: 0; padding: 7px 10px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 0.95em; }
-.blist { overflow-y: auto; max-height: calc(100vh - 210px); padding: 6px; }
+.blist { overflow-y: auto; max-height: max(260px, calc(100vh - 210px)); padding: 6px; }
 .blist:focus { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
 .bcard { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; background: var(--card); }
 .bcard.open { border-color: var(--acc); }
@@ -223,3 +223,13 @@ abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; curso
 .tips li { margin: 3px 0; }
 .link-count { border: 0; cursor: pointer; font: inherit; font-size: 0.95em; }
 section > h2 .more { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; }
+
+/* A decision folded to one line in the sidebar, and the fold control of an open one. */
+.xfold { display: flex; align-items: flex-start; gap: 6px; width: 100%; text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.xfold:hover .xfeature { text-decoration: underline; }
+.xfold:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); }
+.xfold .chev { color: var(--muted); width: 0.9em; flex: none; }
+.card.exec.folded { padding: 4px 8px; }
+.foldall { margin: -2px 0 4px; color: var(--muted); }
+.foldall .link[disabled] { color: var(--muted); cursor: default; }
+.bcard.focus { border-color: var(--vscode-focusBorder, var(--acc)); box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--acc)); }

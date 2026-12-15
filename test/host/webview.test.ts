@@ -108,7 +108,7 @@ suite('webview pages', () => {
     p.send({ type: 'data', data: sideData });
     assert.deepStrictEqual(p.errors, []);
     const t = p.text();
-    for (const want of ['Needs you', 'CTO', 'Architect', 'Team Lead', '42%', '57%', 'In flight', 'Backlog', 'demo-20261215-1']) {
+    for (const want of ['Needs you', 'CTO', 'Architect', 'Team Lead', '42%', '57%', 'In flight', 'Backlog', '20261215-1']) {
       assert.ok(t.includes(want), `the sidebar shows '${want}'`);
     }
     assert.ok(p.dom.window.document.querySelectorAll('.gauge, .bar, [class*="gauge"]').length >= 3, 'three gauge bars');
@@ -167,12 +167,13 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
+    button(p, 'Expand all').click();
     const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
     assert.ok(card, 'the brief\'s decision is a summary card');
     assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The export command');
     assert.match(card.querySelector('.ximpact')?.textContent ?? '', /^You can hand the whole board/);
     assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
-    const labels = [...card.querySelectorAll('button')].map((b) => b.textContent);
+    const labels = [...card.querySelectorAll('button:not(.xfold)')].map((b) => b.textContent);
     assert.deepStrictEqual(labels.slice(0, 3), ['With the reviews', 'The briefs only (recommended)', 'Other answer']);
     assert.ok(!labels.includes('Grill me first'), 'grill me is off by default');
     assert.strictEqual(card.querySelector('.xdetails'), null, 'the record\'s full text folds away');
@@ -203,6 +204,7 @@ suite('webview pages', () => {
     on.settings.grillMe = true;
     const p = page('sidebar.js');
     p.send({ type: 'data', data: on });
+    button(p, 'Expand all').click();
     p.posted.length = 0;
     button(p, 'Grill me first').click();
     assert.strictEqual((p.posted[0] as { type: string }).type, 'grill');
@@ -222,6 +224,7 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
+    button(p, 'Expand all').click();
     const card = doc.querySelector('.card.ask') as HTMLElement;
     assert.ok(card, 'a question in Needs you');
     const answerBtn = [...card.querySelectorAll('button')].find((b) => /^(Answer the |Other answer)/.test(b.textContent ?? ''));
@@ -312,14 +315,14 @@ suite('webview pages', () => {
     const cols = [...doc.querySelectorAll('.bcol')].map((c) => c.querySelector('h3')?.firstChild?.textContent);
     assert.deepStrictEqual(cols, ['Backlog', 'In progress', 'Done']);
     const prog = doc.querySelector('.bcol[data-col="progress"]') as HTMLElement;
-    assert.ok(prog.textContent?.includes('demo-20261215-1'));
+    assert.ok(prog.textContent?.includes('#9'), 'the backlog row the brief does keeps its own id');
     assert.ok(prog.textContent?.includes('in review'));
     const card = prog.querySelector('.bsum') as HTMLElement;
     card.click();
     const open = doc.querySelector('.bcol[data-col="progress"] .bcard.open') as HTMLElement;
     assert.ok(open, 'the card opened');
     const kv = [...open.querySelectorAll('.kv .k')].map((k) => k.textContent);
-    for (const k of ['Stage', 'Given', 'Briefed', 'Open for']) {
+    for (const k of ['Stage', 'Brief', 'Given', 'Briefed', 'Open for']) {
       assert.ok(kv.includes(k), `details show ${k}: ${kv.join(', ')}`);
     }
     assert.ok([...open.querySelectorAll('button.link')].some((b) => b.textContent === 'lane file'));
@@ -372,6 +375,84 @@ suite('webview pages', () => {
     button(p, 'Board').click();
     button(p, '?').click();
     assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'board' }, { type: 'openTab', tab: 'help' }]);
+  });
+
+  test('sidebar: each decision is one line until opened; Expand all and Collapse all; the choice survives a refresh', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const id = 'brief:demo-20261215-1';
+    const card = () => doc.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement;
+    assert.ok(card().classList.contains('folded'), 'folded by default');
+    assert.strictEqual(card().querySelectorAll('.xlabel').length, 0, 'no What, So what, Now what while folded');
+    assert.match(card().textContent ?? '', /The export command · You can hand the whole board/);
+    (card().querySelector('.xfold') as HTMLElement).click();
+    assert.ok(!card().classList.contains('folded'));
+    assert.deepStrictEqual([...card().querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
+    p.send({ type: 'data', data: sideData });
+    assert.ok(!card().classList.contains('folded'), 'a refresh keeps it open');
+    const again = page('sidebar.js', p.state());
+    again.send({ type: 'data', data: sideData });
+    assert.ok(!(again.dom.window.document.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement).classList.contains('folded'), 'and so does a reload');
+    button(p, 'Collapse all').click();
+    assert.strictEqual(doc.querySelectorAll('.card.exec:not(.folded)').length, 0);
+    button(p, 'Expand all').click();
+    assert.strictEqual(doc.querySelectorAll('.card.exec.folded').length, 0);
+    assert.strictEqual(doc.querySelectorAll('.count.hot').length, 1);
+    assert.deepStrictEqual(p.posted.filter((m) => (m as { type: string }).type !== 'ready'), [], 'folding asks the host for nothing');
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('sidebar: a backlog or in-flight item opens the Board on its card; the Board opens it, marks it and clears a filter that hides it', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const items = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Backlog'))?.querySelectorAll('.item') ?? [];
+    assert.ok(items.length > 0);
+    p.posted.length = 0;
+    (items[0] as HTMLElement).click();
+    const key = (sideData as { backlog: { key: string }[] }).backlog[0].key;
+    assert.ok(/^row:/.test(key));
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'board', focus: key }], 'not the raw .md line');
+    const flying = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('In flight'))?.querySelector('.item') as HTMLElement;
+    p.posted.length = 0;
+    flying.click();
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'board', focus: 'row:9' }], 'the brief in flight opens the row it does');
+
+    const m = page('main.js');
+    m.send({ type: 'data', data: mainData, tab: 'board' });
+    const f = m.dom.window.document.querySelector('input.filter') as HTMLInputElement;
+    f.value = 'nothing like it';
+    f.dispatchEvent(new m.dom.window.Event('input'));
+    const scrolled: string[] = [];
+    (m.dom.window.HTMLElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: HTMLElement) { scrolled.push(this.dataset.key ?? ''); };
+    m.send({ type: 'data', data: mainData, tab: 'board', focus: 'row:9' });
+    assert.deepStrictEqual(scrolled, ['row:9'], 'scrolled into view, once');
+    const md = m.dom.window.document;
+    const card = md.querySelector('.bcard[data-key="row:9"]') as HTMLElement;
+    assert.ok(card, 'the filter that hid it is cleared');
+    assert.ok(card.classList.contains('focus') && card.classList.contains('open'), 'marked and open');
+    assert.strictEqual(md.querySelectorAll('.bcard.focus').length, 1);
+    assert.strictEqual((md.querySelector('input.filter') as HTMLInputElement).value, '');
+    m.send({ type: 'data', data: mainData });
+    assert.ok((md.querySelector('.bcard[data-key="row:9"]') as HTMLElement).classList.contains('focus'), 'a refresh keeps the mark');
+    assert.deepStrictEqual(scrolled, ['row:9'], 'and does not scroll again');
+    assert.deepStrictEqual([p.errors, m.errors], [[], []]);
+  });
+
+  test('main: an empty Backlog column says why when the backlog file has open rows', () => {
+    const none = JSON.parse(JSON.stringify(mainData));
+    none.board = none.board.filter((c: { column: string }) => c.column !== 'backlog');
+    none.backlogOpenRows = 3;
+    const p = page('main.js');
+    p.send({ type: 'data', data: none, tab: 'board' });
+    const t = p.dom.window.document.querySelector('.bcol[data-col="backlog"]')?.textContent ?? '';
+    assert.match(t, /board\/BACKLOG\.md has 3 open rows, and each is tied to a brief that is in progress or done/);
+    none.backlogOpenRows = 0;
+    const q = page('main.js');
+    q.send({ type: 'data', data: none, tab: 'board' });
+    assert.match(q.dom.window.document.querySelector('.bcol[data-col="backlog"]')?.textContent ?? '', /holds no open row/);
+    assert.deepStrictEqual([p.errors, q.errors], [[], []]);
   });
 
   test('main: the open tab and role tabs survive a reload through the saved state', () => {

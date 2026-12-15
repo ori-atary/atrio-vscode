@@ -32,6 +32,10 @@ export interface PanelApi {
   sidebarData(): ViewData | undefined;
   mainData(): ViewData | undefined;
   mainTab(): string | undefined;
+  /** The last Board card the main panel was asked to bring into view. */
+  mainFocus(): string | undefined;
+  /** Opens a main tab as the sidebar does, with a Board card to bring into view (for the screenshots). */
+  openTab(tab: string, focus?: string): void;
   statusText(): string | undefined;
   setDeliveryUi(ui: DeliveryUi): void;
   steps(): ResetSteps | undefined;
@@ -111,6 +115,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     sidebarData: () => undefined,
     mainData: () => undefined,
     mainTab: () => undefined,
+    mainFocus: () => undefined,
+    openTab: () => undefined,
     statusText: () => undefined,
     setDeliveryUi: () => undefined,
     steps: () => undefined,
@@ -300,6 +306,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   api.sidebarData = () => sidebar.lastPosted;
   api.mainData = () => main.lastPosted;
   api.mainTab = () => (main.isOpen ? main.currentTab : undefined);
+  api.mainFocus = () => main.lastFocus;
+  api.openTab = (tab, focus) => main.show(tab, focus);
   api.statusText = () => status.item.text;
   api.setDeliveryUi = (ui) => {
     deliverer.ui = ui;

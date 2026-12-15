@@ -2,6 +2,19 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### The Board reads ATRIO's own board; the sidebar opens it; a calmer Needs you
+
+- A backlog row is tied to a brief only when the record says that brief does it (a Brief column, `(brief <id>)`, or
+  the brief naming the item in its frontmatter or title). Before, any brief id in a row moved it, so on ATRIO's own
+  board a row that cited the brief a finding came from was shown as done, and a brief cited by several rows showed
+  more than once. Now each row is one card, keeps its own id and title, and names its brief in its details.
+- An empty Backlog column says why, and the panel's log lists how the board was read.
+- Clicking a Backlog or In flight item in the sidebar opens the Board on its card, opened and marked, instead of
+  the backlog file's line. A redraw keeps where each column was scrolled.
+- In the sidebar each decision waiting on you is one line until you open it, with Expand all and Collapse all; the
+  panel remembers which you opened. The count and the card edge use the theme's own accent, not the warning colour.
+- The editor tabs no longer start with a hexagon.
+
 ### Board, Help, and a shorter sidebar
 
 - A Board tab in the middle of the window: Backlog, In progress (with its stage in the work cycle) and Done, each

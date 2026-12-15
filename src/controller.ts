@@ -20,7 +20,7 @@ export type Intent =
   | { type: 'message'; seat: string; text?: string }
   | { type: 'answer'; needId: string; text?: string; via?: string }
   | { type: 'grill'; needId: string }
-  | { type: 'openTab'; tab: string }
+  | { type: 'openTab'; tab: string; focus?: string }
   | { type: 'explain'; eventId: string }
   | { type: 'summarize'; eventId: string }
   | { type: 'openCeoPage' }
@@ -36,7 +36,7 @@ const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
 
 export class Controller {
   /** Set by the main panel so the sidebar can open its tabs. */
-  openTab: (tab: string) => void = () => undefined;
+  openTab: (tab: string, focus?: string) => void = () => undefined;
   /** The extension's own version, for a bug report's details. */
   extVersion = 'unknown';
   private readonly explained = new Map<string, Explanation>();
@@ -87,7 +87,9 @@ export class Controller {
           return await this.grill(String(m.needId));
         case 'openTab':
           if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
-            this.openTab(m.tab);
+            // A card on the Board to bring into view: its key, as the view model gave it.
+            const focus = m.tab === 'board' && typeof m.focus === 'string' && /^(row|brief):[A-Za-z0-9._#-]{1,80}$/.test(m.focus) ? m.focus : undefined;
+            this.openTab(m.tab, focus);
           }
           return;
         case 'explain':

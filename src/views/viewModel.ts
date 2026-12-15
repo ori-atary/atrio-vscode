@@ -58,10 +58,14 @@ export interface ViewData {
   needsTotal: number;
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary }[];
   glossary: GlossaryTerm[];
-  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string }[];
+  /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
+  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
   inFlightMore: number;
-  backlog: { num: string; level: string; title: string; size: string; src: Source }[];
+  /** key: the item's card on the Board, which the sidebar opens; absent when the Board has no cards. */
+  backlog: { num: string; level: string; title: string; size: string; src: Source; key?: string }[];
   backlogTotal: number;
+  /** Open rows in board/BACKLOG.md as written, before any is tied to a brief: the Board explains an empty Backlog with it. */
+  backlogOpenRows: number;
   backlogAccepted: number;
   /** The Board's cards, every column; the editor tab draws them all, the sidebar a few. */
   board: BoardCard[];
@@ -168,13 +172,15 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     inFlight: shown.map((b) => {
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
-      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file };
+      const card = (s.board ?? []).find((c) => c.brief === b.id || c.key === 'brief:' + b.id);
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
     // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
     // an item whose brief is in flight is in progress, not backlog.
     ...sidebarBacklog(s, settings.backlogTop),
     backlogAccepted: s.backlogAccepted ?? 0,
+    backlogOpenRows: s.backlogTotal,
     board: (s.board ?? []).slice(0, 400).map((c) => ({ ...c, title: cut(c.title, 200), budget: c.budget ? cut(c.budget, 200) : undefined, measured: c.measured ? cut(c.measured, 160) : undefined })),
     activity: s.activity.slice(-MAX_EVENTS),
     activityNote: s.activityNote,
@@ -195,7 +201,7 @@ function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'b
   }
   const open = s.board.filter((c) => c.column === 'backlog');
   return {
-    backlog: open.slice(0, Math.max(0, Math.min(top ?? 4, 20))).map((c) => ({ num: c.id, level: c.level ?? '', title: cut(c.title, 200), size: c.size ?? '', src: c.src })),
+    backlog: open.slice(0, Math.max(0, Math.min(top ?? 4, 20))).map((c) => ({ num: c.id, level: c.level ?? '', title: cut(c.title, 200), size: c.size ?? '', src: c.src, key: c.key })),
     backlogTotal: open.length,
   };
 }

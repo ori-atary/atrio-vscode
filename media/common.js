@@ -328,8 +328,30 @@ function withTerms(text, glossary) {
  * and any caveat fold away under Details. A part cut from free words, not read from a labelled field, is marked.
  * `store` is { ui, save, render }; `who` names the button that opens the answer box.
  */
-function needCard(n, d, store, who) {
+/**
+ * Whether a decision shows whole. In the sidebar a decision is one line until the CEO opens it (opts.fold); the
+ * choice is kept per decision across refreshes. One being answered always shows whole.
+ */
+function needUnfolded(n, ui) {
+  return ui.answering === n.id || !!(ui.fold && ui.fold[n.id]);
+}
+
+function setFold(ids, open, store) {
+  store.ui.fold = store.ui.fold || {};
+  for (const id of ids) {
+    if (open) {
+      store.ui.fold[id] = true;
+    } else {
+      delete store.ui.fold[id];
+    }
+  }
+  store.save();
+  store.render();
+}
+
+function needCard(n, d, store, opts) {
   const ui = store.ui;
+  const fold = !!(opts && opts.fold);
   const sm = n.summary || { what: n.question, options: [], derived: ['what'] };
   const derived = (part) => (sm.derived || []).indexOf(part) >= 0;
   const mark = (part) => (derived(part) ? h('span', { class: 'derived', title: 'Cut from the record\'s own words: the record has no labelled field for this.' }, ' *') : null);
@@ -371,8 +393,18 @@ function needCard(n, d, store, who) {
       d.settings.grillMe ? btn('Grill me first', () => post({ type: 'grill', needId: n.id }), 'mini', 'Asks the ' + roleName(n.askRole) + ' to question you on this decision, one hard question at a time, before you answer. You see the whole text first.') : null),
   );
 
+  const line = sm.feature ? sm.feature.name + (sm.feature.impact ? ' \u00b7 ' + sm.feature.impact : '') : sm.what;
+  if (fold && !needUnfolded(n, ui)) {
+    return h('div', { class: 'card ask exec folded', 'data-need': n.id },
+      h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => setFold([n.id], true, store) },
+        h('span', { class: 'chev' }, '\u25b8'),
+        h('span', { class: 'grow ellipsis' },
+          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, sm.what),
+          sm.feature && sm.feature.impact ? h('span', { class: 'muted' }, ' \u00b7 ' + sm.feature.impact) : null)));
+  }
   return h('div', { class: 'card ask exec', 'data-need': n.id },
-    head,
+    fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
+      h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
     row('What', [withTerms(sm.what, g), mark('what')]),
     row('So what', sm.soWhat ? [withTerms(sm.soWhat, g), mark('soWhat')] : h('span', { class: 'muted' }, 'The record gives no reason.')),
     row('Now what', nowWhat),

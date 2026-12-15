@@ -21,9 +21,13 @@ window.addEventListener('message', (e) => {
   if (m.type === 'data') {
     data = m.data;
     if (m.tab) {
+      if (m.tab === 'board' && typeof m.focus === 'string') {
+        focusCard(m.focus);
+      }
       openTab(m.tab, true);
     }
     render();
+    scrollToFocus();
   } else if (m.type === 'tab') {
     openTab(m.tab, false);
   } else if (m.type === 'explanation') {
@@ -42,6 +46,38 @@ function openTab(tab, quiet) {
   post({ type: 'tabShown', tab });
   if (!quiet) {
     render();
+  }
+}
+
+/** The sidebar opened a card: show it on the Board, open and marked, even where the filter would hide it. */
+function focusCard(key) {
+  ui.boardFocus = key;
+  ui.boardOpen = ui.boardOpen || {};
+  ui.boardOpen[key] = true;
+  const c = (data && data.board || []).find((x) => x.key === key);
+  const filter = (ui.boardFilter || '').trim().toLowerCase();
+  if (c && filter && !(c.id + ' ' + c.title + ' ' + c.stage).toLowerCase().includes(filter)) {
+    ui.boardFilter = '';
+  }
+  ui.scrollTo = key;
+  save();
+}
+
+function scrollToFocus() {
+  if (!ui.scrollTo || ui.tab !== 'board') {
+    return;
+  }
+  const el = [...app.querySelectorAll('.bcard')].find((x) => x.dataset.key === ui.scrollTo);
+  ui.scrollTo = null;
+  save();
+  if (el) {
+    if (el.scrollIntoView) {
+      el.scrollIntoView({ block: 'center' });
+    }
+    const b = el.querySelector('.bsum');
+    if (b) {
+      b.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -77,6 +113,8 @@ function pickPair(k) {
   render();
 }
 
+let drawnTab = null;
+
 function render() {
   if (!data) {
     return;
@@ -86,8 +124,20 @@ function render() {
   const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentDrafts();
   clearSentAnswers(data, ui, save);
+  // A redraw keeps where the CEO had scrolled each Board column and the page.
+  const same = drawnTab === ui.tab;
+  const scrolls = same ? [...app.querySelectorAll('.bcol')].map((c) => [c.dataset.col, c.querySelector('.blist') ? c.querySelector('.blist').scrollTop : 0]) : [];
+  const pageY = same ? (document.scrollingElement || document.documentElement).scrollTop : 0;
+  drawnTab = ui.tab;
   clear(app);
   draw();
+  for (const [col, top] of scrolls) {
+    const l = app.querySelector('.bcol[data-col="' + col + '"] .blist');
+    if (l) {
+      l.scrollTop = top;
+    }
+  }
+  (document.scrollingElement || document.documentElement).scrollTop = pageY;
   if (keep) {
     const again = app.querySelector('[data-key="' + keep.key + '"]');
     if (again) {
@@ -153,9 +203,9 @@ function tabBar() {
   const tab = (id, label, closable) => h('button', { class: 'tab' + (ui.tab === id ? ' on' : ''), role: 'tab', 'aria-selected': String(ui.tab === id), onclick: () => openTab(id) },
     label,
     closable ? h('span', { class: 'x', title: 'Close', onclick: (e) => { e.stopPropagation(); closeTab(id); } }, '\u00d7') : null);
-  bar.appendChild(tab('map', '\u2b21 Activity map'));
-  bar.appendChild(tab('timeline', '\u2b21 Timeline'));
-  bar.appendChild(tab('board', '\u2b21 Board'));
+  bar.appendChild(tab('map', 'Activity map'));
+  bar.appendChild(tab('timeline', 'Timeline'));
+  bar.appendChild(tab('board', 'Board'));
   for (const t of ui.roles) {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && r.pct !== null && r.pct !== undefined ? ' ' + r.pct + '%' : ''), true));
@@ -576,7 +626,7 @@ function boardPage(page) {
     const mine = boardSort(shown.filter((c) => c.column === col.id), ui.boardSort);
     const list = h('div', { class: 'blist', tabindex: '0', 'aria-label': col.label });
     if (!mine.length) {
-      list.appendChild(h('p', { class: 'muted small' }, filter ? 'Nothing matches.' : col.id === 'progress' ? 'No brief is in flight.' : col.id === 'done' ? 'Nothing accepted on record.' : 'The backlog holds no open item.'));
+      list.appendChild(h('p', { class: 'muted small' }, filter ? 'Nothing matches.' : col.id === 'progress' ? 'No brief is in flight.' : col.id === 'done' ? 'Nothing accepted on record.' : emptyBacklog()));
     }
     for (const c of mine) {
       list.appendChild(boardCard(c));
@@ -588,13 +638,22 @@ function boardPage(page) {
   page.appendChild(h('p', { class: 'note' }, 'Read from board/BACKLOG.md and the briefs; the panel never writes them. ATRIO gives work a budget in tokens (or the unit the installation profile names), not in hours, so "Given" and "Took" are in that unit. Days are calendar days from a card\'s date to its acceptance, or to today while it is open. A date marked "git" is the day git recorded, because the record itself holds none.'));
 }
 
+/** Why the Backlog column is empty: no open row at all, or every open row tied to a brief that is under way or done. */
+function emptyBacklog() {
+  const n = data.backlogOpenRows || 0;
+  if (!n) {
+    return 'board/BACKLOG.md holds no open row in a table with an Item column.';
+  }
+  return 'board/BACKLOG.md has ' + plural(n, 'open row') + ', and each is tied to a brief that is in progress or done, so it shows there. The panel\'s log (Help, then Show the panel\'s log) lists how the board was read.';
+}
+
 function boardCard(c) {
   const open = !!ui.boardOpen[c.key];
   const when = c.column === 'done'
     ? (c.closed ? 'accepted ' + c.closed : 'accepted') + (c.days !== undefined ? ', ' + plural(c.days, 'day') : '')
     : c.opened ? (c.column === 'progress' ? 'since ' : 'added ') + c.opened + (c.days !== undefined && c.column === 'progress' ? ', ' + plural(c.days, 'day') : '') : '';
-  const box = h('div', { class: 'bcard' + (open ? ' open' : ''), 'data-key': c.key });
-  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), onclick: () => { ui.boardOpen[c.key] = !open; save(); render(); } },
+  const box = h('div', { class: 'bcard' + (open ? ' open' : '') + (ui.boardFocus === c.key ? ' focus' : ''), 'data-key': c.key });
+  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), onclick: () => { ui.boardOpen[c.key] = !open; if (ui.boardFocus !== c.key) { ui.boardFocus = null; } save(); render(); } },
     h('div', { class: 'row' },
       h('span', { class: 'id mono' }, c.id),
       c.level ? h('span', { class: 'lvl ' + c.level }, c.level) : null,
@@ -608,6 +667,7 @@ function boardCard(c) {
     const row = (k, v) => { if (v) { kv.appendChild(h('span', { class: 'k' }, k)); kv.appendChild(h('span', {}, v)); } };
     row('Stage', c.stage);
     row('Level, size', [c.level, c.size].filter(Boolean).join(', '));
+    row('Brief', c.brief);
     row('Class', c.cls);
     row('Given', c.budget || 'no estimate on record');
     row('Took', c.measured || (c.column === 'done' ? 'no measured cost on record' : null));

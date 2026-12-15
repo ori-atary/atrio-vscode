@@ -76,12 +76,21 @@ function draw(d) {
   }
 
   // Needs you: the sidebar is the essence, the first few; the CEO page holds them all.
+  // Each decision is one line (its feature and effect) until opened, so a long list stays calm to read.
   const needs = h('section', {}, sectionHead('Needs you', TOP, d.needsTotal ?? d.needs.length, 'ceo', d.needs.length ? ' hot' : ''));
+  const top = d.needs.slice(0, TOP);
   if (!d.needs.length) {
     needs.appendChild(h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
+  } else {
+    const ids = top.map((n) => n.id);
+    const allOpen = top.every((n) => needUnfolded(n, ui));
+    needs.appendChild(h('div', { class: 'foldall small' },
+      h('button', { class: 'link', 'aria-pressed': String(allOpen), onclick: () => setFold(ids, true, store), disabled: allOpen ? '' : null }, 'Expand all'),
+      ' \u00b7 ',
+      h('button', { class: 'link', onclick: () => setFold(ids, false, store), disabled: top.some((n) => needUnfolded(n, ui)) ? null : '' }, 'Collapse all')));
   }
-  for (const n of d.needs.slice(0, TOP)) {
-    needs.appendChild(needCard(n, d, store));
+  for (const n of top) {
+    needs.appendChild(needCard(n, d, store, { fold: true }));
   }
   app.appendChild(needs);
 
@@ -120,7 +129,7 @@ function draw(d) {
     fl.appendChild(h('p', { class: 'muted small' }, 'No brief is open.'));
   }
   for (const b of d.inFlight.slice(0, TOP)) {
-    fl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
+    fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), onclick: () => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })) },
       h('div', { class: 'grow' },
         h('div', { class: 'ellipsis' }, h('span', { class: 'id' }, b.id.replace(/^[a-z]+-/, '')), ' \u00b7 ', b.title),
         h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
@@ -135,7 +144,7 @@ function draw(d) {
     bl.appendChild(h('p', { class: 'muted' }, 'No open item on the backlog.'));
   }
   for (const b of d.backlog) {
-    bl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
+    bl.appendChild(h('div', { class: 'item', title: b.title + (b.key ? '\nOpens it on the Board' : ''), onclick: () => (b.key ? post({ type: 'openTab', tab: 'board', focus: b.key }) : post({ type: 'open', src: b.src })) },
       h('span', { class: 'lvl ' + b.level }, b.level || '?'),
       h('span', { class: 'id' }, b.num),
       h('span', { class: 'grow ellipsis' }, b.title),

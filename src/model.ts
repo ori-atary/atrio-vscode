@@ -154,7 +154,7 @@ export class PanelModel implements vscode.Disposable {
         roles: [],
         needs: [],
         glossary: [],
-      board: [],
+        board: [],
         briefs: [],
         backlog: [],
         backlogTotal: 0,
@@ -174,6 +174,15 @@ export class PanelModel implements vscode.Disposable {
     if (key !== this.currentKey) {
       this.currentKey = key;
       this.opts.log.appendLine(`[model] rebuilt (${reason}, ${ms} ms)`);
+      if (snap.ok) {
+        // How the board was read, for a report when a column looks wrong.
+        const n = (c: string) => snap.board.filter((x) => x.column === c).length;
+        const tied = snap.board.filter((x) => x.brief).length;
+        this.opts.log.appendLine(
+          `[board] board/BACKLOG.md: ${snap.backlogTotal} open rows, ${snap.backlogAccepted ?? 0} accepted; ${snap.briefs.length} briefs; ` +
+            `${tied} rows tied to a brief; Board: ${n('backlog')} backlog, ${n('progress')} in progress, ${n('done')} done`,
+        );
+      }
       this.changed.fire(snap);
     }
     return snap;

@@ -171,6 +171,8 @@ export interface BriefView {
   listed?: boolean;
   /** The budget as the brief states it: its grant in frontmatter, or the sentence of "Status and authority" naming it. */
   budget?: string;
+  /** The backlog items the brief says it does: its frontmatter's backlog or item(s) list, or "(backlog item N)" in its title. */
+  items?: string[];
   /** The date of the CTO's acceptance, as the acceptance part writes it. */
   acceptedOn?: string;
   acceptSrc?: Source;
@@ -188,7 +190,7 @@ export interface BacklogRow {
   cls?: string;
   estimate?: { central?: string; buffered?: string };
   measured?: string;
-  /** A brief id the row cites ("brief `demo-20261215-1`"). */
+  /** The brief that does the row, when the row says so: a Brief column, "(brief <id>)", or the id alone in brackets at its end. */
   briefId?: string;
   accepted: boolean;
   src: Source;
@@ -196,10 +198,12 @@ export interface BacklogRow {
 
 export type BoardColumn = 'backlog' | 'progress' | 'done';
 
-/** One card on the Board: a backlog row, a brief, or both joined by the id the row cites. */
+/** One card on the Board: a backlog row (with the brief that does it, when one says so), or a brief no row names. */
 export interface BoardCard {
+  /** The brief that does this item, when the record names one. */
+  brief?: string;
   key: string;
-  /** The brief id, or the backlog row's id. */
+  /** The backlog row's id, or the brief id for a brief no row names. */
   id: string;
   title: string;
   column: BoardColumn;

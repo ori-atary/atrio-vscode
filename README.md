@@ -23,7 +23,6 @@ panel, and this one does not try to be it.
 with a count, such as **4 of 6**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
 refresh button and **?** for help.
 
-
 - **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on
   the board (`board/BOARD.md`), then the "Decisions for the CEO" of each brief in flight, then lines of the CTO's
   state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
@@ -31,6 +30,8 @@ refresh button and **?** for help.
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
   carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
   question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
+  In the sidebar each decision is one line, its feature and effect, until you open it; **Expand all** and
+  **Collapse all** open or fold them together, and the panel remembers which you opened.
 - **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
   the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
   the CEO page. The panel reads it and never writes it.
@@ -39,9 +40,10 @@ refresh button and **?** for help.
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
-  its lanes and their latest state line. The count opens the Board.
+  its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
 - **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
-  progress counts there and not here. The count opens the Board.
+  progress counts there and not here. Click one to open the Board on its card, opened and marked. The count opens
+  the Board.
 
 **The editor tabs:**
 
@@ -63,6 +65,10 @@ refresh button and **?** for help.
   the unit the installation profile names), never hours, and the calendar days from the brief to its acceptance, or
   to today while it is open. ATRIO 2.6 records no date on a backlog line, so a date the panel took from git is
   marked *git*. Each row links to its brief, its lane file, its report and its backlog line. The Board only reads.
+  A backlog row is one card. It is tied to a brief only when the record says that brief does it: a **Brief** column,
+  `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
+  in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
+  that names no row is a card of its own. When the Backlog column is empty, it says why.
 - **The CEO page.** Every decision waiting on you in full, the project's glossary, and a link to the page the CTO
   keeps for you, on record in `board/BOARD.md` or the CTO's state file.
 - **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this

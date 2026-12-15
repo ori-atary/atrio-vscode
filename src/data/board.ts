@@ -83,6 +83,10 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   if (defs && !/^<.*>$/.test(defs.raw.trim())) {
     brief.definitions = definitionsOf(defs);
   }
+  const items = briefItems(head?.text ?? '', fm.fields);
+  if (items.length) {
+    brief.items = items;
+  }
   const budget = briefBudget(text, fm.fields);
   if (budget) {
     brief.budget = budget;
@@ -342,6 +346,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
     // ATRIO's backlog keeps an accepted item with its measured cost beside the estimate (STANDARD §10).
     const iMeasured = h.findIndex((x) => /^measured\b/.test(x));
     const iClass = h.findIndex((x) => x === 'class');
+    const iBrief = h.findIndex((x) => x === 'brief');
     const iCentral = h.findIndex((x) => /^estimate\b.*central|^central\b/.test(x));
     const iBuffered = h.findIndex((x) => /^estimate\b.*buffer|^buffered\b/.test(x));
     const iEstimate = iCentral < 0 ? h.findIndex((x) => /^estimate\b/.test(x)) : -1;
@@ -358,7 +363,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
       const empty = (v: string) => !v || /^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(v);
       const bold = /\*\*([^*]+)\*\*/.exec(raw);
       const isAcc = !empty(measured) || /^\s*~~.*~~\s*$/.test(raw);
-      const cited = /\b([a-z][a-z0-9]*-\d{8}-\d+)\b/.exec(raw);
+      const cited = ownBrief(raw, iBrief >= 0 ? cell(iBrief) : '');
       const central = plain(cell(iCentral >= 0 ? iCentral : iEstimate), 40);
       const buffered = plain(cell(iBuffered), 40);
       rows.push({
@@ -642,4 +647,49 @@ export async function readGlossary(root: string, briefs: BriefView[]): Promise<G
     }
   }
   return out;
+}
+
+
+const BRIEF_ID = '[a-z][a-z0-9]*-\\d{8}-\\d+';
+
+/**
+ * The brief a backlog row says does it: a Brief column, "(brief <id>)" or "(brief <id>, accepted)", or the id alone in
+ * brackets at the end of the item. Any other id in the row is a reference, such as the brief a finding came from.
+ */
+export function ownBrief(item: string, briefCell: string): RegExpExecArray | null {
+  const col = new RegExp('^`?(' + BRIEF_ID + ')`?$').exec(plain(briefCell, 80));
+  if (col) {
+    return col;
+  }
+  return (
+    new RegExp('\\(brief\\s+`?(' + BRIEF_ID + ')`?(?:\\s*,\\s*(?:accepted|in flight|in review|merged|held|blocked|done|reported))?\\s*\\)', 'i').exec(item) ??
+    new RegExp('\\(`?(' + BRIEF_ID + ')`?\\)\\s*\\**\\s*$').exec(item.trim())
+  );
+}
+
+/**
+ * The backlog items a brief says it does. Only the brief's own claim counts: a frontmatter list (`backlog: [1, 1b]`,
+ * `item: 33`, `items: 3, 4`) or "backlog item(s) N" in its title. An id named in a backlog row is often only where a
+ * finding came from, so the row's mention alone does not tie it to the brief.
+ */
+export function briefItems(heading: string, fields: Record<string, string>): string[] {
+  const out: string[] = [];
+  const add = (v: string) => {
+    for (const m of v.matchAll(/(?:^|[\s\[,(#])#?([A-Za-z]{0,6}-?\d{1,5}[a-z]?)(?=$|[\s\],).;:])/g)) {
+      if (!out.includes(m[1])) {
+        out.push(m[1]);
+      }
+    }
+  };
+  for (const k of ['backlog', 'item', 'items', 'backlog_item', 'backlog_items']) {
+    if (fields[k]) {
+      add(' ' + fields[k].replace(/[\[\]]/g, ' '));
+    }
+  }
+  const t = /\bbacklog items?\s+((?:#?[A-Za-z]{0,6}-?\d{1,5}[a-z]?(?:\s*(?:,|and|&)\s*)?)+)/i.exec(heading);
+  if (t) {
+    add(' ' + t[1].replace(/\band\b|&/g, ','));
+  }
+  // "(backlog item 74, P0)": the level beside the number is not an item.
+  return out.filter((x) => !/^p\d$/i.test(x)).slice(0, 20);
 }

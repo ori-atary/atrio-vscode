@@ -19,21 +19,31 @@ export interface BoardDates {
 
 export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number, dates?: BoardDates): BoardCard[] {
   const today = new Date(now).toISOString().slice(0, 10);
-  const byId = new Map(briefs.filter((b) => !b.consult).map((b) => [b.id, b]));
+  const live = briefs.filter((b) => !b.consult);
+  const byId = new Map(live.map((b) => [b.id, b]));
+  // A brief claims the backlog items it does, in its title or its frontmatter ("backlog item 74", "backlog: [1, 2]").
+  const claims = new Map<string, BriefView>();
+  for (const b of live) {
+    for (const it of b.items ?? []) {
+      const k = itemKey(it);
+      const had = claims.get(k);
+      // The latest brief on an item is the one that tells where it stands.
+      if (!had || (b.date ?? '') >= (had.date ?? '')) {
+        claims.set(k, b);
+      }
+    }
+  }
   const used = new Set<string>();
   const cards: BoardCard[] = [];
 
   for (const r of rows) {
-    const b = r.briefId ? byId.get(r.briefId) : undefined;
+    // A row belongs to a brief only when the row says so ("(brief <id>)") or the brief claims the row. An id the row
+    // only mentions, such as the brief a finding came from, is a reference and moves nothing.
+    const b = (r.briefId ? byId.get(r.briefId) : undefined) ?? (r.num ? claims.get(itemKey(r.num)) : undefined);
+    const card = fromRow(r, dates);
     if (b) {
       used.add(b.id);
-    }
-    const card = b ? fromBrief(b, dates) : fromRow(r, dates);
-    if (b) {
-      card.level = r.level || undefined;
-      card.size = r.size || undefined;
-      card.cls = card.cls ?? r.cls;
-      card.links.push({ label: 'backlog line', src: r.src });
+      joinBrief(card, b, dates);
     }
     // The backlog's estimate is what the item was given; the brief's budget is the fallback.
     if (r.estimate) {
@@ -48,8 +58,8 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     }
     cards.push(card);
   }
-  for (const b of briefs) {
-    if (!b.consult && !used.has(b.id)) {
+  for (const b of live) {
+    if (!used.has(b.id)) {
       cards.push(fromBrief(b, dates));
     }
   }
@@ -63,6 +73,30 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     }
   }
   return cards.slice(0, MAX_CARDS);
+}
+
+/** How a backlog item number is compared: "#74", "74" and " 74 " are the same item. */
+export function itemKey(n: string): string {
+  return n.trim().replace(/^#/, '').toLowerCase();
+}
+
+/** A backlog row done by a brief keeps its own number and title, and takes where it stands from the brief. */
+function joinBrief(card: BoardCard, b: BriefView, dates?: BoardDates): void {
+  const from = fromBrief(b, dates);
+  card.brief = b.id;
+  card.column = from.column;
+  card.stage = from.stage;
+  card.cls = card.cls ?? from.cls;
+  card.budget = from.budget;
+  card.measured = from.measured;
+  // The row's own day stays: the item waited in the backlog before it was briefed.
+  if (!card.opened && from.opened) {
+    card.opened = from.opened;
+    card.openedFrom = from.openedFrom;
+  }
+  card.closed = from.closed;
+  card.closedFrom = from.closedFrom;
+  card.links.push(...from.links);
 }
 
 function fromRow(r: BacklogRow, dates?: BoardDates): BoardCard {

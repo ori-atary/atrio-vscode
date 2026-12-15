@@ -42,7 +42,7 @@ function project26(): string {
 }
 
 suite('the Board', () => {
-  test('a 2.6 backlog: rows join their briefs; columns, stages, given and took, dates and days', async () => {
+  test('a 2.6 backlog: rows join the briefs that do them; columns, stages, given and took, dates and days', async () => {
     const root = project26();
     try {
       const briefs = await readBriefs(root);
@@ -51,12 +51,13 @@ suite('the Board', () => {
       const cards = buildBoard(briefs, bl.rows ?? [], NOW);
       const by = (id: string) => cards.find((c) => c.id === id);
       assert.deepStrictEqual(cards.map((c) => [c.id, c.column]), [
-        ['ll-20261214-1', 'done'],
+        ['LL-1', 'done'],
         ['LL-4', 'backlog'],
-        ['ll-20261216-3', 'progress'],
+        ['LL-3', 'progress'],
         ['LL-5', 'backlog'],
       ]);
-      const done = by('ll-20261214-1');
+      const done = by('LL-1');
+      assert.strictEqual(done?.brief, 'll-20261214-1', 'the row keeps its id and names the brief that did it');
       assert.strictEqual(done?.title, 'Import ledger entries from a CSV file');
       assert.strictEqual(done?.budget, '180k central, 260k buffered');
       assert.strictEqual(done?.measured, '170k');
@@ -64,12 +65,13 @@ suite('the Board', () => {
       assert.strictEqual(done?.closedFrom, 'record');
       assert.strictEqual(done?.days, 1);
       assert.strictEqual(done?.level, 'P0');
-      const going = by('ll-20261216-3');
+      const going = by('LL-3');
       assert.strictEqual(going?.stage, 'blocked');
       assert.strictEqual(going?.cls, 'high-assurance');
       assert.strictEqual(going?.days, 1, 'open for a day by today');
       assert.ok(going?.links.some((l) => l.label === 'lane file' && l.src.file === 'board/briefs/ll-20261216-3/lanes.md'));
-      assert.ok(going?.links.some((l) => l.label === 'backlog line'));
+      assert.strictEqual(going?.src.file, 'board/BACKLOG.md', 'the card opens on its backlog line');
+      assert.strictEqual(going?.brief, 'll-20261216-3');
       assert.strictEqual(by('LL-4')?.stage, 'ranked');
       assert.strictEqual(by('LL-5')?.budget, undefined, 'a template placeholder is no estimate');
     } finally {
@@ -106,7 +108,7 @@ suite('the Board', () => {
       const briefs = await readBriefs(root);
       const bl = await readBacklog(root);
       const cards = buildBoard(briefs, bl.rows ?? [], NOW, { backlogLines: new Map([[6, '2026-12-10']]), briefFiles: new Map() });
-      assert.strictEqual(cards.find((c) => c.id === 'll-20261216-3')?.budget, 'The budget is 400k tokens central.');
+      assert.strictEqual(cards.find((c) => c.id === 'LL-3')?.budget, 'The budget is 400k tokens central.');
       const later = cards.find((c) => c.id === 'LL-9');
       assert.strictEqual(later?.opened, '2026-12-10');
       assert.strictEqual(later?.openedFrom, 'git');
@@ -134,11 +136,57 @@ suite('the Board', () => {
       const cards = buildBoard(briefs, bl.rows ?? [], NOW);
       const col = (c: string) => cards.filter((x) => x.column === c).map((x) => x.id);
       assert.deepStrictEqual(col('backlog'), ['#12', '#7', '#3', '#21']);
-      assert.deepStrictEqual(col('progress'), ['demo-20261215-1']);
+      assert.deepStrictEqual(col('progress'), ['#9']);
       assert.ok(col('done').includes('demo-20261214-5'));
-      assert.strictEqual(cards.find((c) => c.id === 'demo-20261215-1')?.stage, 'in review');
+      assert.strictEqual(cards.find((c) => c.id === '#9')?.stage, 'in review');
+      assert.strictEqual(cards.find((c) => c.id === '#9')?.brief, 'demo-20261215-1');
       assert.strictEqual(cards.find((c) => c.id === 'demo-20261214-5')?.closed, '2026-12-14');
       assert.ok(!cards.some((c) => c.title.includes('unranked finding')), 'a finding waiting for its rank is not on the board');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('ATRIO main\'s own board: a row that only mentions a brief stays in the Backlog; a brief that names its item moves it; one card per row', async () => {
+    // The shape of ATRIO's own board/BACKLOG.md and briefs on main (December 2026): the older "| # | P | Item | Size |"
+    // table, rows that cite the brief a finding came from, and briefs that name their item in the title.
+    const root = tmp('boardmain-');
+    const b = (p: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true });
+      fs.writeFileSync(path.join(root, p), text);
+    };
+    try {
+      b('board/BACKLOG.md', [
+        '# Backlog',
+        '',
+        '**In flight:** `atrio-20261215-1`.',
+        '',
+        '**Accepted:** items 1 to 3 (brief `atrio-20261211-1`).',
+        '',
+        '| # | P | Item | Size |',
+        '|---|---|---|---|',
+        '| 22 | P2 | **A worker\'s merge can stall** (brief `atrio-20261213-4`: a worker ran into it while merging). The fix is a retry. | S |',
+        '| 23 | P2 | **The guard names the rule it applied.** Found in brief `atrio-20261213-4` and again in `atrio-20261214-7`. | S |',
+        '| 74 | P0 | **The machine\'s forbidden command forms.** | M |',
+        '| 78 | P1 | **The CEO\'s new README.** | S |',
+        '| 80 | P3 | **A later item.** | S |',
+        '',
+      ].join('\n'));
+      b('board/briefs/atrio-20261213-4.md', '---\nid: atrio-20261213-4\nkind: brief\ndate: 2026-12-13\n---\n# Brief atrio-20261213-4: merges that are faster\n\n## Product acceptance (CTO), 2026-12-13 20:00\n**Accepted.**\n');
+      b('board/briefs/atrio-20261214-7.md', '---\nid: atrio-20261214-7\nkind: brief\ndate: 2026-12-14\n---\n# Brief atrio-20261214-7: the before-baseline\n\n## Product acceptance (CTO), 2026-12-14 21:00\n**Accepted.**\n');
+      b('board/briefs/atrio-20261215-1.md', '---\nid: atrio-20261215-1\nkind: brief\ndate: 2026-12-15\n---\n# Brief atrio-20261215-1: the forbidden command forms, refused by the guard (backlog item 74, P0)\n');
+      b('board/briefs/atrio-20261215-2.md', '---\nid: atrio-20261215-2\nkind: brief\ndate: 2026-12-15\n---\n# Brief atrio-20261215-2: the CEO\'s new README (backlog item 78)\n\n## Product acceptance (CTO), 2026-12-15 08:53\n**Accepted.**\n');
+      const briefs = await readBriefs(root);
+      assert.deepStrictEqual(briefs.find((x) => x.id === 'atrio-20261215-1')?.items, ['74'], 'the level beside the number is not an item');
+      const bl = await readBacklog(root);
+      const cards = buildBoard(briefs, bl.rows ?? [], NOW);
+      const col = (c: string) => cards.filter((x) => x.column === c).map((x) => x.id);
+      assert.deepStrictEqual(col('backlog'), ['#22', '#23', '#80'], 'a brief a row only mentions moves nothing');
+      assert.deepStrictEqual(col('progress'), ['#74']);
+      assert.deepStrictEqual(col('done'), ['#78', 'atrio-20261213-4', 'atrio-20261214-7']);
+      assert.strictEqual(cards.find((c) => c.id === '#74')?.brief, 'atrio-20261215-1');
+      assert.strictEqual(cards.find((c) => c.id === '#78')?.title, 'The CEO\'s new README', 'the row keeps its own title');
+      assert.strictEqual(new Set(cards.map((c) => c.key)).size, cards.length, 'no card twice');
     } finally {
       cleanup(root);
     }

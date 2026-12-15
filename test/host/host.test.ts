@@ -454,8 +454,14 @@ suite('host: activation, views and the reset buttons', () => {
     sidebar.webview.send({ type: 'openTab', tab: 'javascript:alert(1)' });
     await tick();
     assert.strictEqual(api.mainTab(), 'board');
+    sidebar.webview.send({ type: 'openTab', tab: 'board', focus: 'row:9' });
+    await tick();
+    assert.strictEqual(api.mainFocus(), 'row:9', 'the card to bring into view goes with the tab');
+    sidebar.webview.send({ type: 'openTab', tab: 'board', focus: 'row:"><img src=x>' });
+    await tick();
+    assert.strictEqual(api.mainFocus(), 'row:9', 'a key that is not a card key is dropped');
     const board = api.mainData()?.board ?? [];
-    assert.ok(board.some((c) => c.column === 'progress' && c.id === 'demo-20261215-1'));
+    assert.ok(board.some((c) => c.column === 'progress' && c.brief === 'demo-20261215-1'));
   });
 
   test('Answer with no words sends nothing', async () => {
