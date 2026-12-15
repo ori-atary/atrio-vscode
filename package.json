@@ -3,7 +3,7 @@
   "displayName": "ATRIO for VS Code",
   "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the recent activity and the next five days. It writes no file and sends nothing for you.",
   "version": "0.1.0",
-  "publisher": "atrio",
+  "publisher": "atriostandard",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -61,7 +61,7 @@
         {
           "id": "atrio",
           "title": "ATRIO",
-          "icon": "media/hex.svg"
+          "icon": "media/atrio.svg"
         }
       ]
     },
@@ -71,7 +71,7 @@
           "type": "webview",
           "id": "atrio.sidebar",
           "name": "Organisation",
-          "icon": "media/hex.svg",
+          "icon": "media/atrio.svg",
           "when": "atrio.active || config.atrio.projectFolder"
         }
       ]

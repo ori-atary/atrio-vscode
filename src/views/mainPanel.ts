@@ -68,7 +68,11 @@ export class MainPanel implements vscode.Disposable {
 
   private attach(panel: vscode.WebviewPanel): void {
     this.panel = panel;
-    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'hex.svg');
+    // A tab icon is drawn as an image, not tinted by the theme, so it has a colour per theme.
+    panel.iconPath = {
+      light: vscode.Uri.joinPath(this.extensionUri, 'media', 'atrio-light.svg'),
+      dark: vscode.Uri.joinPath(this.extensionUri, 'media', 'atrio-dark.svg'),
+    };
     panel.webview.html = shell(panel.webview, this.extensionUri, 'main.js', 'ATRIO', 'main');
     this.setVisible(panel.visible);
     this.panelSubs.push(
