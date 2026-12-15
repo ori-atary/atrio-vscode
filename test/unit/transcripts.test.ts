@@ -1,6 +1,8 @@
 import * as assert from 'assert';
-import { findTranscript, isHarnessText, parseLines, readTranscriptView } from '../../src/data/transcripts';
-import { NOW, SID, cleanup, makeMachine } from '../helpers';
+import * as fs from 'fs';
+import * as path from 'path';
+import { findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd } from '../../src/data/transcripts';
+import { NOW, SID, cleanup, makeMachine, tmp } from '../helpers';
 
 suite('transcripts', () => {
   let machine: string;
@@ -38,12 +40,44 @@ suite('transcripts', () => {
     assert.deepStrictEqual(v.subAgents, []);
   });
 
-  test('calls made before a compaction are forgotten', () => {
+  test('foreground calls made before a compaction are forgotten; a background agent runs on across it', () => {
     const lines = [
       { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: {} }] } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Agent', input: { run_in_background: true } }] } },
       { type: 'system', subtype: 'compact_boundary' },
     ].map((x) => JSON.stringify(x)).join('\n');
-    assert.strictEqual(parseLines(lines).toolUses.length, 0);
+    assert.deepStrictEqual(parseLines(lines).toolUses.map((u) => u.id), ['b']);
+  });
+
+  test('a task notification ends the background agent it names, though its file is still fresh', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(NOW - 60_000).toISOString();
+      const call = (id: string, prompt: string) => ({ type: 'tool_use', id, name: 'Agent', input: { description: prompt, prompt, subagent_type: 'atrio-worker', run_in_background: true } });
+      const note = (id: string, status: string) =>
+        `<task-notification>\n<task-id>${id.slice(-4)}</task-id>\n<tool-use-id>${id}</tool-use-id>\n<task-type>local_agent</task-type>\n<status>${status}</status>\n<summary>Agent done</summary>\n</task-notification>`;
+      fs.writeFileSync(
+        file,
+        [
+          { type: 'assistant', timestamp: at, message: { content: [call('toolu_1', 'Build lane R1'), call('toolu_2', 'Build lane R2')] } },
+          { type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'Async agent launched successfully.' }, { type: 'tool_result', tool_use_id: 'toolu_2', content: 'Async agent launched successfully.' }] } },
+          { type: 'user', timestamp: at, message: { content: note('toolu_1', 'completed') } },
+        ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+      );
+      fs.mkdirSync(path.join(dir, 'tl-session', 'subagents'), { recursive: true });
+      for (const [n, prompt] of [['1', 'Build lane R1'], ['2', 'Build lane R2']]) {
+        fs.writeFileSync(path.join(dir, 'tl-session', 'subagents', `agent-${n}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, message: { role: 'user', content: prompt } }) + '\n');
+      }
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => a.title), ['Build lane R2']);
+      assert.ok(!v.messages.some((m) => /task-notification/.test(m.text)), 'the notification is the harness, not a message');
+      assert.strictEqual(taskEnd(note('toolu_9', 'running')), undefined);
+      assert.strictEqual(taskEnd(note('toolu_9', 'failed')), 'toolu_9');
+      assert.strictEqual(taskEnd('Build lane R1'), undefined);
+    } finally {
+      cleanup(dir);
+    }
   });
 
   test('a cut or broken line is skipped, not fatal', () => {

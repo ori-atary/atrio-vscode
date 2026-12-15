@@ -391,6 +391,21 @@ suite('host: activation, views and the reset buttons', () => {
     await new Promise((r) => setTimeout(r, 100));
     assert.ok(sidebar.webview.posted.length > posts);
   });
+
+  test('a new gauge reading shows within seconds, not at the next poll: the quick look sees the file\'s new time', async () => {
+    const file = path.join(machine, 'roleopt-state', `${SID.tl}.json`);
+    const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+    await new Promise((r) => setTimeout(r, 2300)); // one quick look first, to learn the file's time
+    st.pct = 57;
+    st.reading = { ...(st.reading ?? {}), at: Date.now() / 1000 };
+    fs.writeFileSync(file, JSON.stringify(st));
+    const end = Date.now() + 4500;
+    while (Date.now() < end && !host.log.some((l) => /a file outside the folder changed/.test(l))) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(host.log.some((l) => /rebuilt \(a file outside the folder changed/.test(l)), 'rebuilt on the quick look');
+    assert.strictEqual(api.snapshot()?.roles.find((r) => r.seat === 'tl')?.gauge?.pct, 57);
+  });
 });
 
 suite('host: shutting down', () => {

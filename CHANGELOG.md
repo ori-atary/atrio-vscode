@@ -2,6 +2,24 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### Second live run: a pseudo organisation
+
+A small made-up project (`demo/pseudo_org.py`) set up with ATRIO 2.6's own board and gauge, driven through a two-brief
+work cycle in a real VS Code on Linux while the panel watched (`test/integration/live/`). Fixed from what it showed:
+
+- Background workers and reviewers now show as finished when Claude Code's task notification arrives, instead of
+  staying "running" for minutes; the false "sub-agents still run" warning before Save and Safe reset is gone.
+- A compaction no longer drops background agents that still run.
+- A new gauge reading shows within about two seconds while a panel view is visible (it could take ten).
+- The Team Lead's report to the CTO is mapped as Report, Team Lead to CTO (it showed as a plan to the workers), and
+  commits made in the same second keep their order.
+- Backlog items accepted with a measured cost (ATRIO's template keeps them on the backlog) are no longer listed as
+  open; the sidebar says how many it left out.
+- Lanes written as "R1 sums: ..." are read; Needs you no longer repeats a question that a brief record already asks,
+  and keeps brief ids in their own case.
+- A role's page shows its window size and where that number comes from (installation profile or the project's
+  `.claude/roleopt.json`).
+
 ### Live test and polish
 
 Run in a real VS Code on Linux against ATRIO's own board (v2.6), a sample project and broken or very large ones.

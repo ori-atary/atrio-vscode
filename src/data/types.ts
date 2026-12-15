@@ -14,6 +14,8 @@ export interface Capacity {
   window?: number;
   compactsAt?: number;
   source?: string;
+  /** The gauge's own word on where the numbers came from, e.g. "profile value not set". */
+  note?: string;
 }
 
 export interface GaugeReading {
@@ -154,6 +156,7 @@ export type EventKind =
   | 'Brief update'
   | 'Accepted'
   | 'Plan'
+  | 'Report'
   | 'Consult'
   | 'Review'
   | 'Merged'
@@ -215,6 +218,8 @@ export interface Snapshot {
   briefs: BriefView[];
   backlog: BacklogItem[];
   backlogTotal: number;
+  /** Accepted rows the backlog keeps for their measured cost; not listed. */
+  backlogAccepted?: number;
   activity: ActivityEvent[];
   activityNote?: string;
   timeline: TimelineView;

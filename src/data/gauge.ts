@@ -41,7 +41,7 @@ export function parseGauge(data: unknown, label: string): GaugeReading | undefin
     pct: pct === undefined ? null : Math.max(0, Math.min(100, pct)),
     readAt: readAt === undefined ? undefined : readAt * 1000,
     usedTokens: num(reading.used),
-    capacity: cap ? { window: num(cap.window), compactsAt: num(cap.compacts_at), source: str(cap.source) } : undefined,
+    capacity: cap ? { window: num(cap.window), compactsAt: num(cap.compacts_at), source: str(cap.source), note: str(cap.note) } : undefined,
     handedOff: data.handed_off === true,
     handedOffAt: handedOffAt === undefined ? undefined : handedOffAt * 1000,
     fired: Array.isArray(data.fired) ? data.fired.filter((x): x is string => typeof x === 'string') : [],

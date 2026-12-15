@@ -63,10 +63,26 @@ export function isHarnessText(text: string): boolean {
   return HARNESS_TEXT.test(text) || text.startsWith('Caveat: The messages below were generated');
 }
 
+/**
+ * The tool call a task notification reports as ended, or undefined. Claude Code tells the window that a background
+ * task is over with a user line of the form <task-notification> <task-id>..</task-id> <tool-use-id>..</tool-use-id>
+ * ... <status>completed</status>; the tool-use id is the Agent call that started it.
+ */
+export function taskEnd(text: string): string | undefined {
+  if (!/^\s*<task-notification>/.test(text)) {
+    return undefined;
+  }
+  const id = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(text)?.[1]?.trim();
+  const status = /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim().toLowerCase();
+  return id && status && /^(completed|failed|killed|stopped|error)$/.test(status) ? id : undefined;
+}
+
 export interface ParsedTail {
   messages: TranscriptMessage[];
   toolUses: ToolUse[];
   results: Set<string>;
+  /** Background calls whose end Claude Code reported in a task notification (completed, failed, killed, stopped). */
+  ended: Set<string>;
   compactions: number;
   lastAt?: number;
   model?: string;
@@ -76,6 +92,7 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
   const messages: TranscriptMessage[] = [];
   const toolUses: ToolUse[] = [];
   const results = new Set<string>();
+  const ended = new Set<string>();
   let compactions = 0;
   let lastAt: number | undefined;
   let model: string | undefined;
@@ -99,8 +116,13 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
     }
     if (rec.type === 'system' && rec.subtype === 'compact_boundary') {
       compactions++;
-      // A call made before the compaction cannot still be waited on by the context after it.
-      toolUses.length = 0;
+      // A foreground call made before the compaction cannot still be waited on by the context after it. A
+      // background agent goes on running across the compaction, so it stays.
+      for (let i = toolUses.length - 1; i >= 0; i--) {
+        if (toolUses[i].input.run_in_background !== true) {
+          toolUses.splice(i, 1);
+        }
+      }
       continue;
     }
     if (rec.isSidechain === true || rec.isMeta === true) {
@@ -132,12 +154,16 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
         }
       }
       const t = visibleText(msg.content).trim();
+      const end = taskEnd(t);
+      if (end) {
+        ended.add(end);
+      }
       if (t && !isHarnessText(t)) {
         messages.push({ who: 'user', text: t, at: Number.isNaN(at) ? undefined : at });
       }
     }
   }
-  return { messages: messages.slice(-maxMessages), toolUses, results, compactions, lastAt, model };
+  return { messages: messages.slice(-maxMessages), toolUses, results, ended, compactions, lastAt, model };
 }
 
 function agentKind(type: string | undefined): SubAgent['kind'] {
@@ -235,6 +261,13 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     // without one (a crash or a closed window leaves no result behind).
     const fresh = u.at === undefined || opts.now - u.at < STALE_CALL_MS;
     const pendingForeground = !background && !parsed.results.has(u.id) && fresh;
+    if (background && parsed.ended.has(u.id)) {
+      // Claude Code said it is over; its file stays fresh for a few minutes but nothing runs any more.
+      if (f) {
+        matched.add(f.file);
+      }
+      continue;
+    }
     if (!f && !pendingForeground) {
       continue;
     }

@@ -60,3 +60,17 @@ Run in a real VS Code against ATRIO's own board, the first board with weeks of r
   a sentence ends and the next starts with a capital.
 - A raw git error ("fatal: ambiguous argument") reaches the user on a new repository. The panel says what is missing
   and where the branch name comes from.
+
+## From the second live run (December 2026)
+
+A pseudo organisation on ATRIO 2.6, written in ATRIO's own formats, with the panel watching in a real VS Code:
+
+- A background agent's end does not arrive as a tool result. Claude Code writes a task notification later, as a user
+  line. Reading only tool results kept finished workers "running" until a timeout and raised a false warning.
+- A compaction ends foreground tool calls, not background ones. Dropping both lost agents that were still working.
+- Files outside the folder (gauge, transcripts) have no watcher. A slow poll made a gauge change take up to ten
+  seconds to show; a quick look at the known files' times, only while a view is visible, brings it to about two.
+- ATRIO's templates keep accepted items on the backlog with their measured cost. A reader that lists every row
+  shows finished work as open.
+- The same question can sit in a brief record and in the CTO's state. Needs you should list it once.
+

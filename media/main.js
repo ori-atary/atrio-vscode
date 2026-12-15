@@ -456,6 +456,7 @@ function rolePage(page, seat) {
     h('span', { class: 'k' }, 'Compactions seen'), h('span', {}, String(r.compactions)),
     h('span', { class: 'k' }, 'Gauge read'), h('span', {}, r.readAt ? clock(r.readAt) + ' (' + ago(r.readAt, data.builtAt) + ')' : '-'),
     h('span', { class: 'k' }, 'Hand-over line'), h('span', {}, r.lineAt + '% (notice at ' + r.soonAt + '%)'),
+    r.windowSize ? h('span', { class: 'k' }, 'Window size') : null, r.windowSize ? h('span', {}, r.windowSize) : null,
     h('span', { class: 'k' }, 'Its hand-over'), h('span', { class: 'mono' }, '/' + r.oldtonew),
     r.model ? h('span', { class: 'k' }, 'Model') : null, r.model ? h('span', {}, r.model) : null));
   if (r.seatSrc) {

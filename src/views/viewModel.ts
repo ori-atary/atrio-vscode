@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { RoleView, Snapshot, Source } from '../data/types';
+import { Capacity, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 
@@ -29,7 +29,8 @@ export interface RoleCard {
   compactions: number;
   oldtonew: string;
   seatSrc?: Source;
-  gaugeNote?: string;
+  /** The window size the gauge measures against, and where that number came from, in words. */
+  windowSize?: string;
 }
 
 export interface RoleDetail extends RoleCard {
@@ -58,6 +59,7 @@ export interface ViewData {
   inFlightMore: number;
   backlog: { num: string; level: string; title: string; size: string; src: Source }[];
   backlogTotal: number;
+  backlogAccepted: number;
   activity: Snapshot['activity'];
   activityNote?: string;
   timeline: Snapshot['timeline'];
@@ -74,6 +76,24 @@ const MAX_EVENTS = 60;
 
 function cut(s: string, n = MAX_TEXT): string {
   return s.length > n ? s.slice(0, n) + '...' : s;
+}
+
+/** "400k tokens, compacts at 65%, from the project's .claude/roleopt.json (...)": what a percent is a percent of. */
+export function windowSize(c: Capacity | undefined): string | undefined {
+  if (!c || !c.window) {
+    return undefined;
+  }
+  const size = c.window >= 1000 ? `${Math.round(c.window / 1000)}k tokens` : `${c.window} tokens`;
+  const at = c.compactsAt ? `, compacts at ${c.compactsAt}%` : '';
+  const from =
+    c.source === 'profile'
+      ? ', from the installation profile'
+      : c.source === 'legacy'
+        ? `, from the project's .claude/roleopt.json${c.note === 'profile value not set' ? ' (the installation profile sets no value for this seat yet)' : ''}`
+        : c.source
+          ? `, from ${c.source}`
+          : '';
+  return size + at + from;
 }
 
 export function roleCard(r: RoleView): RoleCard {
@@ -100,7 +120,7 @@ export function roleCard(r: RoleView): RoleCard {
     compactions: r.transcript?.compactions ?? 0,
     oldtonew: r.oldtonew,
     seatSrc: r.seatSrc,
-    gaugeNote: g?.capacity?.source ? `capacity from ${g.capacity.source}` : undefined,
+    windowSize: windowSize(g?.capacity),
   };
 }
 
@@ -145,6 +165,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     inFlightMore: Math.max(0, flying.length - shown.length),
     backlog: s.backlog.map((b) => ({ num: b.num, level: b.level, title: cut(b.title, 200), size: b.size, src: b.src })),
     backlogTotal: s.backlogTotal,
+    backlogAccepted: s.backlogAccepted ?? 0,
     activity: s.activity.slice(-MAX_EVENTS),
     activityNote: s.activityNote,
     timeline: s.timeline,

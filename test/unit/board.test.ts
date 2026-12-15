@@ -1,7 +1,10 @@
 import * as assert from 'assert';
 import { briefOrder, decisionsForCeo, inFlight, isAccepted, readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile, sentencesOf } from '../../src/data/board';
 import { BriefView } from '../../src/data/types';
-import { cleanup, makeProject } from '../helpers';
+import * as fs from 'fs';
+import * as path from 'path';
+import { windowSize } from '../../src/views/viewModel';
+import { cleanup, makeProject, tmp } from '../helpers';
 
 suite('board records', () => {
   let root: string;
@@ -94,5 +97,58 @@ suite('board records', () => {
 
   test('decisions for the CEO: none when the paragraph says none', () => {
     assert.strictEqual(decisionsForCeo('**Decisions for the CEO.** None.\n'), undefined);
+  });
+});
+
+// The forms ATRIO 2.6's own templates give a fresh project (atrio_adopt.py board), as a live run wrote them.
+suite('board records in ATRIO 2.6 template form', () => {
+  let root: string;
+  const put = (rel: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  };
+  suiteSetup(() => {
+    root = tmp('template-board');
+    put('board/BACKLOG.md', [
+      '# Backlog', '', '## P1', '',
+      '| Id | Item | Size | Class | Estimate central | Estimate buffered | Measured |',
+      '|---|---|---|---|---|---|---|',
+      '| LL-1 | Import entries from a CSV file (brief ll-1, accepted) | M | standard | 180k | 260k | 170k |',
+      '| LL-2 | A monthly summary report (brief ll-2) | M | standard | 150k | 220k | |',
+      '| LL-3 | Currency per entry | L | high-assurance | 400k | 600k | - |', '',
+    ].join('\n'));
+    put('board/briefs/ll-2.md', '---\nid: ll-2\nkind: brief\n---\n# Brief ll-2: a monthly summary report\n\n**Decisions for the CEO.** Whether empty months show as zero.\n');
+    put('board/briefs/ll-2/lanes.md', '# Lanes of brief ll-2\n\n## Lane states\n- R1 sums: in flight, .worktrees/ll-2-sums.\n- R2 command: waits on R1.\n');
+    put('board/state/cto.md', '# State of the CTO\n\n## Work in flight, with agent task ids and brief ids\n- ll-2 (LL-2, monthly summary): brief out to the TL; one question waits for the CEO.\n- ll-9 waits for him: a go on the release.\n');
+  });
+  suiteTeardown(() => cleanup(root));
+
+  test('an accepted row, with its measured cost written, stays in the file but is not open work', async () => {
+    const bl = await readBacklog(root);
+    assert.deepStrictEqual(bl.items.map((i) => i.num), ['LL-2', 'LL-3']);
+    assert.strictEqual(bl.total, 2);
+    assert.strictEqual(bl.accepted, 1);
+  });
+
+  test('lanes named "R1 sums:" in the lane states, each with its own state', async () => {
+    const b = (await readBriefs(root)).find((x) => x.id === 'll-2') as BriefView;
+    assert.deepStrictEqual(b.lanes.map((l) => [l.name, l.state]), [
+      ['R1', 'in flight, .worktrees/ll-2-sums.'],
+      ['R2', 'waits on R1.'],
+    ]);
+  });
+
+  test('a state line that only repeats a brief\'s own question is not a second need; an id keeps its case', async () => {
+    const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
+    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:ll-2', needs[1]?.id]);
+    assert.strictEqual(needs.length, 2);
+    assert.match(needs[1].question, /^ll-9 waits for him/);
+  });
+
+  test('the window size says what a percent is a percent of, and where the number came from', () => {
+    assert.strictEqual(windowSize({ window: 400_000, compactsAt: 65, source: 'legacy', note: 'profile value not set' }),
+      "400k tokens, compacts at 65%, from the project's .claude/roleopt.json (the installation profile sets no value for this seat yet)");
+    assert.strictEqual(windowSize({ window: 1_000_000, compactsAt: 90, source: 'profile' }), '1000k tokens, compacts at 90%, from the installation profile');
+    assert.strictEqual(windowSize(undefined), undefined);
   });
 });

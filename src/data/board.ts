@@ -108,10 +108,14 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const latest = items[items.length - 1];
     const merged = all.some((x) => /^Merged\b/i.test(x.heading) || /^Report\b/i.test(x.heading));
     // A state bullet labelled with a lane ("**I:** merged ...", "Lane I: ...") names that lane too.
-    const labelOf = (t: string) => {
-      const m = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:/.exec(t)?.[1];
-      return m && !/^\d{3,}/.test(m) ? m : undefined;
+    // Also "R1 sums: merged": a short lane code with a digit, then up to three words naming it.
+    const LABEL = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+    const NAMED = /^\*{0,2}(?:Lane\s+)?([A-Z]{1,3}\d{1,3})(?:\s+[a-z][\w-]*){1,3}\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+    const labelMatch = (t: string) => {
+      const m = LABEL.exec(t) ?? NAMED.exec(t);
+      return m && !/^\d{3,}/.test(m[1]) ? m : undefined;
     };
+    const labelOf = (t: string) => labelMatch(t)?.[1];
     for (const b of items) {
       const lab = labelOf(b.text);
       if (lab) {
@@ -126,7 +130,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const useHead = head && (!mine || head.line > mine.line);
       brief.lanes.push({
         name,
-        state: useHead ? head.state : mine ? firstSentence(labelOf(mine.text) ? mine.text.replace(/^\*{0,2}(?:Lane\s+)?[A-Z0-9][\w.-]{0,11}\*{0,2}\s*:\s*(?:\*\*\s*)?/, '') : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
+        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? mine.text.slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
@@ -169,6 +173,8 @@ export interface Backlog {
   inFlight?: { ids: string[]; line: number };
   items: BacklogItem[];
   total: number;
+  /** Rows the CTO marked accepted (a measured cost written beside the estimate), which stay on the backlog. */
+  accepted?: number;
 }
 
 /** The backlog's ranked rows, in the order the CTO wrote them (STANDARD §13: the file is in rank order). */
@@ -194,12 +200,15 @@ export async function readBacklog(root: string): Promise<Backlog> {
     return level;
   };
   const items: BacklogItem[] = [];
+  let accepted = 0;
   for (const t of tables(text)) {
     const h = t.header.map((x) => plain(x).toLowerCase());
     const iItem = h.findIndex((x) => x === 'item' || x === 'what');
     const iNum = h.findIndex((x) => x === '#' || x === 'id' || x === 'item #');
     const iP = h.findIndex((x) => x === 'p' || x === 'level' || x === 'priority');
     const iSize = h.findIndex((x) => x === 'size');
+    // ATRIO's backlog keeps an accepted item with its measured cost beside the estimate (STANDARD §10).
+    const iMeasured = h.findIndex((x) => /^measured\b/.test(x));
     if (iItem < 0 || isUnranked(t.line)) {
       continue;
     }
@@ -207,6 +216,11 @@ export async function readBacklog(root: string): Promise<Backlog> {
       const cell = (i: number) => (i >= 0 && i < r.cells.length ? r.cells[i] : '');
       const raw = cell(iItem);
       if (!raw.trim() || /^<.*>$/.test(raw.trim())) {
+        continue;
+      }
+      const measured = plain(cell(iMeasured), 40);
+      if ((measured && !/^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(measured)) || /^\s*~~.*~~\s*$/.test(raw)) {
+        accepted++;
         continue;
       }
       const bold = /\*\*([^*]+)\*\*/.exec(raw);
@@ -219,7 +233,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
       });
     }
   }
-  return { items, total: items.length, inFlight: inFlightList(text) };
+  return { items, total: items.length, accepted, inFlight: inFlightList(text) };
 }
 
 /** The brief ids listed under "**In flight:**", up to the next bold label or heading. */
@@ -316,8 +330,10 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
+  const asked: string[] = [];
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
+      asked.push(b.id);
       add({
         id: `brief:${b.id}`,
         question: `Brief ${b.id}: ${b.decisionsForCeo.text}`,
@@ -333,7 +349,9 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     let n = 0;
     for (const item of pool) {
       for (const sentence of sentencesOf(item.text)) {
-        if (CEO_WAIT.test(sentence) && n < 6) {
+        // A sentence about a brief whose question is listed from the brief itself says the same thing again.
+        const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
+        if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
           add({ id: `cto:${item.line}:${n}`, question: asQuestion(plain(sentence, 280)), detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line } });
           n++;
         }
@@ -350,7 +368,8 @@ export function sentencesOf(text: string): string[] {
 
 function asQuestion(s: string): string {
   const t = s.replace(/[;,:\s]+$/, '');
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  // Only a plain word takes a capital: an id, a path or a name in code ("ll-20261215-2", "src/x.py") stays as written.
+  return /^[a-z][a-z']*(?=[\s,;:.!?]|$)/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 
 export async function readCeoPage(root: string, ctoStateText: string | null): Promise<{ url?: string; file?: string; src: { file: string; line?: number } } | undefined> {

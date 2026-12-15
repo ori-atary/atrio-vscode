@@ -87,8 +87,10 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
   if (touched(/^board\/briefs\/[^/]+\.md$/) && /^accept/i.test(c.subject)) {
     return ev('Accepted', 'cto', 'ceo');
   }
-  if (touched(/^board\/briefs\/[^/]+\/lanes\.md$/)) {
-    return ev('Plan', 'tl', 'workers');
+  const lanes = touched(/^board\/briefs\/[^/]+\/lanes\.md$/);
+  if (lanes) {
+    // The TL's report to the CTO is the lane file's last part (STANDARD §4 step 7), not a plan for the workers.
+    return (await isReport(root, c, lanes.file)) ? ev('Report', 'tl', 'cto') : ev('Plan', 'tl', 'workers');
   }
   if (touched(/^board\/briefs\/[^/]+\.md$/)) {
     return ev('Brief update', 'cto', 'tl');
@@ -109,6 +111,15 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
     return ev('Docs', 'architect', 'architect');
   }
   return undefined;
+}
+
+/** A commit that writes the lane file's "Report" section, or says in its subject that it is the report. */
+async function isReport(root: string, c: Commit, file: string): Promise<boolean> {
+  if (/^report\b/i.test(c.subject)) {
+    return true;
+  }
+  const r = await git(root, ['show', '--format=', '--unified=0', '--no-color', c.sha, '--', file], 5000);
+  return r.ok && /^\+#{1,3}\s+Report\b/im.test(r.stdout);
 }
 
 // The poll rebuilds the snapshot every few seconds while a view is open; the history only changes when the branch
@@ -163,7 +174,8 @@ async function readHistory(root: string, opts: ActivityOptions, since: string): 
   if (!r.ok) {
     return { events: [], note: `The history of ${opts.branch} could not be read (${r.error ?? 'git failed'}).` };
   }
-  const commits = parseLog(r.stdout).sort((a, b) => a.at - b.at);
+  // git lists newest first; turned round, a stable sort keeps git's order for commits made in the same second.
+  const commits = parseLog(r.stdout).reverse().sort((a, b) => a.at - b.at);
   const events: ActivityEvent[] = [];
   for (const c of commits) {
     const e = await classify(root, c);
