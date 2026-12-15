@@ -11,7 +11,7 @@
   and marked as such.
 - A Help tab (the `?` button): common questions, tips, and buttons to report a bug or ask for help in this
   extension's GitHub issues, plus one that copies the versions and the system for a report.
-- The sidebar is the short version: each list shows its first four items with a count such as "4 of 7", and the count
+- The sidebar is the short version: each list shows its first four items with a count such as "4 of 6"; the sidebar's Backlog counts the same items as the Board's, and the count
   opens the full tab. New commands open the Board, the decisions waiting on you, and Help.
 
 ### One logo

@@ -20,7 +20,7 @@ panel, and this one does not try to be it.
 ## What it shows
 
 **The sidebar** (the ATRIO trio in the activity bar) is the short version: each list shows its first four items
-with a count, such as **4 of 7**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
+with a count, such as **4 of 6**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
 refresh button and **?** for help.
 
 
@@ -40,7 +40,8 @@ refresh button and **?** for help.
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. The count opens the Board.
-- **Backlog.** The first four open items in rank order. The count opens the Board.
+- **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
+  progress counts there and not here. The count opens the Board.
 
 **The editor tabs:**
 

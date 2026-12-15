@@ -171,8 +171,9 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
-    backlog: s.backlog.map((b) => ({ num: b.num, level: b.level, title: cut(b.title, 200), size: b.size, src: b.src })),
-    backlogTotal: s.backlogTotal,
+    // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
+    // an item whose brief is in flight is in progress, not backlog.
+    ...sidebarBacklog(s, settings.backlogTop),
     backlogAccepted: s.backlogAccepted ?? 0,
     board: (s.board ?? []).slice(0, 400).map((c) => ({ ...c, title: cut(c.title, 200), budget: c.budget ? cut(c.budget, 200) : undefined, measured: c.measured ? cut(c.measured, 160) : undefined })),
     activity: s.activity.slice(-MAX_EVENTS),
@@ -182,5 +183,19 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     ceoPage: s.ceoPage,
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
+  };
+}
+
+function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'backlog' | 'backlogTotal'> {
+  if (!s.board?.length) {
+    return {
+      backlog: s.backlog.map((b) => ({ num: b.num, level: b.level, title: cut(b.title, 200), size: b.size, src: b.src })),
+      backlogTotal: s.backlogTotal,
+    };
+  }
+  const open = s.board.filter((c) => c.column === 'backlog');
+  return {
+    backlog: open.slice(0, Math.max(0, Math.min(top ?? 4, 20))).map((c) => ({ num: c.id, level: c.level ?? '', title: cut(c.title, 200), size: c.size ?? '', src: c.src })),
+    backlogTotal: open.length,
   };
 }

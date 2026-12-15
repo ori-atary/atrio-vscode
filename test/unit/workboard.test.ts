@@ -5,6 +5,8 @@ import { readBacklog, readBriefs } from '../../src/data/board';
 import { buildBoard, stageOf } from '../../src/data/workboard';
 import { BriefView } from '../../src/data/types';
 import { cleanup, makeProject, tmp } from '../helpers';
+import { toView } from '../../src/views/viewModel';
+import { Snapshot } from '../../src/data/types';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 
@@ -70,6 +72,28 @@ suite('the Board', () => {
       assert.ok(going?.links.some((l) => l.label === 'backlog line'));
       assert.strictEqual(by('LL-4')?.stage, 'ranked');
       assert.strictEqual(by('LL-5')?.budget, undefined, 'a template placeholder is no estimate');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('the sidebar\'s Backlog is the Board\'s Backlog column: an item in flight is not counted twice', async () => {
+    const root = project26();
+    try {
+      const briefs = await readBriefs(root);
+      const bl = await readBacklog(root);
+      const board = buildBoard(briefs, bl.rows ?? [], NOW);
+      const snap = {
+        ok: true, builtAt: NOW, project: { name: 'p', root: '/x', prefix: 'll', integrationBranch: 'main' }, trusted: true,
+        roles: [], needs: [], glossary: [], briefs, board, backlog: bl.items, backlogTotal: bl.total,
+        activity: [], timeline: { days: [], rows: [], source: 'board' as const }, worktrees: [], warnings: [],
+      } as Snapshot;
+      assert.strictEqual(bl.total, 3, 'the backlog file has three open rows, one of them in flight');
+      const v = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
+      assert.strictEqual(v.backlogTotal, board.filter((c) => c.column === 'backlog').length);
+      assert.deepStrictEqual(v.backlog.map((b) => b.num), ['LL-4', 'LL-5']);
+      const one = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask', backlogTop: 1 } as never);
+      assert.deepStrictEqual([one.backlog.length, one.backlogTotal], [1, 2], 'the sidebar shows the top few of the full count');
     } finally {
       cleanup(root);
     }
