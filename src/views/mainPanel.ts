@@ -1,0 +1,122 @@
+// The editor-area panel: Activity map, Timeline, the CEO page, and one tab per role the CEO opens (the mock-up's
+// editor tabs). One panel, its tabs inside it, so the panel can be restored after a reload with the tab it showed.
+
+import * as vscode from 'vscode';
+import { Controller } from '../controller';
+import { ResetSteps } from '../actions/resetSteps';
+import { PanelModel } from '../model';
+import { readSettings } from '../settings';
+import { shell } from './html';
+import { ViewData, toView } from './viewModel';
+
+export class MainPanel implements vscode.Disposable {
+  static readonly viewType = 'atrio.ctoPanel.main';
+  private panel: vscode.WebviewPanel | undefined;
+  private visible = false;
+  private readonly subs: vscode.Disposable[] = [];
+  private panelSubs: vscode.Disposable[] = [];
+  private tab = 'map';
+  lastPosted: ViewData | undefined;
+
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly model: PanelModel,
+    private readonly steps: ResetSteps,
+    private readonly controller: Controller,
+  ) {
+    this.subs.push(
+      model.onDidChange(() => this.post()),
+      steps.onDidChange(() => this.post()),
+      controller.onDidExplain((x) => void this.panel?.webview.postMessage({ type: 'explanation', data: x })),
+    );
+    controller.openTab = (tab) => this.show(tab);
+  }
+
+  get isOpen(): boolean {
+    return !!this.panel;
+  }
+
+  get currentTab(): string {
+    return this.tab;
+  }
+
+  show(tab: string): void {
+    this.tab = tab;
+    if (!this.panel) {
+      const panel = vscode.window.createWebviewPanel(MainPanel.viewType, 'ATRIO CTO panel', vscode.ViewColumn.Active, this.options());
+      this.attach(panel);
+    } else {
+      this.panel.reveal(undefined, false);
+    }
+    void this.panel?.webview.postMessage({ type: 'tab', tab });
+    this.post();
+  }
+
+  /** Called by the serializer after VS Code restarts with the panel open. */
+  restore(panel: vscode.WebviewPanel, state: unknown): void {
+    const t = (state as { tab?: unknown } | undefined)?.tab;
+    if (typeof t === 'string') {
+      this.tab = t;
+    }
+    panel.webview.options = this.options();
+    this.attach(panel);
+  }
+
+  private options(): vscode.WebviewPanelOptions & vscode.WebviewOptions {
+    // No retainContextWhenHidden: a hidden panel keeps nothing alive; it redraws from the data on its return.
+    return { enableScripts: true, enableFindWidget: true, localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'media')] };
+  }
+
+  private attach(panel: vscode.WebviewPanel): void {
+    this.panel = panel;
+    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'hex.svg');
+    panel.webview.html = shell(panel.webview, this.extensionUri, 'main.js', 'ATRIO CTO panel', 'main');
+    this.setVisible(panel.visible);
+    this.panelSubs.push(
+      panel.webview.onDidReceiveMessage((m) => {
+        if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'tabShown' && typeof (m as { tab?: unknown }).tab === 'string') {
+          this.tab = (m as { tab: string }).tab;
+          return;
+        }
+        void this.controller.handle(m);
+      }),
+      panel.onDidChangeViewState(() => {
+        this.setVisible(panel.visible);
+        if (panel.visible) {
+          this.post();
+        }
+      }),
+      panel.onDidDispose(() => {
+        this.setVisible(false);
+        this.panel = undefined;
+        for (const d of this.panelSubs) {
+          d.dispose();
+        }
+        this.panelSubs = [];
+      }),
+    );
+  }
+
+  private setVisible(v: boolean): void {
+    if (v !== this.visible) {
+      this.visible = v;
+      this.model.setViewVisible(v);
+    }
+  }
+
+  post(): void {
+    const snap = this.model.snapshot;
+    if (!this.panel || !snap) {
+      return;
+    }
+    this.lastPosted = toView(snap, this.steps.history, readSettings());
+    void this.panel.webview.postMessage({ type: 'data', data: this.lastPosted, tab: this.tab });
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    for (const d of this.subs) {
+      d.dispose();
+    }
+  }
+}

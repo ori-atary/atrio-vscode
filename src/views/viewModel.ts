@@ -1,0 +1,154 @@
+// What the webviews get: the snapshot cut to what they draw, bounded in size, with no absolute paths. The webviews
+// draw from this and nothing else, and every item keeps the record it came from so a click can open it.
+
+import { inFlight } from '../data/board';
+import { RoleView, Snapshot, Source } from '../data/types';
+import type { StepRecord } from '../actions/stepRules';
+import type { Settings } from '../settings';
+
+export interface RoleCard {
+  seat: string;
+  kind: string;
+  label: string;
+  activity: string;
+  status: string;
+  statusSrc?: Source;
+  pct: number | null;
+  soonAt: number;
+  lineAt: number;
+  handedOff: boolean;
+  alarm: boolean;
+  fault?: string;
+  readAt?: number;
+  session?: string;
+  generation?: number;
+  model?: string;
+  subAgents: { kind: string; title: string; startedAt?: number; background: boolean }[];
+  recentSubAgentFiles: number;
+  compactions: number;
+  oldtonew: string;
+  seatSrc?: Source;
+  gaugeNote?: string;
+}
+
+export interface RoleDetail extends RoleCard {
+  messages: { who: string; text: string; at?: number }[];
+  transcriptNote?: string;
+  lastActivity?: number;
+  state?: {
+    file: string;
+    lastEvent?: { text: string; line: number };
+    inFlight: { text: string; line: number }[];
+    received: { text: string; line: number }[];
+    openChecklist: { text: string; line: number }[];
+  };
+}
+
+export interface ViewData {
+  ok: boolean;
+  error?: string;
+  builtAt: number;
+  project: { name: string; version?: string; prefix: string; branch: string };
+  trusted: boolean;
+  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string };
+  roles: RoleDetail[];
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source }[];
+  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string }[];
+  inFlightMore: number;
+  backlog: { num: string; level: string; title: string; size: string; src: Source }[];
+  backlogTotal: number;
+  activity: Snapshot['activity'];
+  activityNote?: string;
+  timeline: Snapshot['timeline'];
+  guard?: Snapshot['guard'];
+  ceoPage?: { url?: string; file?: string; src: Source };
+  steps: StepRecord[];
+  warnings: string[];
+}
+
+const MAX_IN_FLIGHT = 6;
+const MAX_MESSAGES = 30;
+const MAX_TEXT = 4000;
+const MAX_EVENTS = 60;
+
+function cut(s: string, n = MAX_TEXT): string {
+  return s.length > n ? s.slice(0, n) + '...' : s;
+}
+
+export function roleCard(r: RoleView): RoleCard {
+  const g = r.gauge;
+  return {
+    seat: r.seat,
+    kind: r.kind,
+    label: r.label,
+    activity: r.activity,
+    status: cut(r.status, 400),
+    statusSrc: r.statusSrc,
+    pct: g ? g.pct : null,
+    soonAt: r.handOffAt - 5,
+    lineAt: r.handOffAt,
+    handedOff: g?.handedOff ?? false,
+    alarm: g?.alarm ?? false,
+    fault: g?.fault?.why,
+    readAt: g?.readAt,
+    session: r.sessionId?.slice(0, 8),
+    generation: r.generation,
+    model: r.transcript?.model,
+    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({ kind: a.kind, title: cut(a.title, 160), startedAt: a.startedAt, background: a.background })),
+    recentSubAgentFiles: r.transcript?.recentSubAgentFiles ?? 0,
+    compactions: r.transcript?.compactions ?? 0,
+    oldtonew: r.oldtonew,
+    seatSrc: r.seatSrc,
+    gaugeNote: g?.capacity?.source ? `capacity from ${g.capacity.source}` : undefined,
+  };
+}
+
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings): ViewData {
+  const flying = s.briefs.filter(inFlight);
+  const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
+  return {
+    ok: s.ok,
+    error: s.error,
+    builtAt: s.builtAt,
+    project: { name: s.project.name, version: s.project.version, prefix: s.project.prefix, branch: s.project.integrationBranch },
+    trusted: s.trusted,
+    settings: {
+      safeReset: settings.safeReset,
+      claudePanelLink: settings.claudePanelLink,
+      modelSummaries: settings.modelSummaries,
+      readTranscripts: settings.readTranscripts,
+      delivery: settings.delivery,
+    },
+    roles: s.roles.map((r) => ({
+      ...roleCard(r),
+      messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
+      transcriptNote: r.transcript?.note,
+      lastActivity: r.transcript?.lastActivity,
+      state: r.state
+        ? {
+            file: r.state.file,
+            lastEvent: r.state.lastEvent,
+            inFlight: r.state.inFlight.slice(0, 12).map((x) => ({ text: cut(x.text, 1200), line: x.line })),
+            received: r.state.received.slice(0, 12),
+            openChecklist: r.state.openChecklist.slice(0, 12),
+          }
+        : undefined,
+    })),
+    needs: s.needs.slice(0, 12).map((n) => ({ id: n.id, question: cut(n.question, 400), detail: n.detail ? cut(n.detail, 1200) : undefined, askRole: n.askRole, inferred: !!n.inferred, src: n.src })),
+    inFlight: shown.map((b) => {
+      const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
+      const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file };
+    }),
+    inFlightMore: Math.max(0, flying.length - shown.length),
+    backlog: s.backlog.map((b) => ({ num: b.num, level: b.level, title: cut(b.title, 200), size: b.size, src: b.src })),
+    backlogTotal: s.backlogTotal,
+    activity: s.activity.slice(-MAX_EVENTS),
+    activityNote: s.activityNote,
+    timeline: s.timeline,
+    guard: s.guard,
+    ceoPage: s.ceoPage,
+    steps: steps.slice(0, 10),
+    warnings: s.warnings.slice(0, 10),
+  };
+}

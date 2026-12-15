@@ -1,0 +1,204 @@
+// The panel's one source of truth in the extension host. It builds a snapshot of the project from its records, and
+// rebuilds it when they change. Three rules from other extensions' failures (docs/lessons.md):
+//   - one build at a time: a change during a build marks the model dirty and the build runs once more, never twice
+//     in parallel;
+//   - changes are coalesced: a burst of file events (a merge rewrites many board files) is one rebuild;
+//   - views get a message only when the snapshot actually changed, so an idle project costs nothing in the webviews.
+// Files outside the workspace (the gauge's state, the transcripts) are polled, because a file watcher outside the
+// workspace is not reliable on every platform, and the poll slows down while no view is visible.
+
+import * as vscode from 'vscode';
+import { buildSnapshot } from './data/snapshot';
+import { machinePaths } from './data/gauge';
+import { Snapshot } from './data/types';
+import { Settings, readSettings } from './settings';
+
+export interface ModelOptions {
+  root: string;
+  log: vscode.OutputChannel;
+  /** For tests: a fixed clock. */
+  now?: () => number;
+}
+
+const DEBOUNCE_MS = 400;
+
+export class PanelModel implements vscode.Disposable {
+  private current: Snapshot | undefined;
+  private currentKey = '';
+  private building: Promise<Snapshot> | undefined;
+  private dirty = false;
+  private timer: NodeJS.Timeout | undefined;
+  private poll: NodeJS.Timeout | undefined;
+  private visibleViews = 0;
+  private disposables: vscode.Disposable[] = [];
+  private readonly changed = new vscode.EventEmitter<Snapshot>();
+  readonly onDidChange = this.changed.event;
+  private settings: Settings;
+  private disposed = false;
+
+  constructor(private readonly opts: ModelOptions) {
+    this.settings = readSettings();
+    this.watch();
+    this.schedulePoll();
+    this.disposables.push(
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('atrio.ctoPanel')) {
+          this.settings = readSettings();
+          this.schedulePoll();
+          this.request('settings changed', 0);
+        }
+      }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => this.request('folder trusted', 0)),
+    );
+  }
+
+  get root(): string {
+    return this.opts.root;
+  }
+
+  get snapshot(): Snapshot | undefined {
+    return this.current;
+  }
+
+  /** A view reports that it became visible or hidden, so the poll can slow down while nobody looks. */
+  setViewVisible(visible: boolean): void {
+    this.visibleViews = Math.max(0, this.visibleViews + (visible ? 1 : -1));
+    this.schedulePoll();
+    if (visible) {
+      this.request('view shown', 0);
+    }
+  }
+
+  /** Ask for a rebuild; bursts within the debounce window are one rebuild. */
+  request(reason: string, delay = DEBOUNCE_MS): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.timer) {
+      clearTimeout(this.timer);
+    }
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.refresh(reason);
+    }, delay);
+  }
+
+  /** Rebuild now (or once more after the build in hand) and return the newest snapshot. */
+  async refresh(reason = 'refresh'): Promise<Snapshot> {
+    if (this.building) {
+      this.dirty = true;
+      await this.building;
+      if (this.dirty) {
+        this.dirty = false;
+        return this.refresh(reason);
+      }
+      return this.current as Snapshot;
+    }
+    this.building = this.build(reason);
+    try {
+      return await this.building;
+    } finally {
+      this.building = undefined;
+    }
+  }
+
+  private async build(reason: string): Promise<Snapshot> {
+    const started = Date.now();
+    const s = this.settings;
+    let snap: Snapshot;
+    try {
+      snap = await buildSnapshot({
+        root: this.opts.root,
+        machine: machinePaths({ claudeConfigDir: s.claudeConfigDir, gaugeStateDir: s.gaugeStateDir }),
+        trusted: vscode.workspace.isTrusted,
+        readTranscripts: s.readTranscripts && vscode.workspace.isTrusted,
+        activityHours: s.activityHours,
+        backlogTop: s.backlogTop,
+        roadmapFile: s.roadmapFile ? this.resolve(s.roadmapFile) : undefined,
+        now: this.opts.now?.(),
+      });
+    } catch (e) {
+      // buildSnapshot guards each reader; this is the last net, so the views show an error, never a stale picture
+      // passed off as current.
+      snap = {
+        ok: false,
+        error: (e as Error).message,
+        builtAt: Date.now(),
+        project: { name: '', root: this.opts.root, prefix: 'atrio', integrationBranch: 'main' },
+        trusted: vscode.workspace.isTrusted,
+        roles: [],
+        needs: [],
+        briefs: [],
+        backlog: [],
+        backlogTotal: 0,
+        activity: [],
+        timeline: { days: [], rows: [], source: 'board' },
+        worktrees: [],
+        warnings: [],
+      };
+    }
+    const key = JSON.stringify({ ...snap, builtAt: 0 });
+    const ms = Date.now() - started;
+    if (ms > 2000) {
+      this.opts.log.appendLine(`[model] a slow rebuild (${ms} ms, ${reason}); consider fewer hours of history or turning transcripts off.`);
+    }
+    this.current = snap;
+    if (key !== this.currentKey) {
+      this.currentKey = key;
+      this.opts.log.appendLine(`[model] rebuilt (${reason}, ${ms} ms)`);
+      this.changed.fire(snap);
+    }
+    return snap;
+  }
+
+  private resolve(p: string): string {
+    if (/^([A-Za-z]:[\\/]|\/)/.test(p)) {
+      return p;
+    }
+    return vscode.Uri.joinPath(vscode.Uri.file(this.opts.root), p).fsPath;
+  }
+
+  private watch(): void {
+    // Narrow globs only: a watcher on the whole folder would fire on every build output and node_modules write.
+    const patterns = ['board/**', '.claude/*.json', '.claude/atrio/seats/*.json', 'docs/consults/**', 'skills/atrio/STANDARD.md'];
+    for (const p of patterns) {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.opts.root), p));
+      const on = () => this.request(`changed: ${p}`);
+      this.disposables.push(w, w.onDidChange(on), w.onDidCreate(on), w.onDidDelete(on));
+    }
+    // A commit or a merge moves HEAD or a branch ref; the activity map follows it.
+    const git = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.opts.root), '.git/{HEAD,refs/heads/**}'));
+    const onGit = () => this.request('git ref moved');
+    this.disposables.push(git, git.onDidChange(onGit), git.onDidCreate(onGit));
+  }
+
+  private schedulePoll(): void {
+    if (this.poll) {
+      clearInterval(this.poll);
+      this.poll = undefined;
+    }
+    if (this.disposed) {
+      // A view can report itself hidden while the extension shuts down, after the model is gone.
+      return;
+    }
+    // The poll catches what the watchers cannot see: the gauge and the transcripts outside the folder. While no
+    // view is visible only the status bar reads it, so it runs four times slower.
+    const base = Math.max(3, this.settings.pollSeconds) * 1000;
+    const every = this.visibleViews > 0 ? base : base * 4;
+    this.poll = setInterval(() => this.request('poll', 0), every);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+    }
+    if (this.poll) {
+      clearInterval(this.poll);
+    }
+    this.changed.dispose();
+    for (const d of this.disposables) {
+      d.dispose();
+    }
+  }
+}

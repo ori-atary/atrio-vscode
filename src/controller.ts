@@ -1,0 +1,216 @@
+// The host side of every button in the webviews. A webview can only ask; the controller checks each ask against
+// an allow-list and the current snapshot before it does anything, because a webview's message is data, not a
+// command: a record's text is drawn in it, and no text may ever turn into an action.
+
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
+import { ResetSteps, StepKind } from './actions/resetSteps';
+import { Deliverer } from './actions/deliver';
+import { PanelModel } from './model';
+import { readSettings } from './settings';
+import { Source } from './data/types';
+
+export type Intent =
+  | { type: 'ready' }
+  | { type: 'refresh' }
+  | { type: 'open'; src: Source }
+  | { type: 'step'; kind: StepKind; seat: string }
+  | { type: 'message'; seat: string; text?: string }
+  | { type: 'answer'; needId: string }
+  | { type: 'openTab'; tab: string }
+  | { type: 'explain'; eventId: string }
+  | { type: 'summarize'; eventId: string }
+  | { type: 'openCeoPage' }
+  | { type: 'openSettings'; key: string }
+  | { type: 'chooseWindow'; seat: string };
+
+const STEP_KINDS: StepKind[] = ['prepare', 'save', 'safeReset'];
+const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
+
+export class Controller {
+  /** Set by the main panel so the sidebar can open its tabs. */
+  openTab: (tab: string) => void = () => undefined;
+  private readonly explained = new Map<string, Explanation>();
+  private readonly explainChanged = new vscode.EventEmitter<Explanation>();
+  readonly onDidExplain = this.explainChanged.event;
+
+  constructor(
+    private readonly model: PanelModel,
+    private readonly steps: ResetSteps,
+    private readonly deliverer: Deliverer,
+    private readonly log: vscode.OutputChannel,
+  ) {}
+
+  async handle(raw: unknown): Promise<void> {
+    if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
+      return;
+    }
+    const m = raw as Intent;
+    try {
+      switch (m.type) {
+        case 'ready':
+        case 'refresh':
+          this.model.request(m.type, 0);
+          return;
+        case 'open':
+          return await this.openSource(m.src);
+        case 'step':
+          if (STEP_KINDS.includes(m.kind) && SEAT_RE.test(m.seat)) {
+            await this.steps.run(m.kind, m.seat);
+          }
+          return;
+        case 'message':
+          if (SEAT_RE.test(m.seat)) {
+            await this.message(m.seat, typeof m.text === 'string' ? m.text : undefined);
+          }
+          return;
+        case 'answer':
+          return await this.answer(String(m.needId));
+        case 'openTab':
+          if (/^(map|timeline|ceo|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
+            this.openTab(m.tab);
+          }
+          return;
+        case 'explain':
+          await this.explain(String(m.eventId));
+          return;
+        case 'summarize':
+          await this.summarize(String(m.eventId));
+          return;
+        case 'openCeoPage':
+          await vscode.commands.executeCommand('atrio.ctoPanel.openCeoPage');
+          return;
+        case 'openSettings':
+          if (/^atrio\.ctoPanel(\.[A-Za-z.]+)?$/.test(String(m.key))) {
+            await vscode.commands.executeCommand('workbench.action.openSettings', m.key);
+          }
+          return;
+        case 'chooseWindow':
+          if (SEAT_RE.test(m.seat)) {
+            const role = this.model.snapshot?.roles.find((r) => r.seat === m.seat);
+            await this.deliverer.bind(m.seat, role?.label ?? m.seat);
+          }
+          return;
+      }
+    } catch (e) {
+      this.log.appendLine(`[panel] ${m.type} failed: ${(e as Error).message}`);
+      void vscode.window.showErrorMessage(`The panel could not do that: ${(e as Error).message}`);
+    }
+  }
+
+  /** Open a record at its line. Only a path inside the project, written relative, with no way out of it. */
+  async openSource(src: Source | undefined): Promise<void> {
+    if (!src || typeof src.file !== 'string') {
+      return;
+    }
+    const file = src.file;
+    if (path.isAbsolute(file) || /(^|[\\/])\.\.([\\/]|$)/.test(file) || /^[A-Za-z]:/.test(file) || file.includes('\0')) {
+      return;
+    }
+    if (/^gauge state /.test(file)) {
+      void vscode.window.showInformationMessage(`That reading comes from the gauge's own state outside this folder (${file}). Run the gauge's status command in the role's window to see it.`);
+      return;
+    }
+    const uri = vscode.Uri.joinPath(vscode.Uri.file(this.model.root), ...file.split('/'));
+    const line = typeof src.line === 'number' && src.line > 0 ? src.line - 1 : 0;
+    try {
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const pos = new vscode.Position(Math.min(line, doc.lineCount - 1), 0);
+      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos), preview: true, viewColumn: vscode.ViewColumn.Beside });
+    } catch {
+      void vscode.window.showWarningMessage(`The record ${file} is not in this folder any more.`);
+    }
+  }
+
+  async message(seat: string, text?: string): Promise<void> {
+    const role = this.model.snapshot?.roles.find((r) => r.seat === seat);
+    if (!role) {
+      return;
+    }
+    const body =
+      text?.trim() ||
+      (await vscode.window.showInputBox({
+        title: `A message to the ${role.label} window`,
+        prompt: 'Nothing is sent until you choose how, on the next step. You press Enter in the window yourself.',
+        ignoreFocusOut: true,
+      }));
+    if (body?.trim()) {
+      await this.steps.run('message', seat, body.trim());
+    }
+  }
+
+  /**
+   * The panel never answers a decision. It asks the CEO for his own words, then delivers them to the window that
+   * asked, quoting the question so the role knows which one he answers.
+   */
+  async answer(needId: string): Promise<void> {
+    const need = this.model.snapshot?.needs.find((n) => n.id === needId);
+    if (!need) {
+      return;
+    }
+    const role = this.model.snapshot?.roles.find((r) => r.kind === need.askRole && r.seat === need.askRole);
+    const label = role?.label ?? need.askRole;
+    const words = await vscode.window.showInputBox({
+      title: `Your answer, for the ${label} window`,
+      prompt: need.question.length > 200 ? need.question.slice(0, 200) + '...' : need.question,
+      placeHolder: 'Your own words. The panel adds the question in quotes in front of them.',
+      ignoreFocusOut: true,
+    });
+    if (!words?.trim()) {
+      return;
+    }
+    const q = need.question.length > 160 ? need.question.slice(0, 160) + '...' : need.question;
+    await this.steps.run('message', need.askRole, `The CEO, on "${q}" (${need.src.file}${need.src.line ? `:${need.src.line}` : ''}): ${words.trim()}`);
+  }
+
+  explanation(id: string): Explanation | undefined {
+    return this.explained.get(id);
+  }
+
+  private async explain(eventId: string): Promise<void> {
+    const e = this.model.snapshot?.activity.find((x) => x.id === eventId);
+    if (!e || !vscode.workspace.isTrusted) {
+      return;
+    }
+    const x = this.explained.get(eventId) ?? (await explain(this.model.root, e));
+    this.explained.set(eventId, x);
+    this.explainChanged.fire(x);
+  }
+
+  private async summarize(eventId: string): Promise<void> {
+    const s = readSettings();
+    const e = this.model.snapshot?.activity.find((x) => x.id === eventId);
+    if (!e || !s.modelSummaries || !vscode.workspace.isTrusted) {
+      return;
+    }
+    const x = this.explained.get(eventId) ?? (await explain(this.model.root, e));
+    const go = 'Ask for a summary';
+    const ok = await vscode.window.showInformationMessage(
+      `Ask your own Claude Code for a two-sentence summary of this event?`,
+      {
+        modal: true,
+        detail: `It runs '${s.claudeCommand} -p' with no tools and no saved session, at most $${s.modelSummaryBudgetUsd.toFixed(2)}, on the commit's subject and the record text the panel already shows. It uses your Claude Code account.`,
+      },
+      go,
+    );
+    if (ok !== go) {
+      return;
+    }
+    try {
+      const text = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Asking Claude Code for a summary...' }, () =>
+        modelSummary(s.claudeCommand, s.modelSummaryBudgetUsd, summaryPrompt(e, x), this.model.root),
+      );
+      x.summary = { text, by: 'model', at: Date.now() };
+      this.explained.set(eventId, x);
+      this.explainChanged.fire(x);
+    } catch (err) {
+      const hint = process.platform === 'win32' ? ' On Windows, set atrio.ctoPanel.claudeCommand to the full path of claude.exe if the name alone is not found.' : '';
+      void vscode.window.showWarningMessage(`No summary: ${(err as Error).message}.${hint}`);
+    }
+  }
+
+  dispose(): void {
+    this.explainChanged.dispose();
+  }
+}

@@ -1,0 +1,369 @@
+// The extension's host side under the stand-in 'vscode' module: activation and commands, the snapshot, the
+// webviews' HTML and messages, and every way the reset buttons can deliver or refuse. Prompts are answered by
+// script (host.pickAnswers, host.buttonAnswers, host.inputAnswers), so each test says what the CEO chose.
+
+import * as assert from 'assert';
+import * as fs from 'fs';
+import * as path from 'path';
+import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
+import { SID, cleanup, makeMachine, makeProject } from '../helpers';
+import type { PanelApi } from '../../src/extension';
+import { prepareText } from '../../src/actions/stepRules';
+
+const EXT = path.resolve(__dirname, '..', '..', '..');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const ext = require('../../src/extension') as typeof import('../../src/extension');
+const pkg = JSON.parse(fs.readFileSync(path.join(EXT, 'package.json'), 'utf8'));
+
+const pickIndex = (prefix: string) => {
+  const q = host.prompts.filter((p) => p.kind === 'quickPick').pop();
+  return q?.items?.findIndex((l) => l.startsWith(prefix)) ?? -1;
+};
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+suite('host: activation, views and the reset buttons', () => {
+  let workspace: string;
+  let machine: string;
+  let api: PanelApi;
+  let ctx: ReturnType<typeof context>;
+  let sidebar: FakeView;
+
+  suiteSetup(async () => {
+    workspace = makeProject();
+    machine = makeMachine({ now: Date.now() });
+    host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
+    host.config = { 'atrio.ctoPanel.claudeConfigDir': machine, 'atrio.ctoPanel.activityHours': 48 };
+    ctx = context(EXT);
+    api = await ext.activate(ctx as never);
+  });
+
+  suiteTeardown(() => {
+    for (const d of ctx.subscriptions) {
+      d.dispose();
+    }
+    cleanup(workspace, machine);
+  });
+
+  setup(() => host.reset());
+
+  test('activation: the project is found and every command in package.json is registered', async () => {
+    assert.strictEqual(api.root, workspace);
+    const ids: string[] = pkg.contributes.commands.map((c: { command: string }) => c.command);
+    const vscode = require('vscode');
+    const have: string[] = await vscode.commands.getCommands();
+    assert.deepStrictEqual(ids.filter((id) => !have.includes(id)), []);
+  });
+
+  test('every setting the code reads is declared in package.json', () => {
+    const declared = Object.keys(pkg.contributes.configuration.properties);
+    const src = fs.readFileSync(path.join(EXT, 'src', 'settings.ts'), 'utf8');
+    const read = [...src.matchAll(/c\.get<\w+>\('([\w.]+)'/g)].map((m) => `atrio.ctoPanel.${m[1]}`);
+    assert.ok(read.length >= 14);
+    assert.deepStrictEqual(read.filter((k) => !declared.includes(k)), []);
+  });
+
+  test('the snapshot and the status bar', async () => {
+    const s = await api.refresh();
+    assert.ok(s?.ok);
+    assert.deepStrictEqual(s?.roles.map((r) => r.gauge?.pct), [42, 18, 57]);
+    assert.ok((s?.activity.length ?? 0) >= 8);
+    assert.match(api.statusText() ?? '', /CTO 42%.*Architect 18%.*TL 57%/);
+  });
+
+  test('the sidebar webview: a strict CSP with a nonce, local scripts only, and data posted on open', async () => {
+    const provider = host.viewProviders.get('atrio.ctoPanel.sidebar');
+    assert.ok(provider);
+    sidebar = new FakeView();
+    provider.resolveWebviewView(sidebar);
+    const html = sidebar.webview.html;
+    const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)?.[1] ?? '';
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /script-src 'nonce-[A-Za-z0-9]{16,}'/);
+    assert.ok(!/unsafe-inline|unsafe-eval/.test(csp));
+    for (const m of html.matchAll(/src="([^"]+)"/g)) {
+      const rel = m[1].replace('https://fake.vscode-cdn.invalid', '');
+      assert.ok(fs.existsSync(rel), `the page loads ${rel}, which exists`);
+    }
+    const data = sidebar.webview.posted.find((m) => (m as { type: string }).type === 'data') as { data: { roles: unknown[] } };
+    assert.strictEqual(data.data.roles.length, 3);
+    assert.ok(!JSON.stringify(data).includes(machine), 'no machine path reaches the webview');
+  });
+
+  test('webview asks the controller rejects: bad types, bad tabs, paths that leave the project', async () => {
+    const send = (m: unknown) => sidebar.webview.send(m);
+    send(null);
+    send({ type: 'eval', code: '1' });
+    send({ type: 'openTab', tab: 'role:../../x' });
+    send({ type: 'open', src: { file: '../outside.md' } });
+    send({ type: 'open', src: { file: '/etc/hostname' } });
+    send({ type: 'open', src: { file: 'C:\\Windows\\win.ini' } });
+    send({ type: 'step', kind: 'rm', seat: 'cto' });
+    send({ type: 'step', kind: 'prepare', seat: '../cto' });
+    send({ type: 'openSettings', key: 'editor.fontSize' });
+    await tick();
+    assert.deepStrictEqual(host.shownDocs, []);
+    assert.deepStrictEqual(host.prompts, []);
+    assert.strictEqual(host.panels.length, 0);
+    assert.ok(!host.executed.some((e) => e.id === 'workbench.action.openSettings'));
+  });
+
+  test('a record link opens the file at its line, beside the panel', async () => {
+    sidebar.webview.send({ type: 'open', src: { file: 'board/briefs/demo-20261215-1.md', line: 12 } });
+    await tick();
+    assert.deepStrictEqual(host.shownDocs.pop(), { file: path.join(workspace, 'board', 'briefs', 'demo-20261215-1.md'), line: 12 });
+  });
+
+  test('the main panel: one panel, its tab switched by message, data posted with the tab', async () => {
+    sidebar.webview.send({ type: 'openTab', tab: 'map' });
+    await tick();
+    assert.strictEqual(host.panels.length, 1);
+    const panel = host.panels[0] as FakePanel;
+    assert.strictEqual(api.mainTab(), 'map');
+    sidebar.webview.send({ type: 'openTab', tab: 'role:tl' });
+    await tick();
+    assert.strictEqual(host.panels.length, 1, 'still one panel');
+    assert.strictEqual(api.mainTab(), 'role:tl');
+    const last = panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { tab: string; data: { timeline: { days: unknown[] } } };
+    assert.strictEqual(last.data.timeline.days.length, 5);
+  });
+
+  test('an event explained: the commit\'s record text goes to the panel', async () => {
+    const e = api.snapshot()?.activity.find((x) => x.kind === 'Review');
+    assert.ok(e);
+    const panel = host.panels[0] as FakePanel;
+    panel.webview.send({ type: 'explain', eventId: e.id });
+    for (let i = 0; i < 50 && !panel.webview.posted.some((m) => (m as { type: string }).type === 'explanation'); i++) {
+      await tick();
+    }
+    const x = panel.webview.posted.find((m) => (m as { type: string }).type === 'explanation') as { data: { long: string[] } };
+    assert.ok(x, 'an explanation was posted');
+    assert.ok(x.data.long.length > 0);
+  });
+
+  test('a summary by model does nothing while its setting is off', async () => {
+    const e = api.snapshot()?.activity[0];
+    (host.panels[0] as FakePanel).webview.send({ type: 'summarize', eventId: e?.id });
+    await tick();
+    assert.deepStrictEqual(host.prompts, []);
+  });
+
+  test('Prepare to reset: the CEO sees the ways, picks Copy, and the exact 55% text is copied', async () => {
+    host.clipboard = '';
+    host.pickAnswers = [0];
+    sidebar.webview.send({ type: 'step', kind: 'prepare', seat: 'cto' });
+    for (let i = 0; i < 50 && !host.clipboard; i++) {
+      await tick();
+    }
+    const q = host.prompts.find((p) => p.kind === 'quickPick');
+    assert.match(q?.message ?? '', /Prepare to reset: the CTO window/);
+    assert.strictEqual(host.clipboard, prepareText(60));
+    assert.strictEqual(api.steps()?.history[0].outcome, 'no record expected');
+  });
+
+  test('Escape on the choice sends nothing', async () => {
+    host.clipboard = 'untouched';
+    host.pickAnswers = [-1];
+    await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'architect');
+    assert.strictEqual(host.clipboard, 'untouched');
+    assert.strictEqual(api.steps()?.history[0].outcome, 'not sent');
+  });
+
+  test('a fixed delivery way still asks before it copies', async () => {
+    host.config['atrio.ctoPanel.delivery'] = 'clipboard';
+    try {
+      host.clipboard = 'untouched';
+      host.buttonAnswers = [undefined];
+      await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      assert.strictEqual(host.clipboard, 'untouched', 'no copy without the Copy button');
+      host.buttonAnswers = ['Copy'];
+      await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      assert.strictEqual(host.clipboard, prepareText(60));
+    } finally {
+      delete host.config['atrio.ctoPanel.delivery'];
+    }
+  });
+
+  test('the TL has live sub-agents: Save before reset warns first, and Cancel sends nothing', async () => {
+    const vscode = require('vscode');
+    host.buttonAnswers = [undefined];
+    const before = api.steps()?.history.length;
+    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    const w = host.prompts.find((p) => p.kind === 'warning');
+    assert.match(w?.message ?? '', /Before the save before reset for the Team Lead/i);
+    assert.strictEqual(api.steps()?.history.length, before);
+    assert.ok(!host.prompts.some((p) => p.kind === 'quickPick'));
+  });
+
+  test('Save before reset types /<oldtonew> into the chosen terminal, never with Enter, and remembers the terminal', async () => {
+    const vscode = require('vscode');
+    const t = vscode.window.createTerminal('tl window');
+    vscode.window.createTerminal('another shell');
+    host.buttonAnswers = ['Go on'];
+    // The ways offered: Copy, Choose the terminal. Then the terminal list: 'tl window' first.
+    host.pickAnswers = [1, 0];
+    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    assert.deepStrictEqual(t.typed, [{ text: '/atrio-tl-oldtonew', enter: false }]);
+    assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
+
+    host.reset();
+    host.buttonAnswers = ['Go on'];
+    host.pickAnswers = [1];
+    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
+    assert.ok(ways[1].startsWith("Type it into terminal 'tl window'"), ways.join(' | '));
+    assert.strictEqual(t.typed.length, 2);
+    assert.ok(t.typed.every((x: { enter: boolean }) => !x.enter));
+    t.dispose();
+  });
+
+  test('a closed terminal is not offered again', async () => {
+    const vscode = require('vscode');
+    host.buttonAnswers = ['Go on'];
+    host.pickAnswers = [-1];
+    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
+    assert.ok(!ways.some((l) => l.includes("'tl window'")), ways.join(' | '));
+  });
+
+  test('the gauge records the hand-over: the save is marked recorded', async () => {
+    const file = path.join(machine, 'roleopt-state', `${SID.tl}.json`);
+    const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+    st.handed_off = true;
+    st.handed_off_at = Date.now() / 1000 + 1;
+    fs.writeFileSync(file, JSON.stringify(st));
+    await api.refresh();
+    await tick();
+    const rec = api.steps()?.history.find((r) => r.seat === 'tl' && r.kind === 'save' && r.outcome !== 'not sent');
+    assert.strictEqual(rec?.outcome, 'recorded');
+  });
+
+  test('no record within 20 minutes: the save is marked not recorded, with what to look at', async () => {
+    const vscode = require('vscode');
+    host.pickAnswers = [0];
+    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'architect');
+    const steps = api.steps();
+    const snap = api.snapshot();
+    assert.ok(steps && snap);
+    steps.check(snap, Date.now() + 21 * 60_000);
+    const rec = steps.history.find((r) => r.seat === 'architect' && r.kind === 'save');
+    assert.strictEqual(rec?.outcome, 'not recorded');
+    assert.match(rec?.note ?? '', /Look at the window/);
+  });
+
+  test('Safe reset: refused while off; on, refused without a hand-over; with one, it warns and offers /compact', async () => {
+    const vscode = require('vscode');
+    await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+    assert.match(host.prompts[0]?.message ?? '', /experimental and off/);
+    assert.deepStrictEqual(host.prompts[0]?.items, ['Open the setting']);
+
+    host.reset();
+    await vscode.workspace.getConfiguration('atrio.ctoPanel').update('experimental.safeReset', true);
+    try {
+      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+      assert.match(host.prompts[0]?.message ?? '', /no hand-over/);
+
+      host.reset();
+      host.clipboard = '';
+      host.buttonAnswers = ['Compact anyway'];
+      host.pickAnswers = [0];
+      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'tl');
+      assert.strictEqual(host.clipboard, '/compact');
+      assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
+
+      const file = path.join(machine, 'roleopt-state', `${SID.tl}.json`);
+      const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+      st.seen = { ...st.seen, 'session-start': Date.now() / 1000 + 1 };
+      fs.writeFileSync(file, JSON.stringify(st));
+      await api.refresh();
+      await tick();
+      assert.strictEqual(api.steps()?.history[0].outcome, 'recorded');
+    } finally {
+      await vscode.workspace.getConfiguration('atrio.ctoPanel').update('experimental.safeReset', undefined);
+    }
+  });
+
+  test('the experimental Claude Code tab: offered only when on, and the link carries the text and the session', async () => {
+    const vscode = require('vscode');
+    host.pickAnswers = [-1];
+    await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+    assert.ok(!(host.prompts[0]?.items ?? []).some((l) => /Claude Code tab/.test(l)));
+
+    host.reset();
+    host.config['atrio.ctoPanel.experimental.claudePanelLink'] = true;
+    try {
+      host.pickAnswers = [0];
+      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      const i = pickIndex('Open it in a Claude Code tab');
+      assert.ok(i >= 0);
+      host.reset();
+      host.pickAnswers = [i];
+      host.opened = [];
+      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      const url = host.opened.pop() ?? '';
+      assert.ok(url.startsWith('vscode://anthropic.claude-code/open?prompt=Manual%2055%25%20step'), url);
+      assert.ok(url.endsWith(`&session=${SID.cto}`), url);
+    } finally {
+      delete host.config['atrio.ctoPanel.experimental.claudePanelLink'];
+    }
+  });
+
+  test('Answer: the CEO\'s own words go to the window that asked, quoting the question', async () => {
+    const need = api.snapshot()?.needs[0];
+    assert.ok(need);
+    host.inputAnswers = ['Yes, the CSV first.'];
+    host.pickAnswers = [0];
+    host.clipboard = '';
+    sidebar.webview.send({ type: 'answer', needId: need.id });
+    for (let i = 0; i < 50 && !host.clipboard; i++) {
+      await tick();
+    }
+    assert.ok(host.clipboard.startsWith('The CEO, on "'), host.clipboard);
+    assert.ok(host.clipboard.endsWith(': Yes, the CSV first.'));
+    assert.match(host.clipboard, /\(board\/[^)]+:\d+\)/);
+  });
+
+  test('Answer with no words sends nothing', async () => {
+    const need = api.snapshot()?.needs[0];
+    host.inputAnswers = ['   '];
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'answer', needId: need?.id });
+    await tick();
+    assert.strictEqual(host.clipboard, 'untouched');
+    assert.ok(!host.prompts.some((p) => p.kind === 'quickPick'));
+  });
+
+  test('the CEO page opens the claude.ai page on record, and nothing else', async () => {
+    host.opened = [];
+    await require('vscode').commands.executeCommand('atrio.ctoPanel.openCeoPage');
+    assert.deepStrictEqual(host.opened, ['https://claude.ai/artifact/SampleCeoPage01']);
+  });
+
+  test('a hidden sidebar slows the poll and a shown one asks for fresh data', async () => {
+    const posts = sidebar.webview.posted.length;
+    sidebar.hide();
+    sidebar.show();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(sidebar.webview.posted.length > posts);
+  });
+});
+
+suite('host: shutting down', () => {
+  test('after deactivation no timer is left running (a view hidden late does not restart the poll)', async () => {
+    const workspace = makeProject();
+    const machine = makeMachine({ now: Date.now() });
+    host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
+    host.config = { 'atrio.ctoPanel.claudeConfigDir': machine };
+    const ctx = context(EXT);
+    await ext.activate(ctx as never);
+    const v = new FakeView();
+    host.viewProviders.get('atrio.ctoPanel.sidebar')?.resolveWebviewView(v);
+    const before = (process as unknown as { getActiveResourcesInfo(): string[] }).getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    for (const d of ctx.subscriptions) {
+      d.dispose();
+    }
+    await tick();
+    const after = (process as unknown as { getActiveResourcesInfo(): string[] }).getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    assert.ok(after < before, `timers before ${before}, after ${after}`);
+    cleanup(workspace, machine);
+  });
+});
