@@ -126,7 +126,7 @@ npm run package          # builds the .vsix
 
 The unit tests read fixtures that copy the real board formats. The host tests run the extension against a stand-in
 for VS Code's API and its webviews in a DOM, so they run anywhere. The integration suite runs the same steps in a
-real VS Code and is the one to trust on Windows.
+real VS Code; CI runs it on Linux and Windows, against VS Code 1.94 and the current stable.
 
 More: [the design request](docs/design-request.md), [the data sources, file by file](docs/data-sources.md), [lessons from other agent extensions](docs/lessons.md),
 [the build plan](docs/build-plan.md), [the reviews](docs/reviews.md).

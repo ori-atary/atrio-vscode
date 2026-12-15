@@ -1,13 +1,12 @@
 # Checks to run on Windows before relying on the panel
 
-The panel was built and tested in a Linux sandbox where VS Code itself could not be downloaded. What ran there: the
-unit tests on the data readers, and the whole extension against a stand-in for VS Code's API with its webviews in a
-DOM. What did not run there: a real VS Code, a real Claude Code window, Windows paths. These checks close that gap.
-Each says what to do, what you should see, and what it means if you do not.
+CI now runs the unit and host tests on Linux and Windows, and the integration suite in a real VS Code (1.94 and
+stable) on both. What CI cannot do: a real Claude Code window, your own folders and your own gauge state. Checks 2 to
+8 close that gap. Each says what to do, what you should see, and what it means if you do not.
 
 Run them in a copy of a project or at a quiet moment: the reset checks act on a live role window.
 
-## 1. The integration suite (about five minutes, no role windows involved)
+## 1. The integration suite (CI runs this; optional on your machine)
 
 From the repo root in a terminal:
 
