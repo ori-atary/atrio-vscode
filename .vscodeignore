@@ -4,4 +4,8 @@
 !package.json
 !README.md
 !CHANGELOG.md
+!LICENSE
 !docs/*.md
+tools/**
+.github/**
+atrio/**

@@ -274,7 +274,7 @@
     "test:unit": "npm run -s compile-tests && mocha --ui tdd --timeout 20000 --require out/test/setup.js \"out/test/unit/**/*.test.js\"",
     "test:integration": "npm run build && npm run compile-tests && node out/test/integration/runTests.js",
     "test": "npm run typecheck && npm run test:unit && npm run test:host",
-    "package": "npm run build && vsce package --no-dependencies --skip-license",
+    "package": "npm run build && vsce package --no-dependencies",
     "vscode:prepublish": "npm run build",
     "test:host": "npm run -s compile-tests && mocha --ui tdd --timeout 20000 --require out/test/host/register.js \"out/test/host/**/*.test.js\""
   },
