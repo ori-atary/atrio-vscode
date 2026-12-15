@@ -34,6 +34,10 @@ a:hover, .link:hover { text-decoration: underline; }
 .btn.primary:hover { background: var(--vscode-button-hoverBackground, var(--acc)); }
 .btn.danger { border-color: var(--bad); color: var(--bad); background: transparent; }
 .btn.danger:hover { background: rgba(241, 112, 123, 0.12); }
+/* Off by a setting: plain, not red, so a button that does nothing does not look like a warning. */
+.btn.danger.off { border-color: var(--line, rgba(128, 128, 128, 0.35)); color: inherit; }
+.btn.danger.off:hover { background: transparent; }
+.which { margin: 2px 0 8px; }
 .btn[disabled], .btn.off { opacity: 0.5; cursor: not-allowed; }
 .btn.mini { padding: 1px 6px; font-size: 0.82em; }
 .btn.icon { padding: 1px 6px; }
@@ -122,14 +126,20 @@ body.main { padding: 0; }
 .map .edge.dim { opacity: 0.15; }
 .map .num circle { fill: var(--vscode-editor-background, #1e1e1e); stroke: currentColor; stroke-width: 1.2; }
 .map .num { color: var(--acc); cursor: pointer; }
+.map .num.k-Review { color: var(--ok); }
+.map .num.k-Decision, .map .num.k-Accepted { color: var(--warn); }
+.map .num.k-Merged { color: #b48ead; }
+.map .num rect { fill: var(--vscode-editor-background, #1e1e1e); stroke: currentColor; stroke-width: 1.2; }
+.map .num.sel circle, .map .num.sel rect { stroke-width: 2.2; }
 .map .num text { fill: var(--vscode-foreground); font-size: 10px; text-anchor: middle; dominant-baseline: central; }
 .map marker path { fill: context-stroke; }
 .events { margin-top: 10px; }
-.ev { display: grid; grid-template-columns: 26px 76px 150px minmax(0, 1fr) 90px; gap: 8px; padding: 4px 6px; border-radius: 3px; cursor: pointer; align-items: baseline; }
+.ev { display: grid; grid-template-columns: 26px 76px 170px minmax(0, 1fr) 112px; gap: 8px; padding: 4px 6px; border-radius: 3px; cursor: pointer; align-items: baseline; }
 .ev:hover, .ev.sel { background: var(--hover); }
 .ev .n { color: var(--muted); text-align: right; }
 .ev .k { font-weight: 600; }
-.ev .t { color: var(--muted); text-align: right; font-size: 0.88em; }
+.ev .t { color: var(--muted); text-align: right; font-size: 0.88em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ev:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .detail { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; position: sticky; top: 44px; }
 .detail p { margin: 6px 0; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85em; color: var(--muted); margin: 8px 0; }

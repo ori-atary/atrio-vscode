@@ -1,7 +1,7 @@
 {
   "name": "atrio-vscode",
   "displayName": "ATRIO for VS Code",
-  "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the last day's activity and the next five days. Read-only; it never sends anything for you.",
+  "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the recent activity and the next five days. It writes no file and sends nothing for you.",
   "version": "0.1.0",
   "publisher": "atrio",
   "license": "Apache-2.0",
@@ -23,6 +23,12 @@
     "dashboard"
   ],
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e1e1e",
+    "theme": "dark"
+  },
+  "preview": true,
+  "pricing": "Free",
   "main": "./dist/extension.js",
   "extensionKind": [
     "workspace"
@@ -102,7 +108,8 @@
       {
         "command": "atrio.selectProject",
         "title": "Choose the ATRIO project",
-        "category": "ATRIO"
+        "category": "ATRIO",
+        "icon": "$(folder-library)"
       },
       {
         "command": "atrio.prepareReset",
@@ -156,6 +163,11 @@
           "command": "atrio.refresh",
           "when": "view == atrio.sidebar",
           "group": "navigation@3"
+        },
+        {
+          "command": "atrio.selectProject",
+          "when": "view == atrio.sidebar && atrio.manyProjects",
+          "group": "navigation@4"
         }
       ],
       "commandPalette": [

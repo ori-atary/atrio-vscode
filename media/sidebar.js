@@ -32,6 +32,10 @@ function render() {
     btn('Map', () => post({ type: 'openTab', tab: 'map' }), 'mini', 'Open the activity map'),
     btn('Timeline', () => post({ type: 'openTab', tab: 'timeline' }), 'mini', 'Open the five-day timeline'),
     btn('\u21bb', () => post({ type: 'refresh' }), 'mini icon', 'Read the records again')));
+  if (d.project.others) {
+    app.appendChild(h('p', { class: 'muted small which' }, 'Showing ', h('b', {}, d.project.folder), ', one of ' + (d.project.others + 1) + ' ATRIO projects in this window. ',
+      h('button', { class: 'link', onclick: () => post({ type: 'selectProject' }) }, 'Switch')));
+  }
 
   if (!d.ok) {
     app.appendChild(h('div', { class: 'banner bad' }, 'The panel could not read the project: ', d.error || 'unknown error', '. ', h('button', { class: 'link', onclick: () => post({ type: 'refresh' }) }, 'Try again')));
@@ -109,7 +113,10 @@ function render() {
   app.appendChild(fl);
 
   // Backlog
-  const bl = h('section', {}, h('h2', {}, 'Backlog', h('span', { class: 'muted' }, 'top ' + d.backlog.length + ' of ' + d.backlogTotal)));
+  const bl = h('section', {}, h('h2', {}, 'Backlog', d.backlogTotal ? h('span', { class: 'muted' }, d.backlog.length < d.backlogTotal ? 'top ' + d.backlog.length + ' of ' + d.backlogTotal : String(d.backlogTotal)) : null));
+  if (!d.backlogTotal) {
+    bl.appendChild(h('p', { class: 'muted' }, 'No open item on the backlog.'));
+  }
   for (const b of d.backlog) {
     bl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
       h('span', { class: 'lvl ' + b.level }, b.level || '?'),

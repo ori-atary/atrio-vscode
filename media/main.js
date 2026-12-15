@@ -53,16 +53,27 @@ function closeTab(tab) {
 }
 
 const NODE = {
-  ceo: { x: 440, y: 42, label: 'You (CEO)' },
-  cto: { x: 440, y: 145, label: 'CTO' },
-  architect: { x: 170, y: 258, label: 'Architect' },
-  tl: { x: 680, y: 258, label: 'Team Lead' },
-  workers: { x: 580, y: 368, label: 'Workers' },
-  reviewers: { x: 780, y: 368, label: 'Reviewers' },
+  ceo: { x: 440, y: 32, label: 'You (CEO)' },
+  cto: { x: 440, y: 160, label: 'CTO' },
+  architect: { x: 170, y: 268, label: 'Architect' },
+  tl: { x: 680, y: 268, label: 'Team Lead' },
+  workers: { x: 580, y: 372, label: 'Workers' },
+  reviewers: { x: 780, y: 372, label: 'Reviewers' },
 };
 const NW = 128;
 const NH = 40;
-const EDGES_SHOWN = 14;
+
+function hoursText() {
+  const n = data.settings.activityHours;
+  return !n ? 'hours set' : n % 24 === 0 && n > 24 ? (n / 24) + ' days' : n === 24 ? '24 hours' : n + (n === 1 ? ' hour' : ' hours');
+}
+
+function pickPair(k) {
+  ui.pair = ui.pair === k ? null : k;
+  ui.sel = null;
+  save();
+  render();
+}
 
 function render() {
   if (!data) {
@@ -170,7 +181,8 @@ function curve(a, b, offset) {
   const ny = dx / len;
   const ux = dx / len;
   const uy = dy / len;
-  const pad = 26;
+  // Start and end just outside the boxes, so an arrowhead touches its box rather than hiding under it.
+  const pad = Math.min(Math.abs(ux) > 1e-6 ? NW / 2 / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? NH / 2 / Math.abs(uy) : Infinity) + 3;
   const p1 = { x: a.x + ux * pad, y: a.y + uy * pad };
   const p2 = { x: b.x - ux * pad, y: b.y - uy * pad };
   const c = { x: (p1.x + p2.x) / 2 + nx * offset, y: (p1.y + p2.y) / 2 + ny * offset };
@@ -185,12 +197,15 @@ function markerFor(kind) {
 function map(page) {
   const events = data.activity.slice().reverse(); // newest first
   const numbered = events.map((e, i) => Object.assign({ n: i + 1 }, e));
-  const drawn = numbered.filter((e) => e.from !== e.to).slice(0, EDGES_SHOWN);
+  if (ui.pair && !numbered.some((e) => e.from + '>' + e.to === ui.pair)) {
+    ui.pair = null;
+  }
+  const drawn = numbered.filter((e) => e.from !== e.to);
   const sel = numbered.find((e) => e.id === ui.sel);
 
   page.appendChild(h('div', { class: 'row' },
     h('h1', { class: 'grow' }, 'Activity map'),
-    h('span', { class: 'muted small' }, 'From the commits on ' + data.project.branch + ' and the board records; the newest ' + EDGES_SHOWN + ' moves between roles are drawn.')));
+    h('span', { class: 'muted small' }, 'From the commits on ' + data.project.branch + ' and the board records, the last ' + hoursText() + '. One line per direction: \u00d7N on a line is how many moves it carries, a plain number is that move in the list.')));
   if (data.activityNote) {
     page.appendChild(h('p', { class: 'note' }, data.activityNote));
   }
@@ -198,42 +213,49 @@ function map(page) {
   const svg = s('svg', { class: 'map', viewBox: '0 0 880 400', role: 'img', 'aria-label': 'The organisation and its recent moves' });
   const defs = s('defs', {});
   for (const [id, color] of [['m-acc', 'var(--acc)'], ['m-ok', 'var(--ok)'], ['m-warn', 'var(--warn)'], ['m-merge', '#b48ead']]) {
-    defs.appendChild(s('marker', { id, viewBox: '0 0 10 10', refX: '8', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' },
+    defs.appendChild(s('marker', { id, viewBox: '0 0 10 10', refX: '8', refY: '5', markerWidth: '9', markerHeight: '9', markerUnits: 'userSpaceOnUse', orient: 'auto-start-reverse' },
       s('path', { d: 'M0 0 L10 5 L0 10 z', style: { fill: color } })));
   }
   svg.appendChild(defs);
   for (const [a, b] of [['ceo', 'cto'], ['cto', 'architect'], ['cto', 'tl'], ['tl', 'workers'], ['tl', 'reviewers']]) {
     svg.appendChild(s('line', { class: 'tree', x1: NODE[a].x, y1: NODE[a].y, x2: NODE[b].x, y2: NODE[b].y }));
   }
-  // Edges: events between the same two nodes fan out so each stays clickable.
-  const pairCount = {};
-  const pairSeen = {};
+  // Edges: one line per direction between two nodes, however many moves went that way, so a busy day stays
+  // readable. The badge counts the moves; a click on it lists them. The newest move gives the line its colour.
+  const groups = new Map();
   for (const e of drawn) {
-    const k = [e.from, e.to].sort().join('|');
-    pairCount[k] = (pairCount[k] || 0) + 1;
+    if (!NODE[e.from] || !NODE[e.to]) {
+      continue;
+    }
+    const k = e.from + '>' + e.to;
+    if (!groups.has(k)) {
+      groups.set(k, []);
+    }
+    groups.get(k).push(e);
   }
   const edgeLayer = s('g', {});
   const numLayer = s('g', {});
-  for (const e of drawn) {
+  for (const [k, list] of groups) {
+    const e = list[0];
     const a = NODE[e.from];
     const b = NODE[e.to];
-    if (!a || !b) {
-      continue;
-    }
-    const k = [e.from, e.to].sort().join('|');
-    const i = pairSeen[k] = (pairSeen[k] || 0) + 1;
-    const n = pairCount[k];
-    const dir = e.from < e.to ? 1 : -1;
-    const offset = dir * (22 + (i - (n + 1) / 2) * 20);
+    const back = groups.has(e.to + '>' + e.from);
+    // The curve bends to the left of its own direction, so the two directions of a pair part by themselves.
+    const offset = back ? 36 : 6;
     const c = curve(a, b, offset);
-    const cls = 'edge k-' + e.kind + (sel && sel.id === e.id ? ' sel' : sel ? ' dim' : '');
-    const pick = () => select(e.id);
-    const path = s('path', { class: cls, d: c.d, 'marker-end': 'url(#' + markerFor(e.kind) + ')', onclick: pick });
-    path.appendChild(s('title', {}, '#' + e.n + ' ' + e.kind + ': ' + e.what));
+    const has = sel && list.some((x) => x.id === sel.id);
+    const on = has || ui.pair === k;
+    const cls = 'edge k-' + e.kind + (on ? ' sel' : sel || ui.pair ? ' dim' : '');
+    const tip = list.length === 1 ? '#' + e.n + ' ' + e.kind + ': ' + e.what
+      : list.length + ' moves, ' + nodeName(e.from) + ' \u2192 ' + nodeName(e.to) + ':\n' + list.slice(0, 8).map((x) => '#' + x.n + ' ' + x.kind + ': ' + x.what).join('\n') + (list.length > 8 ? '\n...' : '');
+    const pick = list.length === 1 ? () => select(e.id) : () => pickPair(k);
+    const path = s('path', { class: cls, d: c.d, 'marker-end': 'url(#' + markerFor(e.kind) + ')', onclick: pick, style: { 'stroke-width': String(Math.min(1.6 + (list.length - 1) * 0.35, 4)) } });
+    path.appendChild(s('title', {}, tip));
     edgeLayer.appendChild(path);
-    const g = s('g', { class: 'num', onclick: pick, transform: 'translate(' + c.mid.x.toFixed(1) + ' ' + c.mid.y.toFixed(1) + ')' },
-      s('circle', { r: '8' }), s('text', {}, String(e.n)));
-    g.appendChild(s('title', {}, '#' + e.n + ' ' + e.kind + ': ' + e.what));
+    const label = list.length === 1 ? String(e.n) : '\u00d7' + list.length;
+    const g = s('g', { class: 'num k-' + e.kind + (list.length > 1 ? ' many' : '') + (on ? ' sel' : ''), onclick: pick, transform: 'translate(' + c.mid.x.toFixed(1) + ' ' + c.mid.y.toFixed(1) + ')' },
+      list.length > 1 ? s('rect', { x: -13, y: -8, width: 26, height: 16, rx: 8 }) : s('circle', { r: '8' }), s('text', {}, label));
+    g.appendChild(s('title', {}, tip));
     numLayer.appendChild(g);
   }
   svg.appendChild(edgeLayer);
@@ -259,14 +281,21 @@ function map(page) {
       h('span', {}, h('span', { class: 'swatch', style: { background: 'var(--ok)' } }), 'review'),
       h('span', {}, h('span', { class: 'swatch', style: { background: 'var(--warn)' } }), 'decision, acceptance'),
       h('span', {}, h('span', { class: 'swatch', style: { background: '#b48ead' } }), 'merge')));
-  const list = h('div', { class: 'events' }, h('h3', {}, events.length ? events.length + ' moves in the last hours shown, newest first' : 'No moves in the hours shown'));
-  for (const e of numbered.slice(0, 60)) {
-    list.appendChild(h('div', { class: 'ev' + (sel && sel.id === e.id ? ' sel' : ''), onclick: () => select(e.id) },
+  const shownEvents = ui.pair ? numbered.filter((e) => e.from + '>' + e.to === ui.pair) : numbered;
+  const head = ui.pair
+    ? h('h3', { class: 'row' }, h('span', { class: 'grow' }, shownEvents.length + ' moves, ' + nodeName(ui.pair.split('>')[0]) + ' \u2192 ' + nodeName(ui.pair.split('>')[1]) + ', newest first'),
+      btn('Show all moves', () => pickPair(ui.pair), 'mini'))
+    : h('h3', {}, events.length ? events.length + ' moves in the last ' + hoursText() + ', newest first' : 'No moves in the last ' + hoursText());
+  const list = h('div', { class: 'events' }, head);
+  for (const e of shownEvents.slice(0, 60)) {
+    const verdict = e.verdict && !e.what.includes(e.verdict) ? ' (' + e.verdict + ')' : '';
+    const who = nodeName(e.from) + (e.from === e.to ? '' : ' \u2192 ' + nodeName(e.to));
+    list.appendChild(h('div', { class: 'ev' + (sel && sel.id === e.id ? ' sel' : ''), onclick: () => select(e.id), tabindex: '0', onkeydown: (k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); select(e.id); } } },
       h('span', { class: 'n' }, String(e.n)),
       h('span', { class: 'k' }, e.kind),
-      h('span', { class: 'muted ellipsis' }, nodeName(e.from) + (e.from === e.to ? '' : ' \u2192 ' + nodeName(e.to))),
-      h('span', { class: 'ellipsis', title: e.what }, e.what + (e.verdict ? ' (' + e.verdict + ')' : '')),
-      h('span', { class: 't' }, clock(e.at) + ' \u00b7 ' + e.commit.slice(0, 7))));
+      h('span', { class: 'muted ellipsis', title: who }, who),
+      h('span', { class: 'ellipsis', title: e.what + verdict }, e.what + verdict),
+      h('span', { class: 't', title: 'commit ' + e.commit }, clock(e.at) + ' \u00b7 ' + e.commit.slice(0, 7))));
   }
   left.appendChild(list);
   cols.appendChild(left);
@@ -290,7 +319,7 @@ function select(id) {
 function detail(e) {
   const box = h('div', { class: 'detail' });
   if (!e) {
-    box.appendChild(h('p', { class: 'muted' }, 'Choose a numbered move on the map or in the list to read it.'));
+    box.appendChild(h('p', { class: 'muted' }, data.activity.length ? 'Choose a move on the map or in the list to read it.' : 'No move in the last ' + hoursText() + ', so there is nothing to read yet.'));
     box.appendChild(h('p', { class: 'muted small' }, 'The map reads git: who moved what from the commit\'s files (a review record is the reviewers\' move to the Team Lead, a merge the Team Lead\'s to the CTO, and so on). A role\'s move inside its own records is listed, not drawn.'));
     return box;
   }

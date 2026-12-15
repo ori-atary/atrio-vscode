@@ -73,7 +73,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (!this.view || !snap) {
       return;
     }
-    this.lastPosted = toView(snap, this.steps.history, readSettings());
+    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects);
     void this.view.webview.postMessage({ type: 'data', data: this.lastPosted });
   }
 

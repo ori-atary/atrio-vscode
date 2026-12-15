@@ -110,7 +110,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
 
   log.appendLine(`[panel] showing ${root}${roots.length > 1 ? ` (one of ${roots.length} projects; "Select project" switches)` : ''}`);
   void vscode.commands.executeCommand('setContext', 'atrio.active', true);
-  const model = new PanelModel({ root, log });
+  const model = new PanelModel({ root, log, projects: roots.length });
+  void vscode.commands.executeCommand('setContext', 'atrio.manyProjects', roots.length > 1);
   const deliverer = new Deliverer(context.workspaceState, log);
   const steps = new ResetSteps(model, deliverer, log);
   const controller = new Controller(model, steps, deliverer, log);

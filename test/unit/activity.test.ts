@@ -1,7 +1,10 @@
 import * as assert from 'assert';
 import { parseLog, readActivity } from '../../src/data/activity';
 import { ActivityEvent } from '../../src/data/types';
-import { NOW, cleanup, makeProject } from '../helpers';
+import { NOW, cleanup, makeProject, tmp } from '../helpers';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
 
 suite('activity from git', () => {
   let root: string;
@@ -49,6 +52,34 @@ suite('activity from git', () => {
     const r = await readActivity(root, { hours: 24, now: NOW, branch: 'no-such-branch' });
     assert.deepStrictEqual(r.events, []);
     assert.ok(r.note);
+  });
+
+  test('a folder with no history says why, in words, not as a git error', async () => {
+    const plainDir = tmp('notgit');
+    const fresh = tmp('fresh');
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: fresh });
+      const a = await readActivity(plainDir, { hours: 24, now: NOW, branch: 'main' });
+      assert.match(a.note ?? '', /not a git repository/);
+      const b = await readActivity(fresh, { hours: 24, now: NOW, branch: 'main' });
+      assert.match(b.note ?? '', /no main branch with a commit/);
+      assert.ok(!/git -c|Command failed/.test((a.note ?? '') + (b.note ?? '')));
+    } finally {
+      cleanup(plainDir, fresh);
+    }
+  });
+
+  test('the history is read again when the branch moves, and kept while it does not', async () => {
+    const first = await readActivity(root, { hours: 48, now: NOW, branch: 'main' });
+    const again = await readActivity(root, { hours: 48, now: NOW + 1000, branch: 'main' });
+    assert.strictEqual(again, first, 'same tip, within two minutes: the same reading');
+    fs.writeFileSync(path.join(root, 'board', 'decisions', '2026-12-15-later.md'), 'A later go.\n');
+    const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_AUTHOR_DATE: '2026-12-15T09:50:00Z', GIT_COMMITTER_DATE: '2026-12-15T09:50:00Z' };
+    execFileSync('git', ['-c', 'commit.gpgsign=false', 'add', '-A'], { cwd: root, env });
+    execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'Record a later go'], { cwd: root, env });
+    const moved = await readActivity(root, { hours: 48, now: NOW + 2000, branch: 'main' });
+    assert.strictEqual(moved.events.length, first.events.length + 1);
+    assert.strictEqual(moved.events[moved.events.length - 1].what, 'Record a later go');
   });
 
   test('the log parser reads the record separators and the file list', () => {

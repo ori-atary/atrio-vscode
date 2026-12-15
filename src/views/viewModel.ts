@@ -1,6 +1,7 @@
 // What the webviews get: the snapshot cut to what they draw, bounded in size, with no absolute paths. The webviews
 // draw from this and nothing else, and every item keeps the record it came from so a click can open it.
 
+import * as path from 'path';
 import { inFlight } from '../data/board';
 import { RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
@@ -48,9 +49,9 @@ export interface ViewData {
   ok: boolean;
   error?: string;
   builtAt: number;
-  project: { name: string; version?: string; prefix: string; branch: string };
+  project: { name: string; version?: string; prefix: string; branch: string; folder: string; others: number };
   trusted: boolean;
-  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string };
+  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number };
   roles: RoleDetail[];
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source }[];
   inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string }[];
@@ -103,14 +104,14 @@ export function roleCard(r: RoleView): RoleCard {
   };
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings): ViewData {
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1): ViewData {
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {
     ok: s.ok,
     error: s.error,
     builtAt: s.builtAt,
-    project: { name: s.project.name, version: s.project.version, prefix: s.project.prefix, branch: s.project.integrationBranch },
+    project: { name: s.project.name, version: s.project.version, prefix: s.project.prefix, branch: s.project.integrationBranch, folder: path.basename(s.project.root), others: Math.max(0, projects - 1) },
     trusted: s.trusted,
     settings: {
       safeReset: settings.safeReset,
@@ -118,6 +119,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings): Vi
       modelSummaries: settings.modelSummaries,
       readTranscripts: settings.readTranscripts,
       delivery: settings.delivery,
+      activityHours: settings.activityHours,
     },
     roles: s.roles.map((r) => ({
       ...roleCard(r),

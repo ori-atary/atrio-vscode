@@ -19,9 +19,13 @@ export interface ModelOptions {
   log: vscode.OutputChannel;
   /** For tests: a fixed clock. */
   now?: () => number;
+  /** How many ATRIO projects this window holds; the views say which one they show when it is more than one. */
+  projects?: number;
 }
 
 const DEBOUNCE_MS = 400;
+/** A steady stream of file events still gets a rebuild this often: the debounce never waits longer. */
+const MAX_WAIT_MS = 2000;
 
 export class PanelModel implements vscode.Disposable {
   private current: Snapshot | undefined;
@@ -29,6 +33,7 @@ export class PanelModel implements vscode.Disposable {
   private building: Promise<Snapshot> | undefined;
   private dirty = false;
   private timer: NodeJS.Timeout | undefined;
+  private waitingSince: number | undefined;
   private poll: NodeJS.Timeout | undefined;
   private visibleViews = 0;
   private disposables: vscode.Disposable[] = [];
@@ -57,6 +62,10 @@ export class PanelModel implements vscode.Disposable {
     return this.opts.root;
   }
 
+  get projects(): number {
+    return this.opts.projects ?? 1;
+  }
+
   get snapshot(): Snapshot | undefined {
     return this.current;
   }
@@ -75,13 +84,17 @@ export class PanelModel implements vscode.Disposable {
     if (this.disposed) {
       return;
     }
+    const now = Date.now();
     if (this.timer) {
       clearTimeout(this.timer);
     }
+    this.waitingSince ??= now;
+    const wait = Math.max(0, Math.min(delay, this.waitingSince + MAX_WAIT_MS - now));
     this.timer = setTimeout(() => {
       this.timer = undefined;
+      this.waitingSince = undefined;
       void this.refresh(reason);
-    }, delay);
+    }, wait);
   }
 
   /** Rebuild now (or once more after the build in hand) and return the newest snapshot. */
