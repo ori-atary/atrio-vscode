@@ -1,0 +1,127 @@
+# ATRIO CTO panel for VS Code
+
+**Status: experimental, version 0.1.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+
+The panel shows the CEO of an ATRIO organisation where things stand, in one place inside VS Code, and puts a few
+well-defined steps one click away. It reads the project's records and the gauge's state on this machine. It writes
+no file, holds no seat, and sends nothing to a role window by itself: every text it prepares is typed or copied for
+you, and you press Enter or Send.
+
+It is the five-day, one-project view. Portfolio views and long-range planning belong to a separate, fuller control
+panel, and this one does not try to be it.
+
+## What it shows
+
+**The sidebar** (the hexagon in the activity bar):
+
+- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on the board (`board/BOARD.md`), then the
+  "Decisions for the CEO" of each brief in flight, then lines of the CTO's state worded as a wait on you (marked
+  *inferred*, with the line they came from). **Answer** puts your words, quoting the question and its record, into
+  the window that asked.
+- **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
+  line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
+  (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
+  Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
+- **In flight.** The briefs in flight (the backlog's own "In flight" list when it keeps one), each with its lanes and
+  their latest state line.
+- **Backlog.** The top items in rank order.
+
+**The editor tabs:**
+
+- **Activity map.** The CEO, the CTO, the Architect, the Team Lead, workers and reviewers as nodes, and each recorded
+  move of the last 24 hours (a brief, a consult, a plan, a review, a merge, an acceptance, a decision) as a numbered
+  arrow. Hover for one or two sentences; click for the record, opened at its line. An optional, opt-in summary by a
+  model call is offered per event (see the settings).
+- **Timeline.** The next five days by task, from the dates on the board and, if you point it at one, the CTO's
+  roadmap plan. Nothing past five days.
+- **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
+  transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
+- **The CEO's page.** Opens the page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+
+**The status bar** shows each role's gauge and the role guard's state; click it to open the panel.
+
+Every item names the file and line it came from. A view with no record says so; nothing is drawn from data that
+does not exist.
+
+## The reset buttons, and what is proven
+
+| Button | Sends | Proven | Default |
+|---|---|---|---|
+| Prepare to reset | The gauge's own 55 % notice | Only text, which you send | On |
+| Save before reset | `/<role>-oldtonew` (from `.claude/roleopt.json`) | Only text, which you send; marked *recorded* when the gauge records the hand-over | On |
+| Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.ctoPanel.experimental.safeReset` |
+
+Safe reset is refused until the gauge shows the role's hand-over recorded, warns when the window still looks busy or
+has live sub-agents, and is marked *recorded* only when the gauge sees a pre-compact hook followed by a new session
+with the hand-over mark cleared. A resumed window starts a session too, so it is not counted.
+
+## How text reaches a role window
+
+You choose, each time or once in the settings (`atrio.ctoPanel.delivery`):
+
+- **Copy** (always available). The text goes to the clipboard; you paste it into the role's window and send it.
+- **Type it into a terminal** (a role run in an integrated terminal). The panel types the text without Enter, and
+  remembers the terminal for that role in this folder. **Forget the windows** clears that.
+- **A Claude Code tab** (experimental, `atrio.ctoPanel.experimental.claudePanelLink`). Opens the role's conversation
+  in the Claude Code panel with the text typed and not sent, by Claude Code's documented link. What happens when the
+  same conversation is already open in another tab is not verified; Claude Code warns that one conversation open in
+  two places can mix its messages.
+
+Text with a line break or another control character, and any text in a folder you have not trusted, goes by the
+clipboard only, because a terminal takes a line break as Enter.
+
+## Install (Windows, macOS, Linux)
+
+1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-cto-panel-0.1.0.vsix`.
+2. Open the folder of an ATRIO project. The panel starts when the folder holds `.claude/roleopt.json`,
+   `.claude/atrio.json` or `board/BACKLOG.md`, or when `atrio.ctoPanel.projectFolder` names one.
+3. Trust the folder if VS Code asks: without trust the panel shows the records only, and runs no git command, types
+   into no terminal and makes no model call.
+
+The checks to run on Windows before relying on it are in [docs/windows-check.md](docs/windows-check.md).
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `atrio.ctoPanel.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
+| `atrio.ctoPanel.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
+| `atrio.ctoPanel.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
+| `atrio.ctoPanel.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. Off: those parts show "not read". |
+| `atrio.ctoPanel.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
+| `atrio.ctoPanel.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
+| `atrio.ctoPanel.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
+| `atrio.ctoPanel.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
+| `atrio.ctoPanel.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.ctoPanel.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
+| `atrio.ctoPanel.experimental.safeReset` | off | Show Safe reset (above). |
+| `atrio.ctoPanel.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
+| `atrio.ctoPanel.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
+| `atrio.ctoPanel.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |
+
+The paths and the command can only be set in a trusted folder's settings, not by a folder you have not trusted.
+
+## What it never does
+
+- Write to the project, the board, a role's state, a seat file, the gauge's state or a transcript.
+- Press Enter or Send in a role window, launch or close a role, or answer for one.
+- Send anything off this machine, except the opt-in summary, which goes through your own Claude Code after you
+  confirm it.
+- Load remote content in its views. They run with a strict content policy and set record text as text, never markup.
+
+## Build and test
+
+```
+npm ci
+npm run typecheck
+npm test                 # unit tests and the stand-in host tests, in plain Node
+npm run test:integration # the suite in a real VS Code (downloads VS Code once)
+npm run package          # builds the .vsix
+```
+
+The unit tests read fixtures that copy the real board formats. The host tests run the extension against a stand-in
+for VS Code's API and its webviews in a DOM, so they run anywhere. The integration suite runs the same steps in a
+real VS Code and is the one to trust on Windows.
+
+More: [the data sources, file by file](docs/data-sources.md), [lessons from other agent extensions](docs/lessons.md),
+[the build plan](docs/build-plan.md), [the reviews](docs/reviews.md).

@@ -111,4 +111,4 @@ Rules the build keeps:
 
 ## Estimate
 
-Not in tokens: this build ran on the CEO's Duet credit, not an ATRIO grant, so it has no grant to measure against.
+Not in tokens: this build ran in a cloud session outside any ATRIO grant, so it has no grant to measure against.
