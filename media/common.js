@@ -11,6 +11,25 @@ function post(msg) {
 }
 
 /** h('div', {class: 'x', onclick: fn, title: 't'}, 'text', child) */
+// A div or SVG group that acts as a button: reachable by Tab, and Enter or Space runs it.
+function pressable(fn, label) {
+  return { role: 'button', tabindex: '0', 'aria-label': label, onclick: fn,
+    onkeydown: (k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); fn(); } } };
+}
+
+// The first sentence, short enough for a headline. Dated or path-like file names and commit hashes are left out,
+// since the record's link already gives the source; a plain name such as CLAUDE.md stays.
+function headline(text) {
+  let t = String(text || '').replace(/`/g, '')
+    .replace(/[^\s(),]*[/\d][^\s(),]*\.(md|json|ts|js|py)\b/g, '')
+    .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, '')
+    .replace(/\(\s*(see|in|from|at)?[,;\s]*\)/gi, '')
+    .replace(/\s+([,;:)])/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+  t = t.split(/(?<=[.;!?])\s/)[0].replace(/[.;:,]$/, '');
+  return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t;
+}
+
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   setAttrs(el, attrs);
@@ -381,7 +400,8 @@ function needCard(n, d, store, opts) {
     ? h('div', { class: 'xhead' },
       h('div', { class: 'xfeature' }, withTerms(sm.feature.name, g), mark('feature')),
       sm.feature.impact ? h('div', { class: 'ximpact' }, withTerms(sm.feature.impact, g)) : null)
-    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature muted' }, n.inferred ? 'From the CTO\'s state file; no feature named' : 'No feature named in the record'));
+    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, withTerms(headline(sm.what) || 'A decision', g),
+      h('span', { class: 'tag src', title: n.inferred ? 'Read from the CTO\'s state file; no feature is named' : 'No feature is named in the record' }, n.inferred ? 'inferred' : 'no feature named')));
 
   const options = (sm.options || []).map((o) =>
     btn(o.label + (o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
@@ -399,14 +419,14 @@ function needCard(n, d, store, opts) {
       h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => setFold([n.id], true, store) },
         h('span', { class: 'chev' }, '\u25b8'),
         h('span', { class: 'grow ellipsis' },
-          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, sm.what),
+          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(sm.what) || sm.what),
           sm.feature && sm.feature.impact ? h('span', { class: 'muted' }, ' \u00b7 ' + sm.feature.impact) : null)));
   }
   return h('div', { class: 'card ask exec', 'data-need': n.id },
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
     row('What', [withTerms(sm.what, g), mark('what')]),
-    row('So what', sm.soWhat ? [withTerms(sm.soWhat, g), mark('soWhat')] : h('span', { class: 'muted' }, 'The record gives no reason.')),
+    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')]) : null,
     row('Now what', nowWhat),
     h('div', { class: 'btns' },
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),

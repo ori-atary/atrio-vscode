@@ -58,8 +58,8 @@ refresh button and **?** for help.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
-- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, newest first or by
-  rank, with a filter by id or words. Each row shows the task's id, its level, its size and its stage in the work
+- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, by
+  rank (the sidebar's order) or newest first, with a filter by id or words. Each row shows the task's id, its level, its size and its stage in the work
   cycle (ranked, briefed, in flight, in review, blocked, held, reported, accepted). Open a row for its details:
   **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or
   the unit the installation profile names), never hours, and the calendar days from the brief to its acceptance, or

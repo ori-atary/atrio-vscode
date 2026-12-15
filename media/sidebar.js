@@ -50,7 +50,7 @@ function sectionHead(title, shown, total, tab, hot) {
   const n = Math.min(shown, total);
   const label = total > n ? n + ' of ' + total : String(total);
   return h('h2', {}, title,
-    h('button', { class: 'count link-count' + (hot || ''), title: tab === 'ceo' ? 'Open the CEO page' : 'Open the board', onclick: () => post({ type: 'openTab', tab }) }, label),
+    h('button', { class: 'count link-count' + (hot || ''), title: tab === 'ceo' ? 'Open the CEO page' : 'Open the board', 'aria-label': label + ' ' + title.toLowerCase() + '. ' + (tab === 'ceo' ? 'Open the CEO page' : 'Open the board'), onclick: () => post({ type: 'openTab', tab }) }, label),
     total > n ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab }) }, tab === 'ceo' ? 'all on the CEO page' : 'all on the board') : null);
 }
 
@@ -129,7 +129,7 @@ function draw(d) {
     fl.appendChild(h('p', { class: 'muted small' }, 'No brief is open.'));
   }
   for (const b of d.inFlight.slice(0, TOP)) {
-    fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), onclick: () => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })) },
+    fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), ...pressable(() => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })), b.id + ': ' + b.title) },
       h('div', { class: 'grow' },
         h('div', { class: 'ellipsis' }, h('span', { class: 'id' }, b.id.replace(/^[a-z]+-/, '')), ' \u00b7 ', b.title),
         h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
@@ -141,10 +141,10 @@ function draw(d) {
   // Backlog
   const bl = h('section', {}, sectionHead('Backlog', d.backlog.length, d.backlogTotal, 'board'));
   if (!d.backlogTotal) {
-    bl.appendChild(h('p', { class: 'muted' }, 'No open item on the backlog.'));
+    bl.appendChild(h('p', { class: 'muted small' }, 'No open item on the backlog.'));
   }
   for (const b of d.backlog) {
-    bl.appendChild(h('div', { class: 'item', title: b.title + (b.key ? '\nOpens it on the Board' : ''), onclick: () => (b.key ? post({ type: 'openTab', tab: 'board', focus: b.key }) : post({ type: 'open', src: b.src })) },
+    bl.appendChild(h('div', { class: 'item', title: b.title + (b.key ? '\nOpens it on the Board' : ''), ...pressable(() => (b.key ? post({ type: 'openTab', tab: 'board', focus: b.key }) : post({ type: 'open', src: b.src })), (b.level ? b.level + ', ' : '') + b.num + ': ' + b.title) },
       h('span', { class: 'lvl ' + b.level }, b.level || '?'),
       h('span', { class: 'id' }, b.num),
       h('span', { class: 'grow ellipsis' }, b.title),
@@ -159,7 +159,7 @@ function draw(d) {
   }
   foot.appendChild(h('div', {}, h('button', { class: 'link', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'CEO page'), d.ceoPage ? null : h('span', {}, ' (none on record)')));
   for (const w of d.warnings) {
-    foot.appendChild(h('div', { style: { color: 'var(--warn)' } }, w));
+    foot.appendChild(h('div', { class: 'wrap' }, w));
   }
   foot.appendChild(h('div', {}, 'Read at ' + clock(d.builtAt)));
   app.appendChild(foot);

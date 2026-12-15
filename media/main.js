@@ -210,7 +210,7 @@ function tabBar() {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && r.pct !== null && r.pct !== undefined ? ' ' + r.pct + '%' : ''), true));
   }
-  bar.appendChild(tab('ceo', 'CEO page' + (data.needs.length ? ' (' + data.needs.length + ')' : '')));
+  bar.appendChild(tab('ceo', 'CEO page' + ((data.needsTotal ?? data.needs.length) ? ' (' + (data.needsTotal ?? data.needs.length) + ')' : '')));
   bar.appendChild(tab('help', '?'));
   bar.lastChild.setAttribute('title', 'Help: questions, tips, a bug report');
   bar.lastChild.setAttribute('aria-label', 'Help');
@@ -327,7 +327,7 @@ function map(page) {
     const st = nodeState(id);
     const hover = st.live && st.live.length ? st.live.map((a) => a.title).join('\n') : st.role ? st.role.status : '';
     const g = s('g', { class: 'node ' + st.cls + (sel && (sel.from === id || sel.to === id) ? ' sel' : ''), transform: 'translate(' + (p.x - NW / 2) + ' ' + (p.y - NH / 2) + ')', style: { cursor: st.role ? 'pointer' : 'default' },
-      onclick: st.role ? () => openTab('role:' + id) : id === 'ceo' ? () => openTab('ceo') : undefined },
+      ...(st.role ? pressable(() => openTab('role:' + id), 'Open the ' + p.label + ' tab') : id === 'ceo' ? pressable(() => openTab('ceo'), 'Open the CEO page') : {}) },
     s('rect', { width: NW, height: NH, rx: '7' }),
     s('text', { x: NW / 2, y: st.sub ? 16 : 24 }, p.label),
     st.sub ? s('text', { class: 'sub', x: NW / 2, y: 31 }, st.sub) : null);
@@ -440,7 +440,7 @@ function timeline(page) {
     grid.appendChild(h('div', { class: 'lbl muted', style: { 'grid-column': '1 / -1' } }, 'Nothing is dated in the next ' + t.days.length + ' days.'));
   }
   for (const r of t.rows) {
-    grid.appendChild(h('div', { class: 'lbl', title: r.label, onclick: () => r.src && post({ type: 'open', src: r.src }) },
+    grid.appendChild(h('div', { class: 'lbl', title: r.label, ...(r.src ? pressable(() => post({ type: 'open', src: r.src }), 'Open ' + r.label) : {}) },
       h('div', { class: 'ellipsis' }, r.label), h('div', { class: 'muted small ellipsis' }, r.who)));
     const row = h('div', { class: 'cell', style: { 'grid-column': '2 / -1', display: 'grid', 'grid-template-columns': 'repeat(' + t.days.length + ', 1fr)' } });
     const bar = h('div', { class: 'bar ' + r.kind + (r.milestone ? ' milestone' : ''), title: r.label + (r.text ? ' \u00b7 ' + r.text : ''), style: { 'grid-column': (r.start + 1) + ' / ' + (r.end + 2) }, onclick: () => r.src && post({ type: 'open', src: r.src }) }, r.text || '');
@@ -595,6 +595,11 @@ const COLUMNS = [
 ];
 const LEVEL_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
+function pressed(el, on) {
+  el.setAttribute('aria-pressed', String(on));
+  return el;
+}
+
 function boardSort(cards, by) {
   const date = (c) => (c.column === 'done' ? c.closed || c.opened : c.opened) || '';
   const out = cards.slice();
@@ -609,7 +614,7 @@ function boardSort(cards, by) {
 
 function boardPage(page) {
   const cards = data.board || [];
-  ui.boardSort = ui.boardSort || 'date';
+  ui.boardSort = ui.boardSort || 'rank';
   ui.boardOpen = ui.boardOpen || {};
   const filter = (ui.boardFilter || '').trim().toLowerCase();
   const search = h('input', { type: 'search', class: 'filter', 'data-key': 'board-filter', placeholder: 'Filter by id or words', 'aria-label': 'Filter the board', value: ui.boardFilter || '',
@@ -618,8 +623,8 @@ function boardPage(page) {
     h('h1', { class: 'grow' }, 'Board'),
     search,
     h('span', { class: 'seg', role: 'group', 'aria-label': 'Order' },
-      btn('Newest first', () => { ui.boardSort = 'date'; save(); render(); }, 'mini' + (ui.boardSort === 'date' ? ' primary' : ''), 'By the date each card entered, or for Done, was accepted'),
-      btn('By rank', () => { ui.boardSort = 'rank'; save(); render(); }, 'mini' + (ui.boardSort === 'rank' ? ' primary' : ''), 'P0 first, then by date'))));
+      pressed(btn('By rank', () => { ui.boardSort = 'rank'; save(); render(); }, 'mini' + (ui.boardSort === 'rank' ? ' primary' : ''), 'P0 first, then by date, the same order as the sidebar'), ui.boardSort === 'rank'),
+      pressed(btn('Newest first', () => { ui.boardSort = 'date'; save(); render(); }, 'mini' + (ui.boardSort === 'date' ? ' primary' : ''), 'By the date each card entered, or for Done, was accepted'), ui.boardSort === 'date'))));
   const shown = filter ? cards.filter((c) => (c.id + ' ' + c.title + ' ' + c.stage).toLowerCase().includes(filter)) : cards;
   const grid = h('div', { class: 'board' });
   for (const col of COLUMNS) {

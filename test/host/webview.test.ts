@@ -440,6 +440,42 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
+  test('review fixes: no source note as a headline, no empty So what, rows work from the keyboard, the Board in rank order', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const need = d.needs[0];
+    need.inferred = true;
+    need.summary.feature = undefined;
+    need.summary.soWhat = '';
+    need.summary.what = 'Pick the release order for lanes E1 and E2 (see board/BACKLOG.md); both are ready.';
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const doc = p.dom.window.document;
+    const fold = doc.querySelector('.card.exec.folded .xfold') as HTMLElement;
+    assert.ok(/^\u25b8Pick the release order for lanes E1 and E2$/.test(fold.textContent ?? ''), fold.textContent ?? '');
+    assert.ok(!/BACKLOG\.md|state file/.test(fold.textContent ?? ''), 'no file name and no source note on the line');
+    fold.click();
+    const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
+    assert.ok(/^Pick the release order/.test(card.querySelector('.xfeature')?.textContent ?? ''));
+    assert.strictEqual(card.querySelector('.tag.src')?.textContent, 'inferred');
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'Now what'], 'no So what when the record gives none');
+    const item = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Backlog'))?.querySelector('.item') as HTMLElement;
+    assert.strictEqual(item.getAttribute('role'), 'button');
+    assert.strictEqual(item.getAttribute('tabindex'), '0');
+    assert.ok(item.getAttribute('aria-label'));
+    p.posted.length = 0;
+    item.dispatchEvent(new p.dom.window.KeyboardEvent('keydown', { key: 'Enter' }));
+    assert.strictEqual((p.posted[0] as { tab?: string }).tab, 'board', 'Enter opens it on the Board');
+    assert.ok(/Open the CEO page/.test(doc.querySelector('h2 .count')?.getAttribute('aria-label') ?? ''), 'a count says what it is');
+
+    const m = page('main.js');
+    m.send({ type: 'data', data: mainData, tab: 'board' });
+    const md = m.dom.window.document;
+    assert.strictEqual(button(m, 'By rank').getAttribute('aria-pressed'), 'true', 'rank order by default, as in the sidebar');
+    assert.strictEqual(button(m, 'Newest first').getAttribute('aria-pressed'), 'false');
+    assert.deepStrictEqual([...md.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent).slice(0, 2), ['#12', '#7']);
+    assert.deepStrictEqual([p.errors, m.errors], [[], []]);
+  });
+
   test('main: an empty Backlog column says why when the backlog file has open rows', () => {
     const none = JSON.parse(JSON.stringify(mainData));
     none.board = none.board.filter((c: { column: string }) => c.column !== 'backlog');

@@ -14,6 +14,13 @@
 - In the sidebar each decision waiting on you is one line until you open it, with Expand all and Collapse all; the
   panel remembers which you opened. The count and the card edge use the theme's own accent, not the warning colour.
 - The editor tabs no longer start with a hexagon.
+- After a design review: a decision with no feature named takes its headline from its first sentence, with an
+  "inferred" tag, not a note about where it came from; an empty "So what" is left out.
+- The Board opens in rank order, the same order as the sidebar; one ring marks the card a click opened.
+- Sidebar rows, timeline rows and map nodes work from the keyboard (Tab, then Enter or Space), with labels for
+  screen readers.
+- Calmer colours: priority and stage text stays in the normal text colour, with the colour on the border; footnote
+  marks are muted.
 
 ### Board, Help, and a shorter sidebar
 

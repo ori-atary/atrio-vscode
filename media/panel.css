@@ -65,7 +65,7 @@ section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.0
 .dot.handed { background: var(--warn); }
 .dot.fault { background: var(--bad); }
 .pct { font-variant-numeric: tabular-nums; }
-.pct.soon { color: var(--warn); }
+.pct.soon { font-weight: 600; }
 .pct.over { color: var(--bad); font-weight: 600; }
 .gauge { position: relative; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.25); margin: 4px 0 3px; overflow: visible; }
 .gauge .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--acc); }
@@ -85,9 +85,9 @@ section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.0
 .item { display: flex; gap: 6px; align-items: baseline; padding: 3px 4px; border-radius: 3px; cursor: pointer; }
 .item:hover { background: var(--hover); }
 .item .id { color: var(--muted); font-size: 0.86em; flex: none; }
-.lvl { flex: none; font-size: 0.78em; font-weight: 700; border-radius: 3px; padding: 0 4px; border: 1px solid currentColor; }
+.lvl { flex: none; font-size: 0.85em; font-weight: 700; border-radius: 3px; padding: 0 4px; border: 1px solid currentColor; }
 .lvl.P0 { color: var(--bad); }
-.lvl.P1 { color: var(--warn); }
+.lvl.P1 { color: var(--vscode-foreground); border-color: var(--warn); }
 .lvl.P2 { color: var(--acc); }
 .lvl.P3 { color: var(--muted); }
 .size { flex: none; color: var(--muted); font-size: 0.85em; }
@@ -182,7 +182,7 @@ ul.plain li { margin: 3px 0; }
 .card.exec .xrow { display: grid; grid-template-columns: 5.2em 1fr; gap: 6px; margin-top: 3px; }
 .card.exec .xlabel { color: var(--muted); font-size: 0.85em; padding-top: 1px; text-transform: uppercase; letter-spacing: 0.03em; }
 .card.exec .xdetails { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 3px; }
-.derived { color: var(--warn); cursor: help; }
+.derived { color: var(--muted); cursor: help; }
 abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .glossary dt { font-weight: 600; margin-top: 4px; }
 .glossary dd { margin: 0 0 0 0; color: var(--fg); }
@@ -203,16 +203,18 @@ abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; curso
 .blist { overflow-y: auto; max-height: max(260px, calc(100vh - 210px)); padding: 6px; }
 .blist:focus { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
 .bcard { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; background: var(--card); }
-.bcard.open { border-color: var(--acc); }
+.bcard.open { border-color: var(--line); }
 .bsum { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; cursor: pointer; }
 .bsum:hover { background: var(--hover); }
+.bsum:focus { outline: none; }
+.bsum:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
 .bcard .id { color: var(--muted); font-size: 0.86em; }
 .btitle { margin: 2px 0; }
 .bcard .kv { padding: 0 8px 4px; grid-template-columns: 90px minmax(0, 1fr); }
 .bcard .btns { padding: 0 8px 7px; gap: 10px; }
-.stage { font-size: 0.78em; border-radius: 9px; padding: 0 7px; border: 1px solid var(--line); white-space: nowrap; }
+.stage { font-size: 0.85em; border-radius: 9px; padding: 0 7px; border: 1px solid var(--line); white-space: nowrap; }
 .stage.st-ok { color: var(--ok); border-color: var(--ok); }
-.stage.st-warn { color: var(--warn); border-color: var(--warn); }
+.stage.st-warn { color: var(--vscode-foreground); border-color: var(--warn); }
 .stage.st-bad { color: var(--bad); border-color: var(--bad); }
 .stage.st-run { color: var(--acc); border-color: var(--acc); }
 
@@ -232,4 +234,10 @@ section > h2 .more { text-transform: none; letter-spacing: 0; font-weight: 400; 
 .card.exec.folded { padding: 4px 8px; }
 .foldall { margin: -2px 0 4px; color: var(--muted); }
 .foldall .link[disabled] { color: var(--muted); cursor: default; }
-.bcard.focus { border-color: var(--vscode-focusBorder, var(--acc)); box-shadow: 0 0 0 2px var(--vscode-focusBorder, var(--acc)); }
+.bcard.focus { border-color: var(--vscode-focusBorder, var(--acc)); box-shadow: 0 0 0 1px var(--vscode-focusBorder, var(--acc)); }
+
+/* Rows that act as buttons show where the keyboard is. */
+[role=button][tabindex]:focus { outline: none; }
+[role=button][tabindex]:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
+.map .node[role=button]:focus-visible rect { stroke: var(--vscode-focusBorder, var(--acc)); stroke-width: 2; }
+.tag.src { margin-left: 6px; font-weight: 400; font-size: 0.8em; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; vertical-align: 1px; }
