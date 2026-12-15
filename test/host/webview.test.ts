@@ -304,6 +304,76 @@ suite('webview pages', () => {
     }
   });
 
+  test('main: the board draws three columns; a card opens its details; the filter and the order work', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'board' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    const cols = [...doc.querySelectorAll('.bcol')].map((c) => c.querySelector('h3')?.firstChild?.textContent);
+    assert.deepStrictEqual(cols, ['Backlog', 'In progress', 'Done']);
+    const prog = doc.querySelector('.bcol[data-col="progress"]') as HTMLElement;
+    assert.ok(prog.textContent?.includes('demo-20261215-1'));
+    assert.ok(prog.textContent?.includes('in review'));
+    const card = prog.querySelector('.bsum') as HTMLElement;
+    card.click();
+    const open = doc.querySelector('.bcol[data-col="progress"] .bcard.open') as HTMLElement;
+    assert.ok(open, 'the card opened');
+    const kv = [...open.querySelectorAll('.kv .k')].map((k) => k.textContent);
+    for (const k of ['Stage', 'Given', 'Briefed', 'Open for']) {
+      assert.ok(kv.includes(k), `details show ${k}: ${kv.join(', ')}`);
+    }
+    assert.ok([...open.querySelectorAll('button.link')].some((b) => b.textContent === 'lane file'));
+    p.posted.length = 0;
+    ([...open.querySelectorAll('button.link')].find((b) => b.textContent === 'lane file') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/briefs/demo-20261215-1/lanes.md' } }]);
+    // The backlog in rank order, then by date.
+    button(p, 'By rank').click();
+    const backlog = () => [...doc.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent);
+    // The parked brief with a markup title (this suite's own) has no rank, so it comes last, as text.
+    assert.deepStrictEqual(backlog(), ['#12', '#7', '#3', '#21', 'demo-20261215-7']);
+    assert.strictEqual(doc.querySelectorAll('#app img').length, 0);
+    const f = doc.querySelector('input.filter') as HTMLInputElement;
+    f.value = 'docs';
+    f.dispatchEvent(new p.dom.window.Event('input'));
+    assert.deepStrictEqual(backlog(), ['#21']);
+    assert.ok(doc.querySelector('.bcol[data-col="progress"]')?.textContent?.includes('Nothing matches.'));
+  });
+
+  test('main: help shows the questions, the tips, and four buttons that post asks only', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'help' });
+    assert.deepStrictEqual(p.errors, []);
+    assert.ok(p.text().includes('Does the panel change my project?'));
+    assert.ok(!/cross-platform|secure|sandbox/i.test(p.text()), 'inside the public-claims rules');
+    p.posted.length = 0;
+    button(p, 'Report a bug').click();
+    button(p, 'Ask for help').click();
+    button(p, 'Copy details for a report').click();
+    assert.deepStrictEqual(p.posted, [{ type: 'help', what: 'bug' }, { type: 'help', what: 'support' }, { type: 'help', what: 'details' }]);
+    const bad = JSON.parse(JSON.stringify(mainData));
+    bad.ok = false;
+    bad.error = 'unreadable';
+    const q = page('main.js');
+    q.send({ type: 'data', data: bad, tab: 'help' });
+    assert.ok(q.text().includes('Report a bug'), 'help draws even when the project cannot be read');
+  });
+
+  test('sidebar: the first four of each list, with "N of M" that opens the full tab', () => {
+    const many = JSON.parse(JSON.stringify(sideData));
+    many.needs = [...many.needs, ...many.needs, ...many.needs, ...many.needs].map((n: { id: string }, i: number) => ({ ...n, id: n.id + ':' + i }));
+    many.needsTotal = many.needs.length;
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: many });
+    assert.deepStrictEqual(p.errors, []);
+    assert.strictEqual(p.dom.window.document.querySelectorAll('.card.ask').length, 4);
+    p.posted.length = 0;
+    button(p, '4 of ' + many.needs.length).click();
+    button(p, 'all on the CEO page').click();
+    button(p, 'Board').click();
+    button(p, '?').click();
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'board' }, { type: 'openTab', tab: 'help' }]);
+  });
+
   test('main: the open tab and role tabs survive a reload through the saved state', () => {
     const p = page('main.js');
     p.send({ type: 'data', data: mainData, tab: 'role:architect' });

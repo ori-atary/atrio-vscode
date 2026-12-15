@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Deliverer } from './actions/deliver';
+import { HelpWhat, runHelp } from './actions/help';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
 import { NeedItem, Source } from './data/types';
@@ -25,7 +26,8 @@ export type Intent =
   | { type: 'openCeoPage' }
   | { type: 'selectProject' }
   | { type: 'openSettings'; key: string }
-  | { type: 'chooseWindow'; seat: string };
+  | { type: 'chooseWindow'; seat: string }
+  | { type: 'help'; what: string };
 
 const STEP_KINDS: StepKind[] = ['prepare', 'save', 'safeReset'];
 /** The longest answer taken from the view; the CEO sees the whole text before it goes. */
@@ -35,6 +37,8 @@ const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
 export class Controller {
   /** Set by the main panel so the sidebar can open its tabs. */
   openTab: (tab: string) => void = () => undefined;
+  /** The extension's own version, for a bug report's details. */
+  extVersion = 'unknown';
   private readonly explained = new Map<string, Explanation>();
   private readonly explainChanged = new vscode.EventEmitter<Explanation>();
   private summaryChild: import('child_process').ChildProcess | undefined;
@@ -82,7 +86,7 @@ export class Controller {
         case 'grill':
           return await this.grill(String(m.needId));
         case 'openTab':
-          if (/^(map|timeline|ceo|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
+          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
             this.openTab(m.tab);
           }
           return;
@@ -98,6 +102,11 @@ export class Controller {
         case 'openSettings':
           if (/^atrio(\.[A-Za-z.]+)?$/.test(String(m.key))) {
             await vscode.commands.executeCommand('workbench.action.openSettings', m.key);
+          }
+          return;
+        case 'help':
+          if (['bug', 'support', 'details', 'log'].includes(String(m.what))) {
+            await runHelp(m.what as HelpWhat, this.extVersion, this.model.snapshot?.project.version, this.log);
           }
           return;
         case 'chooseWindow':

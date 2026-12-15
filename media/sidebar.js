@@ -27,7 +27,7 @@ function render() {
   if (!data) {
     return;
   }
-  // Each data message redraws the view; keep the CEO's place in a text box he is typing in.
+  // Each data message redraws the view; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
   const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentAnswers(data, ui, store.save);
@@ -42,13 +42,26 @@ function render() {
   focusAnswer(app, ui, store.save);
 }
 
+/** The sidebar shows the first few of each list; the rest are one click away in the full tab. */
+const TOP = 4;
+
+/** A section's title with its count: "4 of 11" opens the full tab, where the list is whole. */
+function sectionHead(title, shown, total, tab, hot) {
+  const n = Math.min(shown, total);
+  const label = total > n ? n + ' of ' + total : String(total);
+  return h('h2', {}, title,
+    h('button', { class: 'count link-count' + (hot || ''), title: tab === 'ceo' ? 'Open the CEO page' : 'Open the board', onclick: () => post({ type: 'openTab', tab }) }, label),
+    total > n ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab }) }, tab === 'ceo' ? 'all on the CEO page' : 'all on the board') : null);
+}
+
 function draw(d) {
   clear(app);
   app.appendChild(h('div', { class: 'head' },
     h('span', { class: 'title grow ellipsis', title: d.project.name }, (d.project.version ? 'ATRIO v' + d.project.version : 'ATRIO standard')),
     btn('Map', () => post({ type: 'openTab', tab: 'map' }), 'mini', 'Open the activity map'),
-    btn('Timeline', () => post({ type: 'openTab', tab: 'timeline' }), 'mini', 'Open the five-day timeline'),
-    btn('\u21bb', () => post({ type: 'refresh' }), 'mini icon', 'Read the records again')));
+    btn('Board', () => post({ type: 'openTab', tab: 'board' }), 'mini', 'Open the board: backlog, in progress and done, in a full tab'),
+    btn('\u21bb', () => post({ type: 'refresh' }), 'mini icon', 'Read the records again'),
+    btn('?', () => post({ type: 'openTab', tab: 'help' }), 'mini icon', 'Help: questions, tips, a bug report')));
   if (d.project.others) {
     app.appendChild(h('p', { class: 'muted small which' }, 'Showing ', h('b', {}, d.project.folder), ', one of ' + (d.project.others + 1) + ' ATRIO projects in this window. ',
       h('button', { class: 'link', onclick: () => post({ type: 'selectProject' }) }, 'Switch')));
@@ -62,16 +75,13 @@ function draw(d) {
     app.appendChild(h('div', { class: 'banner' }, 'This folder is not trusted. The panel shows the board records only: no git history, no transcripts, no delivery to a terminal or a model.'));
   }
 
-  // Needs you
-  const needs = h('section', {}, h('h2', {}, 'Needs you', h('span', { class: 'count' + (d.needs.length ? ' hot' : '') }, String(d.needs.length))));
+  // Needs you: the sidebar is the essence, the first few; the CEO page holds them all.
+  const needs = h('section', {}, sectionHead('Needs you', TOP, d.needsTotal ?? d.needs.length, 'ceo', d.needs.length ? ' hot' : ''));
   if (!d.needs.length) {
     needs.appendChild(h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
   }
-  for (const n of d.needs.slice(0, 6)) {
+  for (const n of d.needs.slice(0, TOP)) {
     needs.appendChild(needCard(n, d, store));
-  }
-  if (d.needs.length > 6) {
-    needs.appendChild(h('button', { class: 'link small', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'and ' + (d.needs.length - 6) + ' more on the CEO page'));
   }
   app.appendChild(needs);
 
@@ -104,11 +114,12 @@ function draw(d) {
   }
 
   // In flight
-  const fl = h('section', {}, h('h2', {}, 'In flight', h('span', { class: 'count' }, String(d.inFlight.length + d.inFlightMore))));
+  const flying = d.inFlight.length + d.inFlightMore;
+  const fl = h('section', {}, sectionHead('In flight', TOP, flying, 'board'));
   if (!d.inFlight.length) {
     fl.appendChild(h('p', { class: 'muted small' }, 'No brief is open.'));
   }
-  for (const b of d.inFlight) {
+  for (const b of d.inFlight.slice(0, TOP)) {
     fl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
       h('div', { class: 'grow' },
         h('div', { class: 'ellipsis' }, h('span', { class: 'id' }, b.id.replace(/^[a-z]+-/, '')), ' \u00b7 ', b.title),
@@ -116,13 +127,10 @@ function draw(d) {
         b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
           b.lanes.map((l) => l.name + (l.state ? ': ' + l.state : '')).join(' \u00b7 ')) : null)));
   }
-  if (d.inFlightMore) {
-    fl.appendChild(h('p', { class: 'muted small' }, 'and ' + d.inFlightMore + ' older, still open on the board'));
-  }
   app.appendChild(fl);
 
   // Backlog
-  const bl = h('section', {}, h('h2', {}, 'Backlog', d.backlogTotal ? h('span', { class: 'muted' }, d.backlog.length < d.backlogTotal ? 'top ' + d.backlog.length + ' of ' + d.backlogTotal : String(d.backlogTotal)) : null));
+  const bl = h('section', {}, sectionHead('Backlog', d.backlog.length, d.backlogTotal, 'board'));
   if (!d.backlogTotal) {
     bl.appendChild(h('p', { class: 'muted' }, 'No open item on the backlog.'));
   }
@@ -132,9 +140,6 @@ function draw(d) {
       h('span', { class: 'id' }, b.num),
       h('span', { class: 'grow ellipsis' }, b.title),
       h('span', { class: 'size' }, b.size)));
-  }
-  if (d.backlogAccepted) {
-    bl.appendChild(h('p', { class: 'muted small' }, d.backlogAccepted === 1 ? '1 accepted item stays on the backlog with its measured cost; it is not listed here.' : d.backlogAccepted + ' accepted items stay on the backlog with their measured cost; they are not listed here.'));
   }
   app.appendChild(bl);
 

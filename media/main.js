@@ -81,15 +81,15 @@ function render() {
   if (!data) {
     return;
   }
-  // Each data message redraws the page; keep the CEO's place in a text box he is typing in.
+  // Each data message redraws the page; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentDrafts();
   clearSentAnswers(data, ui, save);
   clear(app);
   draw();
   if (keep) {
-    const again = app.querySelector('textarea[data-key="' + keep.key + '"]');
+    const again = app.querySelector('[data-key="' + keep.key + '"]');
     if (again) {
       again.focus();
       again.setSelectionRange(keep.a, keep.b);
@@ -127,12 +127,18 @@ function draw() {
   app.appendChild(tabBar());
   const page = h('div', { class: 'page' });
   app.appendChild(page);
+  if (ui.tab === 'help') {
+    helpPage(page);
+    return;
+  }
   if (!data.ok) {
     page.appendChild(h('div', { class: 'banner bad' }, 'The panel could not read the project: ', data.error || 'unknown error'));
     return;
   }
   if (ui.tab === 'timeline') {
     timeline(page);
+  } else if (ui.tab === 'board') {
+    boardPage(page);
   } else if (ui.tab === 'ceo') {
     ceoPage(page);
   } else if (ui.tab.startsWith('role:')) {
@@ -149,11 +155,15 @@ function tabBar() {
     closable ? h('span', { class: 'x', title: 'Close', onclick: (e) => { e.stopPropagation(); closeTab(id); } }, '\u00d7') : null);
   bar.appendChild(tab('map', '\u2b21 Activity map'));
   bar.appendChild(tab('timeline', '\u2b21 Timeline'));
+  bar.appendChild(tab('board', '\u2b21 Board'));
   for (const t of ui.roles) {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && r.pct !== null && r.pct !== undefined ? ' ' + r.pct + '%' : ''), true));
   }
   bar.appendChild(tab('ceo', 'CEO page' + (data.needs.length ? ' (' + data.needs.length + ')' : '')));
+  bar.appendChild(tab('help', '?'));
+  bar.lastChild.setAttribute('title', 'Help: questions, tips, a bug report');
+  bar.lastChild.setAttribute('aria-label', 'Help');
   return bar;
 }
 
@@ -504,7 +514,7 @@ function ceoPage(page) {
   } else {
     page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
   }
-  page.appendChild(h('h3', {}, 'Waiting on you (' + data.needs.length + ')'));
+  page.appendChild(h('h3', {}, 'Waiting on you (' + (data.needsTotal ?? data.needs.length) + ')'));
   if (!data.needs.length) {
     page.appendChild(h('p', { class: 'muted' }, 'No record shows anything waiting on you.'));
   }
@@ -523,4 +533,141 @@ function glossaryPart(page) {
     return;
   }
   page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, t.meaning, ' ', srcLink(t.src))])));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Board: Backlog, In progress, Done, from the backlog and the briefs. Read-only.
+
+const COLUMNS = [
+  { id: 'backlog', label: 'Backlog' },
+  { id: 'progress', label: 'In progress' },
+  { id: 'done', label: 'Done' },
+];
+const LEVEL_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
+
+function boardSort(cards, by) {
+  const date = (c) => (c.column === 'done' ? c.closed || c.opened : c.opened) || '';
+  const out = cards.slice();
+  if (by === 'rank') {
+    out.sort((a, b) => (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9) || (date(b) < date(a) ? -1 : date(b) > date(a) ? 1 : 0));
+  } else {
+    // Newest first; an undated card keeps the record's own order, after the dated ones.
+    out.sort((a, b) => (date(a) === date(b) ? 0 : !date(a) ? 1 : !date(b) ? -1 : date(a) < date(b) ? 1 : -1));
+  }
+  return out;
+}
+
+function boardPage(page) {
+  const cards = data.board || [];
+  ui.boardSort = ui.boardSort || 'date';
+  ui.boardOpen = ui.boardOpen || {};
+  const filter = (ui.boardFilter || '').trim().toLowerCase();
+  const search = h('input', { type: 'search', class: 'filter', 'data-key': 'board-filter', placeholder: 'Filter by id or words', 'aria-label': 'Filter the board', value: ui.boardFilter || '',
+    oninput: (e) => { ui.boardFilter = e.target.value; save(); render(); } });
+  page.appendChild(h('div', { class: 'row board-head' },
+    h('h1', { class: 'grow' }, 'Board'),
+    search,
+    h('span', { class: 'seg', role: 'group', 'aria-label': 'Order' },
+      btn('Newest first', () => { ui.boardSort = 'date'; save(); render(); }, 'mini' + (ui.boardSort === 'date' ? ' primary' : ''), 'By the date each card entered, or for Done, was accepted'),
+      btn('By rank', () => { ui.boardSort = 'rank'; save(); render(); }, 'mini' + (ui.boardSort === 'rank' ? ' primary' : ''), 'P0 first, then by date'))));
+  const shown = filter ? cards.filter((c) => (c.id + ' ' + c.title + ' ' + c.stage).toLowerCase().includes(filter)) : cards;
+  const grid = h('div', { class: 'board' });
+  for (const col of COLUMNS) {
+    const mine = boardSort(shown.filter((c) => c.column === col.id), ui.boardSort);
+    const list = h('div', { class: 'blist', tabindex: '0', 'aria-label': col.label });
+    if (!mine.length) {
+      list.appendChild(h('p', { class: 'muted small' }, filter ? 'Nothing matches.' : col.id === 'progress' ? 'No brief is in flight.' : col.id === 'done' ? 'Nothing accepted on record.' : 'The backlog holds no open item.'));
+    }
+    for (const c of mine) {
+      list.appendChild(boardCard(c));
+    }
+    grid.appendChild(h('div', { class: 'bcol', 'data-col': col.id },
+      h('h3', {}, col.label, h('span', { class: 'count' }, String(mine.length))), list));
+  }
+  page.appendChild(grid);
+  page.appendChild(h('p', { class: 'note' }, 'Read from board/BACKLOG.md and the briefs; the panel never writes them. ATRIO gives work a budget in tokens (or the unit the installation profile names), not in hours, so "Given" and "Took" are in that unit. Days are calendar days from a card\'s date to its acceptance, or to today while it is open. A date marked "git" is the day git recorded, because the record itself holds none.'));
+}
+
+function boardCard(c) {
+  const open = !!ui.boardOpen[c.key];
+  const when = c.column === 'done'
+    ? (c.closed ? 'accepted ' + c.closed : 'accepted') + (c.days !== undefined ? ', ' + plural(c.days, 'day') : '')
+    : c.opened ? (c.column === 'progress' ? 'since ' : 'added ') + c.opened + (c.days !== undefined && c.column === 'progress' ? ', ' + plural(c.days, 'day') : '') : '';
+  const box = h('div', { class: 'bcard' + (open ? ' open' : ''), 'data-key': c.key });
+  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), onclick: () => { ui.boardOpen[c.key] = !open; save(); render(); } },
+    h('div', { class: 'row' },
+      h('span', { class: 'id mono' }, c.id),
+      c.level ? h('span', { class: 'lvl ' + c.level }, c.level) : null,
+      c.size ? h('span', { class: 'size' }, c.size) : null,
+      h('span', { class: 'grow' }),
+      h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage)),
+    h('div', { class: 'btitle' }, c.title),
+    when ? h('div', { class: 'small muted' }, when) : null));
+  if (open) {
+    const kv = h('div', { class: 'kv small' });
+    const row = (k, v) => { if (v) { kv.appendChild(h('span', { class: 'k' }, k)); kv.appendChild(h('span', {}, v)); } };
+    row('Stage', c.stage);
+    row('Level, size', [c.level, c.size].filter(Boolean).join(', '));
+    row('Class', c.cls);
+    row('Given', c.budget || 'no estimate on record');
+    row('Took', c.measured || (c.column === 'done' ? 'no measured cost on record' : null));
+    row(c.column === 'backlog' && !c.key.startsWith('brief:') ? 'Added' : 'Briefed', c.opened ? c.opened + (c.openedFrom === 'git' ? ' (git)' : '') : null);
+    row('Accepted', c.closed ? c.closed + (c.closedFrom === 'git' ? ' (git)' : '') : null);
+    row(c.column === 'done' ? 'Lead time' : 'Open for', c.days !== undefined ? plural(c.days, 'day') : null);
+    box.appendChild(kv);
+    box.appendChild(h('div', { class: 'btns' }, srcLink(c.src, 'open the record'), ...c.links.filter((l) => l.src.file !== c.src.file || l.src.line !== c.src.line).map((l) => srcLink(l.src, l.label))));
+  }
+  return box;
+}
+
+function stageClass(s) {
+  return /blocked/.test(s) ? 'bad' : /held|waiting|review/.test(s) ? 'warn' : /accepted|merged|reported/.test(s) ? 'ok' : /flight/.test(s) ? 'run' : 'plain';
+}
+
+function plural(n, w) {
+  return n + ' ' + w + (n === 1 ? '' : 's');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Help
+
+const FAQ = [
+  ['Why does the sidebar say no ATRIO project was found?',
+    'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
+  ['Does the panel change my project?',
+    'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
+  ['What does a * on a decision mean?',
+    'That part was cut from the record\'s own words, because ATRIO 2.6 has no labelled field for it. The record\'s full text is under Details.'],
+  ['What does "inferred" mean on a decision?',
+    'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
+  ['Why does the Board show tokens and not hours?',
+    'ATRIO budgets work in tokens, or in the unit the installation profile names. The Board shows the backlog\'s estimate as "Given" and the measured cost as "Took", and the calendar days from a brief to its acceptance.'],
+  ['Why is the activity map empty?',
+    'The map reads the git history, and the panel runs no git command in a folder you have not trusted. Trust the folder, or widen atrio.activityHours.'],
+  ['Where is ATRIO tested?',
+    'ATRIO itself is tested end to end on Windows 11. This panel\'s tests run in VS Code on Windows and Linux; macOS is untested.'],
+];
+
+const TIPS = [
+  'Click a line\'s source link to open the record at that line.',
+  'On a decision, pick an option, then add a sentence of your own in the box before you send it.',
+  'The sidebar shows the first few of each list; its counts open the full tab.',
+  'Hover an underlined word in a decision for its meaning from the project\'s glossary.',
+  'Turn on atrio.grillMe for a "Grill me first" button: the role that asked questions you before you answer.',
+  'Set atrio.delivery to clipboard if you always paste into the role windows yourself.',
+  'Type ATRIO in the command palette to see every command.',
+];
+
+function helpPage(page) {
+  page.appendChild(h('h1', {}, 'Help'));
+  page.appendChild(h('div', { class: 'btns help-actions' },
+    btn('Report a bug', () => post({ type: 'help', what: 'bug' }), 'primary', 'Opens a new issue on the extension\'s GitHub page'),
+    btn('Ask for help', () => post({ type: 'help', what: 'support' }), '', 'Opens the extension\'s issues on GitHub'),
+    btn('Copy details for a report', () => post({ type: 'help', what: 'details' }), '', 'The extension, VS Code and ATRIO versions and your system; no project content'),
+    btn('Show the panel\'s log', () => post({ type: 'help', what: 'log' }), '')));
+  page.appendChild(h('p', { class: 'note' }, 'A report goes to the extension\'s public GitHub issues, so leave out anything private from your project. The copied details hold versions and the system only.'));
+  page.appendChild(h('h3', {}, 'Questions'));
+  page.appendChild(h('dl', { class: 'faq' }, FAQ.map(([q, a]) => [h('dt', {}, q), h('dd', {}, a)])));
+  page.appendChild(h('h3', {}, 'Tips'));
+  page.appendChild(h('ul', { class: 'tips' }, TIPS.map((x) => h('li', {}, x))));
 }

@@ -5,7 +5,7 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
 import { summarise } from './summary';
 
 const MAX_BRIEFS = 400;
@@ -83,6 +83,17 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   if (defs && !/^<.*>$/.test(defs.raw.trim())) {
     brief.definitions = definitionsOf(defs);
   }
+  const budget = briefBudget(text, fm.fields);
+  if (budget) {
+    brief.budget = budget;
+  }
+  if (accepted) {
+    const on = acceptance(text);
+    if (on) {
+      brief.acceptedOn = on.date;
+      brief.acceptSrc = { file: rel(root, file), line: on.line };
+    }
+  }
   const laneFile = path.join(path.dirname(file), id, 'lanes.md');
   const lanesText = await readText(laneFile);
   if (lanesText !== null) {
@@ -121,13 +132,21 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const items = state ? bullets(state.body) : [];
     const latest = items[items.length - 1];
     const merged = all.some((x) => /^Merged\b/i.test(x.heading) || /^Report\b/i.test(x.heading));
+    const rep = all.find((x) => /^Report\b/i.test(x.heading));
+    if (rep) {
+      const costLine = rep.body.find((l) => /^\s*[-*]?\s*\*\*Cost:?\*\*:?/i.test(l.text));
+      const cost = costLine ? plain(costLine.text.replace(/^\s*[-*]?\s*\*\*Cost:?\*\*:?\s*/i, ''), 160) : undefined;
+      brief.report = { cost: cost && !/^<.*>$/.test(cost) ? cost : undefined, src: { file: lf, line: rep.line } };
+    }
     // A state bullet labelled with a lane ("**I:** merged ...", "Lane I: ...") names that lane too.
     // Also "R1 sums: merged": a short lane code with a digit, then up to three words naming it.
     const LABEL = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
     const NAMED = /^\*{0,2}(?:Lane\s+)?([A-Z]{1,3}\d{1,3})(?:\s+[a-z][\w-]*){1,3}\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+    // A dated bullet ("2026-12-15: **C1:** merged") is labelled after its date.
     const labelMatch = (t: string) => {
-      const m = LABEL.exec(t) ?? NAMED.exec(t);
-      return m && !/^\d{3,}/.test(m[1]) ? m : undefined;
+      const u = stripDate(t);
+      const m = LABEL.exec(u) ?? NAMED.exec(u);
+      return m && !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? m : undefined;
     };
     const labelOf = (t: string) => labelMatch(t)?.[1];
     for (const b of items) {
@@ -144,7 +163,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const useHead = head && (!mine || head.line > mine.line);
       brief.lanes.push({
         name,
-        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? mine.text.slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
+        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
@@ -156,6 +175,48 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     }
   }
   return brief;
+}
+
+/** The brief's budget: a grant in its frontmatter, or the sentence of "Status and authority" that names one. */
+export function briefBudget(text: string, fields: Record<string, string>): string | undefined {
+  for (const k of ['budget', 'grant', 'grant_tokens']) {
+    if (fields[k] && !/^<.*>$/.test(fields[k])) {
+      return plain(fields[k], 120) + (k === 'grant_tokens' && /^\d[\d.,]*[kKmM]?$/.test(fields[k].trim()) ? ' tokens' : '');
+    }
+  }
+  const s = labelled(text, /Status and authority/i);
+  if (!s || /^<.*>$/.test(s.raw.trim())) {
+    return undefined;
+  }
+  const hit = sentencesOf(plain(s.raw, 2000)).find((x) => /\b(budget|grant(ed)?)\b/i.test(x) && !/Not authorised/i.test(x));
+  return hit ? plain(hit, 200) : undefined;
+}
+
+/** The date of the CTO's acceptance: on the acceptance heading or on the line that says accepted. */
+export function acceptance(text: string): { date: string; line: number } | undefined {
+  const DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
+  const sec = sections(text).find((s) => /^(product acceptance|accepted|acceptance)\b/i.test(s.heading));
+  if (sec) {
+    const m = DATE.exec(sec.heading);
+    if (m) {
+      return { date: m[1], line: sec.line };
+    }
+    for (const l of sec.body) {
+      const d = DATE.exec(l.text);
+      if (d) {
+        return { date: d[1], line: l.line };
+      }
+    }
+  }
+  for (const l of lines(text)) {
+    if (/\*\*accepted\b/i.test(l.text)) {
+      const d = DATE.exec(l.text);
+      if (d) {
+        return { date: d[1], line: l.line };
+      }
+    }
+  }
+  return undefined;
 }
 
 function stripDate(t: string): string {
@@ -243,6 +304,8 @@ export interface Backlog {
   total: number;
   /** Rows the CTO marked accepted (a measured cost written beside the estimate), which stay on the backlog. */
   accepted?: number;
+  /** Every ranked row, accepted ones included, with the template's fields, for the Board. */
+  rows?: BacklogRow[];
 }
 
 /** The backlog's ranked rows, in the order the CTO wrote them (STANDARD §13: the file is in rank order). */
@@ -268,6 +331,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
     return level;
   };
   const items: BacklogItem[] = [];
+  const rows: BacklogRow[] = [];
   let accepted = 0;
   for (const t of tables(text)) {
     const h = t.header.map((x) => plain(x).toLowerCase());
@@ -277,6 +341,10 @@ export async function readBacklog(root: string): Promise<Backlog> {
     const iSize = h.findIndex((x) => x === 'size');
     // ATRIO's backlog keeps an accepted item with its measured cost beside the estimate (STANDARD §10).
     const iMeasured = h.findIndex((x) => /^measured\b/.test(x));
+    const iClass = h.findIndex((x) => x === 'class');
+    const iCentral = h.findIndex((x) => /^estimate\b.*central|^central\b/.test(x));
+    const iBuffered = h.findIndex((x) => /^estimate\b.*buffer|^buffered\b/.test(x));
+    const iEstimate = iCentral < 0 ? h.findIndex((x) => /^estimate\b/.test(x)) : -1;
     if (iItem < 0 || isUnranked(t.line)) {
       continue;
     }
@@ -287,11 +355,28 @@ export async function readBacklog(root: string): Promise<Backlog> {
         continue;
       }
       const measured = plain(cell(iMeasured), 40);
-      if ((measured && !/^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(measured)) || /^\s*~~.*~~\s*$/.test(raw)) {
+      const empty = (v: string) => !v || /^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(v);
+      const bold = /\*\*([^*]+)\*\*/.exec(raw);
+      const isAcc = !empty(measured) || /^\s*~~.*~~\s*$/.test(raw);
+      const cited = /\b([a-z][a-z0-9]*-\d{8}-\d+)\b/.exec(raw);
+      const central = plain(cell(iCentral >= 0 ? iCentral : iEstimate), 40);
+      const buffered = plain(cell(iBuffered), 40);
+      rows.push({
+        num: plain(cell(iNum), 20),
+        level: (plain(cell(iP), 8) || levelAt(t.line)).toUpperCase(),
+        title: (bold ? plain(bold[1], 160) : firstSentence(raw.replace(/~~/g, ''), 160)).replace(/[:.]\s*$/, ''),
+        size: plain(cell(iSize), 12),
+        cls: empty(plain(cell(iClass), 30)) ? undefined : plain(cell(iClass), 30),
+        estimate: empty(central) && empty(buffered) ? undefined : { central: empty(central) ? undefined : central, buffered: empty(buffered) ? undefined : buffered },
+        measured: empty(measured) ? undefined : measured,
+        briefId: cited ? cited[1] : undefined,
+        accepted: isAcc,
+        src: { file: f, line: r.line },
+      });
+      if (isAcc) {
         accepted++;
         continue;
       }
-      const bold = /\*\*([^*]+)\*\*/.exec(raw);
       items.push({
         num: plain(cell(iNum), 20),
         level: (plain(cell(iP), 8) || levelAt(t.line)).toUpperCase(),
@@ -301,7 +386,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
       });
     }
   }
-  return { items, total: items.length, accepted, inFlight: inFlightList(text) };
+  return { items, total: items.length, accepted, inFlight: inFlightList(text), rows };
 }
 
 /** The brief ids listed under "**In flight:**", up to the next bold label or heading. */

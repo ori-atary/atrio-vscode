@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { Capacity, GlossaryTerm, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
+import { BoardCard, Capacity, GlossaryTerm, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 
@@ -54,6 +54,8 @@ export interface ViewData {
   trusted: boolean;
   settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
+  /** Every need on record; `needs` holds the first twelve. */
+  needsTotal: number;
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary }[];
   glossary: GlossaryTerm[];
   inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string }[];
@@ -61,6 +63,8 @@ export interface ViewData {
   backlog: { num: string; level: string; title: string; size: string; src: Source }[];
   backlogTotal: number;
   backlogAccepted: number;
+  /** The Board's cards, every column; the editor tab draws them all, the sidebar a few. */
+  board: BoardCard[];
   activity: Snapshot['activity'];
   activityNote?: string;
   timeline: Snapshot['timeline'];
@@ -158,6 +162,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
           }
         : undefined,
     })),
+    needsTotal: s.needs.length,
     needs: s.needs.slice(0, 12).map((n) => ({ id: n.id, question: cut(n.question, 400), detail: n.detail ? cut(n.detail, 1200) : undefined, askRole: n.askRole, inferred: !!n.inferred, src: n.src, summary: n.summary })),
     glossary: (s.glossary ?? []).slice(0, 200),
     inFlight: shown.map((b) => {
@@ -169,6 +174,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     backlog: s.backlog.map((b) => ({ num: b.num, level: b.level, title: cut(b.title, 200), size: b.size, src: b.src })),
     backlogTotal: s.backlogTotal,
     backlogAccepted: s.backlogAccepted ?? 0,
+    board: (s.board ?? []).slice(0, 400).map((c) => ({ ...c, title: cut(c.title, 200), budget: c.budget ? cut(c.budget, 200) : undefined, measured: c.measured ? cut(c.measured, 160) : undefined })),
     activity: s.activity.slice(-MAX_EVENTS),
     activityNote: s.activityNote,
     timeline: s.timeline,

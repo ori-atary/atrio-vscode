@@ -2,6 +2,18 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### Board, Help, and a shorter sidebar
+
+- A Board tab in the middle of the window: Backlog, In progress (with its stage in the work cycle) and Done, each
+  scrolling on its own, newest first or by rank, with a filter. A row shows the task's id; opened, it shows what the
+  task was given and what it took, in tokens, and its calendar days from brief to acceptance, with links to the brief,
+  the lane file, the report and the backlog line. It only reads. Dates ATRIO 2.6 does not record are taken from git
+  and marked as such.
+- A Help tab (the `?` button): common questions, tips, and buttons to report a bug or ask for help in this
+  extension's GitHub issues, plus one that copies the versions and the system for a report.
+- The sidebar is the short version: each list shows its first four items with a count such as "4 of 7", and the count
+  opens the full tab. New commands open the Board, the decisions waiting on you, and Help.
+
 ### One logo
 
 - The extension uses ATRIO's three-people logo: the full logo as the Marketplace icon, and a one-colour cut of it

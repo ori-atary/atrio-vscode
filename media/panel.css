@@ -190,3 +190,36 @@ abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; curso
 @media (max-width: 380px) {
   .card.exec .xrow { grid-template-columns: 1fr; gap: 0; margin-top: 4px; }
 }
+
+/* The Board: three columns, each its own scrolling list */
+.board-head { flex-wrap: wrap; gap: 8px; }
+.board-head h1 { margin: 0; }
+.filter { background: var(--vscode-input-background, transparent); color: var(--vscode-input-foreground, inherit); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 3px; padding: 3px 6px; min-width: 180px; font: inherit; }
+.seg { display: inline-flex; gap: 2px; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+@media (max-width: 760px) { .board { grid-template-columns: 1fr; } }
+.bcol { border: 1px solid var(--line); border-radius: 5px; display: flex; flex-direction: column; min-height: 120px; }
+.bcol > h3 { margin: 0; padding: 7px 10px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 0.95em; }
+.blist { overflow-y: auto; max-height: calc(100vh - 210px); padding: 6px; }
+.blist:focus { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
+.bcard { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; background: var(--card); }
+.bcard.open { border-color: var(--acc); }
+.bsum { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; cursor: pointer; }
+.bsum:hover { background: var(--hover); }
+.bcard .id { color: var(--muted); font-size: 0.86em; }
+.btitle { margin: 2px 0; }
+.bcard .kv { padding: 0 8px 4px; grid-template-columns: 90px minmax(0, 1fr); }
+.bcard .btns { padding: 0 8px 7px; gap: 10px; }
+.stage { font-size: 0.78em; border-radius: 9px; padding: 0 7px; border: 1px solid var(--line); white-space: nowrap; }
+.stage.st-ok { color: var(--ok); border-color: var(--ok); }
+.stage.st-warn { color: var(--warn); border-color: var(--warn); }
+.stage.st-bad { color: var(--bad); border-color: var(--bad); }
+.stage.st-run { color: var(--acc); border-color: var(--acc); }
+
+/* Help */
+.help-actions { margin: 6px 0 2px; }
+.faq dt { font-weight: 600; margin-top: 10px; }
+.faq dd { margin: 2px 0 0; }
+.tips li { margin: 3px 0; }
+.link-count { border: 0; cursor: pointer; font: inherit; font-size: 0.95em; }
+section > h2 .more { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; }

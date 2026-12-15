@@ -154,6 +154,7 @@ export class PanelModel implements vscode.Disposable {
         roles: [],
         needs: [],
         glossary: [],
+      board: [],
         briefs: [],
         backlog: [],
         backlogTotal: 0,

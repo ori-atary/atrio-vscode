@@ -19,7 +19,10 @@ panel, and this one does not try to be it.
 
 ## What it shows
 
-**The sidebar** (the ATRIO trio in the activity bar):
+**The sidebar** (the ATRIO trio in the activity bar) is the short version: each list shows its first four items
+with a count, such as **4 of 7**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
+refresh button and **?** for help.
+
 
 - **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on
   the board (`board/BOARD.md`), then the "Decisions for the CEO" of each brief in flight, then lines of the CTO's
@@ -35,9 +38,9 @@ panel, and this one does not try to be it.
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
-- **In flight.** The briefs in flight (the backlog's own "In flight" list when it keeps one), each with its lanes and
-  their latest state line.
-- **Backlog.** The top items in rank order.
+- **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
+  its lanes and their latest state line. The count opens the Board.
+- **Backlog.** The first four open items in rank order. The count opens the Board.
 
 **The editor tabs:**
 
@@ -52,7 +55,18 @@ panel, and this one does not try to be it.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
-- **The CEO's page.** Opens the page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, newest first or by
+  rank, with a filter by id or words. Each row shows the task's id, its level, its size and its stage in the work
+  cycle (ranked, briefed, in flight, in review, blocked, held, reported, accepted). Open a row for its details:
+  **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or
+  the unit the installation profile names), never hours, and the calendar days from the brief to its acceptance, or
+  to today while it is open. ATRIO 2.6 records no date on a backlog line, so a date the panel took from git is
+  marked *git*. Each row links to its brief, its lane file, its report and its backlog line. The Board only reads.
+- **The CEO page.** Every decision waiting on you in full, the project's glossary, and a link to the page the CTO
+  keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this
+  extension's GitHub issues. **Copy details for a report** copies the versions and the system only, never a path or
+  a project's name.
 
 ![A role's tab next to the sidebar: its gauge, its buttons, its last messages and its state file](docs/images/role-cto-dark.png)
 
@@ -136,7 +150,7 @@ The paths and the command can only be set in a trusted folder's settings, not by
 - Write to the project, the board, a role's state, a seat file, the gauge's state or a transcript.
 - Press Enter or Send in a role window, launch or close a role, or answer for one.
 - Send anything off this machine, except the opt-in summary, which goes through your own Claude Code after you
-  confirm it.
+  confirm it. The Help buttons only open the extension's GitHub issues in your browser; you write the report.
 - Load remote content in its views. They run with a strict content policy and set record text as text, never markup.
 
 ## Build and test

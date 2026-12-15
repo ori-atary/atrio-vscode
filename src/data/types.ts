@@ -169,7 +169,59 @@ export interface BriefView {
   definitions?: { term: string; meaning: string; line: number }[];
   /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
   listed?: boolean;
+  /** The budget as the brief states it: its grant in frontmatter, or the sentence of "Status and authority" naming it. */
+  budget?: string;
+  /** The date of the CTO's acceptance, as the acceptance part writes it. */
+  acceptedOn?: string;
+  acceptSrc?: Source;
+  /** The TL's report in the lane file (engineering acceptance), with its "Cost:" line where it has one. */
+  report?: { cost?: string; src: Source };
   src: Source;
+}
+
+/** One row of the backlog, accepted rows included, with the fields ATRIO 2.6's backlog template names. */
+export interface BacklogRow {
+  num: string;
+  level: string;
+  title: string;
+  size: string;
+  cls?: string;
+  estimate?: { central?: string; buffered?: string };
+  measured?: string;
+  /** A brief id the row cites ("brief `demo-20261215-1`"). */
+  briefId?: string;
+  accepted: boolean;
+  src: Source;
+}
+
+export type BoardColumn = 'backlog' | 'progress' | 'done';
+
+/** One card on the Board: a backlog row, a brief, or both joined by the id the row cites. */
+export interface BoardCard {
+  key: string;
+  /** The brief id, or the backlog row's id. */
+  id: string;
+  title: string;
+  column: BoardColumn;
+  /** Where it stands in ATRIO's work cycle (STANDARD §14): ranked, briefed, in flight, blocked, held, merged, reported, accepted. */
+  stage: string;
+  level?: string;
+  size?: string;
+  cls?: string;
+  /** What it was given: the backlog's estimate (central, buffered), or the brief's budget. */
+  budget?: string;
+  /** What it took: the measured cost the backlog or the report records. */
+  measured?: string;
+  /** When it entered: the brief's date, or the day the backlog line was written (from git). */
+  opened?: string;
+  openedFrom?: 'record' | 'git';
+  /** When the CTO accepted it. */
+  closed?: string;
+  closedFrom?: 'record' | 'git';
+  /** Calendar days from opened to closed, or to today while it is open. */
+  days?: number;
+  src: Source;
+  links: { label: string; src: Source }[];
 }
 
 export interface BacklogItem {
@@ -252,6 +304,8 @@ export interface Snapshot {
   backlogTotal: number;
   /** Accepted rows the backlog keeps for their measured cost; not listed. */
   backlogAccepted?: number;
+  /** The Board: every backlog row and brief, by column. */
+  board: BoardCard[];
   activity: ActivityEvent[];
   activityNote?: string;
   timeline: TimelineView;

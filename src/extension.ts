@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { Deliverer, DeliveryUi } from './actions/deliver';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Controller } from './controller';
+import { pickHelp } from './actions/help';
 import { isProject, MARKERS, projectsBelow } from './data/project';
 import { Snapshot } from './data/types';
 import { PanelModel } from './model';
@@ -192,7 +193,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
         await chooseProjectFolder();
       }
     };
-    for (const c of ['openMap', 'openTimeline', 'openRole', 'openCeoPage', 'refresh', 'prepareReset', 'saveBeforeReset', 'safeReset', 'messageRole', 'chooseWindow', 'forgetWindows']) {
+    context.subscriptions.push(vscode.commands.registerCommand('atrio.help', () => pickHelp(String(context.extension?.packageJSON?.version ?? 'unknown'), log)));
+    for (const c of ['openMap', 'openTimeline', 'openBoard', 'openRole', 'openCeoPage', 'openDecisions', 'refresh', 'prepareReset', 'saveBeforeReset', 'safeReset', 'messageRole', 'chooseWindow', 'forgetWindows']) {
       context.subscriptions.push(vscode.commands.registerCommand(`atrio.${c}`, idle));
     }
     // A folder added to the window later may be the project: offer to show it.
@@ -217,6 +219,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   const deliverer = new Deliverer(context.workspaceState, log);
   const steps = new ResetSteps(model, deliverer, log);
   const controller = new Controller(model, steps, deliverer, log);
+  controller.extVersion = String(context.extension?.packageJSON?.version ?? 'unknown');
   const sidebar = new SidebarProvider(context.extensionUri, model, steps, controller);
   const main = new MainPanel(context.extensionUri, model, steps, controller);
   const status = new StatusBar(model);
@@ -249,6 +252,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   context.subscriptions.push(
     vscode.commands.registerCommand('atrio.openMap', () => main.show('map')),
     vscode.commands.registerCommand('atrio.openTimeline', () => main.show('timeline')),
+    vscode.commands.registerCommand('atrio.openBoard', () => main.show('board')),
+    vscode.commands.registerCommand('atrio.openDecisions', () => main.show('ceo')),
+    vscode.commands.registerCommand('atrio.help', () => main.show('help')),
     vscode.commands.registerCommand('atrio.openRole', async (seat?: unknown) => {
       const s = await pickSeat('Open which role?', seat);
       if (s) {

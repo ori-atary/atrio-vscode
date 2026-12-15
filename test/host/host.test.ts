@@ -427,6 +427,37 @@ suite('host: activation, views and the reset buttons', () => {
     }
   });
 
+  test('Help: a bug report and a question go to the extension\'s own issues; the details hold versions only', async () => {
+    host.opened = [];
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'help', what: 'bug' });
+    sidebar.webview.send({ type: 'help', what: 'support' });
+    sidebar.webview.send({ type: 'help', what: 'https://example.com' });
+    sidebar.webview.send({ type: 'help', what: 'details' });
+    for (let i = 0; i < 20 && host.clipboard === 'untouched'; i++) {
+      await tick();
+    }
+    assert.deepStrictEqual(host.opened, ['https://github.com/ori-atary/atrio-vscode/issues/new?template=bug.md', 'https://github.com/ori-atary/atrio-vscode/issues']);
+    assert.match(host.clipboard, /^ATRIO for VS Code: .+\nVS Code: 1\.94\.0-fake\nATRIO Standard: .+\nSystem: /);
+    assert.ok(!host.clipboard.includes(workspace) && !host.clipboard.includes(path.basename(workspace)), 'no project path or name');
+  });
+
+  test('the board and help open as editor tabs, by command and from the sidebar', async () => {
+    const vscode = require('vscode');
+    await vscode.commands.executeCommand('atrio.openBoard');
+    assert.strictEqual(api.mainTab(), 'board');
+    await vscode.commands.executeCommand('atrio.help');
+    assert.strictEqual(api.mainTab(), 'help');
+    sidebar.webview.send({ type: 'openTab', tab: 'board' });
+    await tick();
+    assert.strictEqual(api.mainTab(), 'board');
+    sidebar.webview.send({ type: 'openTab', tab: 'javascript:alert(1)' });
+    await tick();
+    assert.strictEqual(api.mainTab(), 'board');
+    const board = api.mainData()?.board ?? [];
+    assert.ok(board.some((c) => c.column === 'progress' && c.id === 'demo-20261215-1'));
+  });
+
   test('Answer with no words sends nothing', async () => {
     const need = api.snapshot()?.needs[0];
     host.inputAnswers = ['   '];

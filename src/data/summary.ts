@@ -24,7 +24,7 @@ function cut(s: string, max: number): string {
 }
 
 /** A plain first word takes a capital; an id or a name in code stays as written. */
-function cap(s: string): string {
+export function cap(s: string): string {
   return /^[a-z][a-z']*(?=[\s,;:.!?]|$)/.test(s) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
