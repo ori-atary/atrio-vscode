@@ -163,8 +163,15 @@ export function makeMachine(opts: MachineOptions = {}): string {
   return dir;
 }
 
+// Removes the temporary folders. On Windows a file can stay locked for a moment after a watcher or a child
+// process lets go of it (ENOTEMPTY, EBUSY, EPERM), so this retries; a folder that still will not go is left in the
+// temporary folder with a note, since it says nothing about the panel.
 export function cleanup(...dirs: string[]): void {
   for (const d of dirs) {
-    fs.rmSync(d, { recursive: true, force: true });
+    try {
+      fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (e) {
+      console.warn(`could not remove ${d}: ${(e as Error).message}`);
+    }
   }
 }
