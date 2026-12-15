@@ -111,11 +111,44 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
   return undefined;
 }
 
+// The poll rebuilds the snapshot every few seconds while a view is open; the history only changes when the branch
+// moves, so its reading is kept per branch tip and redone at most every two minutes otherwise (the window slides).
+const CACHE_MS = 120_000;
+const cache = new Map<string, { at: number; result: { events: ActivityEvent[]; note?: string } }>();
+
+export function clearActivityCache(): void {
+  cache.clear();
+}
+
 export async function readActivity(root: string, opts: ActivityOptions): Promise<{ events: ActivityEvent[]; note?: string }> {
   const since = new Date(opts.now - opts.hours * 3600_000).toISOString();
   if (!safeBranch(opts.branch)) {
     return { events: [], note: 'The integration branch name is not a plain branch name, so its history is not read.' };
   }
+  const head = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${opts.branch}^{commit}`]);
+  if (!head.ok) {
+    const inside = await git(root, ['rev-parse', '--is-inside-work-tree']);
+    return {
+      events: [],
+      note: !inside.ok
+        ? 'This folder is not a git repository, so there is no history to map.'
+        : `There is no ${opts.branch} branch with a commit here yet, so there is no history to map. The panel reads the branch name from integration_branch in .claude/atrio.json.`,
+    };
+  }
+  const key = [root, opts.branch, opts.hours, opts.maxCommits ?? 300, head.stdout.trim()].join('\0');
+  const hit = cache.get(key);
+  if (hit && opts.now - hit.at >= 0 && opts.now - hit.at < CACHE_MS) {
+    return hit.result;
+  }
+  const result = await readHistory(root, opts, since);
+  if (cache.size > 16) {
+    cache.clear();
+  }
+  cache.set(key, { at: opts.now, result });
+  return result;
+}
+
+async function readHistory(root: string, opts: ActivityOptions, since: string): Promise<{ events: ActivityEvent[]; note?: string }> {
   const r = await git(root, [
     'log',
     `--since=${since}`,

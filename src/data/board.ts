@@ -326,20 +326,31 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       });
     }
   }
-  // 3. Lines in the CTO's state that say something waits on the CEO. A sentence, not the whole bullet.
+  // 3. Lines in the CTO's state that say something waits on the CEO. A whole sentence, not the whole bullet: a
+  // semicolon or a file name's dot does not end one, so a clause never shows cut off from what it belongs to.
   if (cto) {
     const pool = [...cto.inFlight, ...cto.openChecklist];
     let n = 0;
     for (const item of pool) {
-      for (const sentence of item.text.split(/(?<=[.;])\s+/)) {
+      for (const sentence of sentencesOf(item.text)) {
         if (CEO_WAIT.test(sentence) && n < 6) {
-          add({ id: `cto:${item.line}:${n}`, question: plain(sentence, 280), detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line } });
+          add({ id: `cto:${item.line}:${n}`, question: asQuestion(plain(sentence, 280)), detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line } });
           n++;
         }
       }
     }
   }
   return out;
+}
+
+/** Sentences: a stop, then a space, then a capital, a quote, a bracket or emphasis. "CLAUDE.md L6;" stays whole. */
+export function sentencesOf(text: string): string[] {
+  return text.split(/(?<=[.!?])\s+(?=[A-Z0-9"'(\[*`])/).filter((x) => x.trim());
+}
+
+function asQuestion(s: string): string {
+  const t = s.replace(/[;,:\s]+$/, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 export async function readCeoPage(root: string, ctoStateText: string | null): Promise<{ url?: string; file?: string; src: { file: string; line?: number } } | undefined> {

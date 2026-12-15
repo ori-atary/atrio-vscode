@@ -22,6 +22,7 @@ export type Intent =
   | { type: 'explain'; eventId: string }
   | { type: 'summarize'; eventId: string }
   | { type: 'openCeoPage' }
+  | { type: 'selectProject' }
   | { type: 'openSettings'; key: string }
   | { type: 'chooseWindow'; seat: string };
 
@@ -56,6 +57,9 @@ export class Controller {
           return;
         case 'open':
           return await this.openSource(m.src);
+        case 'selectProject':
+          await vscode.commands.executeCommand('atrio.selectProject');
+          return;
         case 'step':
           if (STEP_KINDS.includes(m.kind) && SEAT_RE.test(m.seat)) {
             await this.steps.run(m.kind, m.seat);

@@ -415,6 +415,33 @@ suite('host: shutting down', () => {
 });
 
 suite('host: paths on Windows', () => {
+  test('a steady stream of file events still rebuilds within two seconds, and a burst is one rebuild', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PanelModel } = require('../../src/model') as typeof import('../../src/model');
+    const model = new PanelModel({ root: EXT, log: { appendLine: () => undefined } as never });
+    let builds = 0;
+    model.refresh = async () => {
+      builds++;
+      return undefined as never;
+    };
+    try {
+      for (let i = 0; i < 20; i++) {
+        model.request('burst');
+      }
+      await new Promise((r) => setTimeout(r, 600));
+      assert.strictEqual(builds, 1, 'a burst is one rebuild');
+      builds = 0;
+      const end = Date.now() + 2600;
+      while (Date.now() < end) {
+        model.request('churn');
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.ok(builds >= 1, 'a file written every 100 ms must not hold the rebuild off for ever');
+    } finally {
+      model.dispose();
+    }
+  });
+
   test('a lower-case drive letter from VS Code is written as git and a terminal write it', async () => {
     const { canonicalPath } = await import('../../src/extension');
     assert.strictEqual(canonicalPath('c:\\Users\\me\\proj', 'win32'), 'C:\\Users\\me\\proj');

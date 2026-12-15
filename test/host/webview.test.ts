@@ -114,6 +114,26 @@ suite('webview pages', () => {
     assert.ok(p.dom.window.document.querySelectorAll('.gauge, .bar, [class*="gauge"]').length >= 3, 'three gauge bars');
   });
 
+  test('sidebar: with several projects in the window it names the one shown and offers a switch; an empty backlog says so', () => {
+    const one = page('sidebar.js');
+    one.send({ type: 'data', data: sideData });
+    assert.ok(!one.text().includes('ATRIO projects in this window'), 'one project: no line about others');
+    const many = JSON.parse(JSON.stringify(sideData));
+    many.project.others = 1;
+    many.project.folder = 'second';
+    many.backlog = [];
+    many.backlogTotal = 0;
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: many });
+    assert.deepStrictEqual(p.errors, []);
+    assert.ok(p.text().includes('Showing second, one of 2 ATRIO projects in this window.'), p.text());
+    assert.ok(p.text().includes('No open item on the backlog.'));
+    assert.ok(!/top 0 of 0/i.test(p.text()));
+    p.posted.length = 0;
+    button(p, 'Switch').click();
+    assert.deepStrictEqual(p.posted, [{ type: 'selectProject' }]);
+  });
+
   test('a record\'s text is never markup', () => {
     const side = page('sidebar.js');
     side.send({ type: 'data', data: sideData });

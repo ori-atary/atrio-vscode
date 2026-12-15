@@ -2,6 +2,8 @@
 
 **Status: experimental, version 0.1.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
+![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
+
 **Works with:** the [ATRIO Standard](https://github.com/ori-atary/atrio) 2.6. The panel only reads ATRIO's records
 (the board, the role state files, the seat files and the gauge's state), so it lives in its own repo. CI reads a
 fresh checkout of ATRIO main every day with the panel's own readers (`tools/check-atrio.js`) and fails when a format
@@ -33,20 +35,30 @@ panel, and this one does not try to be it.
 
 **The editor tabs:**
 
-- **Activity map.** The CEO, the CTO, the Architect, the Team Lead, workers and reviewers as nodes, and each recorded
-  move of the last 24 hours (a brief, a consult, a plan, a review, a merge, an acceptance, a decision) as a numbered
-  arrow. Hover for one or two sentences; click for the record, opened at its line. An optional, opt-in summary by a
-  model call is offered per event (see the settings).
+- **Activity map.** The CEO, the CTO, the Architect, the Team Lead, workers and reviewers as nodes, and the recorded
+  moves of the last 24 hours, by default (a brief, a consult, a plan, a review, a merge, an acceptance, a decision) as lines
+  between them: one line per direction, with the move's number on it, or `×N` when it carries several. The list
+  under the map holds every move, newest first, including a role's moves inside its own records. Hover for one or
+  two sentences; click a move for the record, opened at its line, or a `×N` line for its moves. An optional, opt-in
+  summary by a model call is offered per event (see the settings).
 - **Timeline.** The next five days by task, from the dates on the board and, if you point it at one, the CTO's
   roadmap plan. Nothing past five days.
+  ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
 - **The CEO's page.** Opens the page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+
+![A role's tab next to the sidebar: its gauge, its buttons, its last messages and its state file](docs/images/role-cto-dark.png)
+
+The pictures show a sample project, not a real organisation.
 
 **The status bar** shows each role's gauge and the role guard's state; click it to open the panel.
 
 Every item names the file and line it came from. A view with no record says so; nothing is drawn from data that
 does not exist.
+
+With more than one ATRIO project in the window (a multi-root workspace), the panel shows one, names it at the top
+of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); the choice is kept for the folder.
 
 ## The reset buttons, and what is proven
 
@@ -75,7 +87,11 @@ You choose, each time or once in the settings (`atrio.delivery`):
 Text with a line break or another control character, and any text in a folder you have not trusted, goes by the
 clipboard only, because a terminal takes a line break as Enter.
 
-## Install (Windows, macOS, Linux)
+## Install
+
+Tested on Windows and Linux: CI runs the full suite there in a real VS Code, 1.94 and the current stable, and it
+has been run by hand on Linux against ATRIO's own board. macOS is untested. The Safe reset, the terminal typing into
+a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.1.0.vsix`.
 2. Open the folder of an ATRIO project. The panel starts when the folder holds `.claude/roleopt.json`,

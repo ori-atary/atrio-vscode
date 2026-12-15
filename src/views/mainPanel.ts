@@ -116,7 +116,7 @@ export class MainPanel implements vscode.Disposable {
     if (!this.panel || !snap) {
       return;
     }
-    this.lastPosted = toView(snap, this.steps.history, readSettings());
+    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects);
     void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab } : { type: 'data', data: this.lastPosted });
   }
 

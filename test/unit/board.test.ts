@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { briefOrder, decisionsForCeo, inFlight, isAccepted, readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile } from '../../src/data/board';
+import { briefOrder, decisionsForCeo, inFlight, isAccepted, readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile, sentencesOf } from '../../src/data/board';
 import { BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
 
@@ -69,6 +69,21 @@ suite('board records', () => {
     assert.ok(inferred.some((q) => /Open for the CEO/.test(q)));
     assert.ok(inferred.some((q) => /waits for him/.test(q)));
     assert.ok(!inferred.some((q) => /go 2026-12-14-go-release/.test(q)), 'a go already given is history, not a wait');
+  });
+
+  test('needs: a whole sentence, never a clause cut off at a semicolon or a file name', async () => {
+    assert.deepStrictEqual(sentencesOf('Open for the CEO: "it" or "them" in CLAUDE.md L6; the website line. Next one.'), [
+      'Open for the CEO: "it" or "them" in CLAUDE.md L6; the website line.',
+      'Next one.',
+    ]);
+    assert.deepStrictEqual(sentencesOf('Ceilings to 1.5x; v2.6 is out. 3 items wait.'), ['Ceilings to 1.5x; v2.6 is out.', '3 items wait.']);
+    const needs = await readNeeds(root, [], {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for him.', line: 3 }],
+      received: [],
+      openChecklist: [],
+    } as never);
+    assert.deepStrictEqual(needs.map((n) => n.question), ['Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for him.']);
   });
 
   test('the CEO page: the CTO\'s "CEO pages" line when there is no BOARD.md', async () => {
