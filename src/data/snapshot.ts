@@ -26,6 +26,8 @@ export interface SnapshotOptions {
   /** A transcript changed within this many seconds counts as working. */
   workingSeconds?: number;
   subAgentActiveMinutes?: number;
+  /** Filled with the files outside the folder the roles were read from, for the model's quick look; never shown. */
+  outside?: string[];
 }
 
 const LABEL: Record<RoleKind, string> = { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' };
@@ -106,6 +108,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     briefs,
     backlog: backlog.items.slice(0, opts.backlogTop),
     backlogTotal: backlog.total,
+    backlogAccepted: backlog.accepted,
     activity,
     activityNote,
     timeline,
@@ -167,8 +170,12 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     }
     if (sessionId) {
       role.gauge = await readGauge(opts.machine.gaugeDir, sessionId);
+      opts.outside?.push(path.join(opts.machine.gaugeDir, `${sessionId}.json`));
       if (opts.readTranscripts) {
         const file = await findTranscript(opts.machine.claudeDir, sessionId);
+        if (file) {
+          opts.outside?.push(file);
+        }
         role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5 });
       }
     }

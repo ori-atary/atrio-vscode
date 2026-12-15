@@ -5,8 +5,11 @@
 //   - changes are coalesced: a burst of file events (a merge rewrites many board files) is one rebuild;
 //   - views get a message only when the snapshot actually changed, so an idle project costs nothing in the webviews.
 // Files outside the workspace (the gauge's state, the transcripts) are polled, because a file watcher outside the
-// workspace is not reliable on every platform, and the poll slows down while no view is visible.
+// workspace is not reliable on every platform, and the poll slows down while no view is visible. Between two polls,
+// while a view is visible, a quick look at those few files' times every two seconds starts a rebuild as soon as one
+// of them changed, so a gauge reading or a hand-over shows within seconds, not at the next poll.
 
+import * as fs from 'fs';
 import * as os from 'os';
 import * as vscode from 'vscode';
 import { buildSnapshot } from './data/snapshot';
@@ -26,6 +29,8 @@ export interface ModelOptions {
 const DEBOUNCE_MS = 400;
 /** A steady stream of file events still gets a rebuild this often: the debounce never waits longer. */
 const MAX_WAIT_MS = 2000;
+/** How often, while a view is visible, the times of the files outside the folder are looked at. */
+const QUICK_LOOK_MS = 2000;
 
 export class PanelModel implements vscode.Disposable {
   private current: Snapshot | undefined;
@@ -35,6 +40,10 @@ export class PanelModel implements vscode.Disposable {
   private timer: NodeJS.Timeout | undefined;
   private waitingSince: number | undefined;
   private poll: NodeJS.Timeout | undefined;
+  private quick: NodeJS.Timeout | undefined;
+  private looking = false;
+  private seenTimes = new Map<string, number>();
+  private outside: string[] = [];
   private visibleViews = 0;
   private disposables: vscode.Disposable[] = [];
   private readonly changed = new vscode.EventEmitter<Snapshot>();
@@ -120,8 +129,10 @@ export class PanelModel implements vscode.Disposable {
     const started = Date.now();
     const s = this.settings;
     let snap: Snapshot;
+    const outside: string[] = [];
     try {
       snap = await buildSnapshot({
+        outside,
         root: this.opts.root,
         machine: machinePaths({ claudeConfigDir: s.claudeConfigDir, gaugeStateDir: s.gaugeStateDir }),
         trusted: vscode.workspace.isTrusted,
@@ -157,6 +168,7 @@ export class PanelModel implements vscode.Disposable {
       this.opts.log.appendLine(`[model] a slow rebuild (${ms} ms, ${reason}); consider fewer hours of history or turning transcripts off.`);
     }
     this.current = snap;
+    this.outside = outside;
     if (key !== this.currentKey) {
       this.currentKey = key;
       this.opts.log.appendLine(`[model] rebuilt (${reason}, ${ms} ms)`);
@@ -200,6 +212,38 @@ export class PanelModel implements vscode.Disposable {
     const base = Math.max(3, this.settings.pollSeconds) * 1000;
     const every = this.visibleViews > 0 ? base : base * 4;
     this.poll = setInterval(() => this.request('poll', 0), every);
+    if (this.quick) {
+      clearInterval(this.quick);
+      this.quick = undefined;
+    }
+    if (this.visibleViews > 0) {
+      this.quick = setInterval(() => void this.quickLook(), QUICK_LOOK_MS);
+    }
+  }
+
+  /** Rebuild when a gauge state or a transcript the last snapshot read has a new time. Times only: no reading. */
+  private async quickLook(): Promise<void> {
+    const files = this.outside;
+    if (this.looking || this.building || !files.length) {
+      return;
+    }
+    this.looking = true;
+    try {
+      let changed: string | undefined;
+      for (const f of files) {
+        const t = await fs.promises.stat(f).then((st) => st.mtimeMs, () => -1);
+        const was = this.seenTimes.get(f);
+        this.seenTimes.set(f, t);
+        if (was !== undefined && was !== t) {
+          changed = changed ?? f;
+        }
+      }
+      if (changed) {
+        this.request('a file outside the folder changed');
+      }
+    } finally {
+      this.looking = false;
+    }
   }
 
   dispose(): void {
@@ -209,6 +253,9 @@ export class PanelModel implements vscode.Disposable {
     }
     if (this.poll) {
       clearInterval(this.poll);
+    }
+    if (this.quick) {
+      clearInterval(this.quick);
     }
     this.changed.dispose();
     for (const d of this.disposables) {

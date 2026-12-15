@@ -124,6 +124,9 @@ function render() {
       h('span', { class: 'grow ellipsis' }, b.title),
       h('span', { class: 'size' }, b.size)));
   }
+  if (d.backlogAccepted) {
+    bl.appendChild(h('p', { class: 'muted small' }, d.backlogAccepted === 1 ? '1 accepted item stays on the backlog with its measured cost; it is not listed here.' : d.backlogAccepted + ' accepted items stay on the backlog with their measured cost; they are not listed here.'));
+  }
   app.appendChild(bl);
 
   // Footer

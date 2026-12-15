@@ -215,7 +215,7 @@
           "default": 10,
           "minimum": 3,
           "maximum": 300,
-          "description": "How often the panel looks at the gauge and the transcripts, which live outside the project, while a panel view is visible."
+          "description": "How often the panel reads the gauge and the transcripts, which live outside the project, while a panel view is visible. Between reads it checks every two seconds whether a file it already knows has changed."
         },
         "atrio.activityHours": {
           "type": "number",

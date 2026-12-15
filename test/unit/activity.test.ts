@@ -82,6 +82,34 @@ suite('activity from git', () => {
     assert.strictEqual(moved.events[moved.events.length - 1].what, 'Record a later go');
   });
 
+  test('the TL\'s report goes to the CTO, and commits made in the same second keep git\'s order', async () => {
+    const dir = tmp('report');
+    try {
+      const env = { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_AUTHOR_DATE: '2026-12-15T09:50:00Z', GIT_COMMITTER_DATE: '2026-12-15T09:50:00Z' };
+      const g = (...a: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...a], { cwd: dir, env });
+      g('init', '-q', '-b', 'main');
+      const lanes = path.join(dir, 'board', 'briefs', 'x-1', 'lanes.md');
+      fs.mkdirSync(path.dirname(lanes), { recursive: true });
+      const step = (file: string, text: string, subject: string) => {
+        fs.writeFileSync(file, text);
+        g('add', '-A');
+        g('commit', '-q', '-m', subject);
+      };
+      fs.writeFileSync(path.join(dir, 'board', 'briefs', 'x-1.md'), '# Brief x-1\n');
+      step(lanes, '# Lanes\n\n## Lane states\n- A1: in flight.\n', 'Lanes of brief x-1');
+      step(lanes, '# Lanes\n\n## Lane states\n- A1: merged.\n\n## Report\n- Done.\n', 'Lanes of brief x-1: the end');
+      step(path.join(dir, 'board', 'briefs', 'x-1.md'), '# Brief x-1\n\n## Product acceptance\n**Accepted.**\n', 'Accept brief x-1');
+      const ev = (await readActivity(dir, { hours: 24, now: Date.parse('2026-12-15T10:00:00Z'), branch: 'main' })).events;
+      assert.deepStrictEqual(ev.map((e) => [e.kind, e.from, e.to]), [
+        ['Brief', 'cto', 'tl'],
+        ['Report', 'tl', 'cto'],
+        ['Accepted', 'cto', 'ceo'],
+      ]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test('the log parser reads the record separators and the file list', () => {
     const out = '\x1eabc\x1f100\x1fA subject\x1fp1 p2\n\nA\tboard/x.md\nM\tdocs/y.md\n';
     const c = parseLog(out);
