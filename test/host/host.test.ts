@@ -413,3 +413,13 @@ suite('host: shutting down', () => {
     cleanup(workspace, machine);
   });
 });
+
+suite('host: paths on Windows', () => {
+  test('a lower-case drive letter from VS Code is written as git and a terminal write it', async () => {
+    const { canonicalPath } = await import('../../src/extension');
+    assert.strictEqual(canonicalPath('c:\\Users\\me\\proj', 'win32'), 'C:\\Users\\me\\proj');
+    assert.strictEqual(canonicalPath('D:\\proj', 'win32'), 'D:\\proj');
+    assert.strictEqual(canonicalPath('c:/x', 'linux'), 'c:/x');
+    assert.strictEqual(canonicalPath('/home/me/proj', 'win32'), '/home/me/proj');
+  });
+});

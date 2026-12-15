@@ -29,6 +29,14 @@ export interface PanelApi {
   steps(): ResetSteps | undefined;
 }
 
+/**
+ * A folder path in the form git and a terminal use. On Windows VS Code gives the drive letter in lower case
+ * (c:\...), while git, Claude Code and the gauge write it in upper case, so the two would not compare equal.
+ */
+export function canonicalPath(p: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? p.replace(/^[a-z]:/, (d) => d.toUpperCase()) : p;
+}
+
 /** Every folder in the window that holds an ATRIO project, the setting's choice first. */
 export async function findRoots(): Promise<string[]> {
   const folders = vscode.workspace.workspaceFolders ?? [];
@@ -37,12 +45,13 @@ export async function findRoots(): Promise<string[]> {
   if (set) {
     const abs = path.isAbsolute(set) ? set : folders[0] ? path.join(folders[0].uri.fsPath, set) : undefined;
     if (abs && (await isProject(abs))) {
-      out.push(abs);
+      out.push(canonicalPath(abs));
     }
   }
   for (const f of folders) {
-    if (f.uri.scheme === 'file' && !out.includes(f.uri.fsPath) && (await isProject(f.uri.fsPath))) {
-      out.push(f.uri.fsPath);
+    const p = canonicalPath(f.uri.fsPath);
+    if (f.uri.scheme === 'file' && !out.includes(p) && (await isProject(p))) {
+      out.push(p);
     }
   }
   return out;
