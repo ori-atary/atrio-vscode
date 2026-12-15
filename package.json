@@ -34,6 +34,7 @@
     "workspace"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:.claude/roleopt.json",
     "workspaceContains:.claude/atrio.json",
     "workspaceContains:board/BACKLOG.md"
@@ -72,10 +73,38 @@
           "id": "atrio.sidebar",
           "name": "Organisation",
           "icon": "media/atrio.svg",
-          "when": "atrio.active || config.atrio.projectFolder"
+          "when": "atrio.state == active"
+        },
+        {
+          "id": "atrio.welcome",
+          "name": "Organisation",
+          "icon": "media/atrio.svg",
+          "when": "atrio.state != active"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "atrio.welcome",
+        "contents": "Looking for an ATRIO project in this window...",
+        "when": "!atrio.state"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "No folder is open.\nATRIO for VS Code shows an ATRIO project: the folder that holds .claude and board.\n[Open Folder](command:vscode.openFolder)",
+        "when": "atrio.state == noFolder"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "No ATRIO project was found in this window.\nThe panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, not a folder above it.\n[Open the project folder](command:vscode.openFolder)\n[Choose the project folder](command:atrio.chooseProjectFolder)\n[Show the log](command:atrio.showLog)",
+        "when": "atrio.state == none"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "The setting atrio.projectFolder names a folder that holds no ATRIO project, and no open folder holds one either.\n[Choose the project folder](command:atrio.chooseProjectFolder)\n[Open the setting](command:workbench.action.openSettings?%5B%22atrio.projectFolder%22%5D)",
+        "when": "atrio.state == badSetting"
+      }
+    ],
     "commands": [
       {
         "command": "atrio.openMap",
@@ -142,6 +171,11 @@
         "category": "ATRIO"
       },
       {
+        "command": "atrio.chooseProjectFolder",
+        "title": "Choose the project folder",
+        "category": "ATRIO"
+      },
+      {
         "command": "atrio.showLog",
         "title": "Show the panel's log",
         "category": "ATRIO"
@@ -183,7 +217,7 @@
         "atrio.projectFolder": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
+          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder, or folder one level below it, that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
           "scope": "machine-overridable"
         },
         "atrio.claudeConfigDir": {

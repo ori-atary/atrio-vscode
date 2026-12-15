@@ -9,6 +9,15 @@
   hexagon is gone.
 - Publisher is `atriostandard`, so the extension's ID is `atriostandard.atrio-vscode`.
 
+### The ATRIO icon always shows
+
+- The extension starts in every window, so its icon is in the activity bar even when no ATRIO project is open (it
+  was hidden then, which looked like a failed install).
+- With no project, the sidebar says why, with buttons to open the project folder, choose it, or show the log. A
+  chosen folder is remembered for the window; no settings file is written.
+- A window opened on the folder above the repo finds the project one level below it.
+- The integration suite also runs in a window with no project, on Windows and Linux.
+
 ### Second live run: a pseudo organisation
 
 A small made-up project (`demo/pseudo_org.py`) set up with ATRIO 2.6's own board and gauge, driven through a two-brief

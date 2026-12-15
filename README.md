@@ -94,8 +94,10 @@ has been run by hand on Linux against ATRIO's own board. macOS is untested. The 
 a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.1.0.vsix`.
-2. Open the folder of an ATRIO project. The panel starts when the folder holds `.claude/roleopt.json`,
-   `.claude/atrio.json` or `board/BACKLOG.md`, or when `atrio.projectFolder` names one.
+2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
+   activity bar in every window. The panel shows the first open folder, or folder one level below it, that holds
+   `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`, or the folder `atrio.projectFolder` names.
+   With none, the sidebar says so and offers to open or choose the project folder.
 3. Trust the folder if VS Code asks: without trust the panel shows the records only, and runs no git command, types
    into no terminal and makes no model call.
 

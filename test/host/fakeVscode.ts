@@ -93,7 +93,7 @@ export const ConfigurationTarget = { Global: 1, Workspace: 2, WorkspaceFolder: 3
 // ---------- what the tests see and steer ----------
 
 export interface Prompt {
-  kind: 'info' | 'warning' | 'error' | 'quickPick' | 'inputBox';
+  kind: 'info' | 'warning' | 'error' | 'quickPick' | 'inputBox' | 'openDialog';
   message: string;
   items?: string[];
   placeholder?: string;
@@ -120,11 +120,18 @@ export const host = {
   workspaceFolders: [] as { uri: Uri; name: string; index: number }[],
   trusted: true,
   configChanged: new EventEmitter<{ affectsConfiguration(s: string): boolean }>(),
+  foldersChanged: new EventEmitter<unknown>(),
+  /** Answers for showOpenDialog: a folder path, or undefined to cancel. */
+  dialogAnswers: [] as (string | undefined)[],
+  treeProviders: new Map<string, { getChildren(): unknown }>(),
+  /** The last value each context key was set to with setContext. */
+  context: new Map<string, unknown>(),
   reset(): void {
     this.prompts = [];
     this.buttonAnswers = [];
     this.pickAnswers = [];
     this.inputAnswers = [];
+    this.dialogAnswers = [];
     this.executed = [];
   },
 };
@@ -285,6 +292,9 @@ export const vscodeApi = {
     },
     async executeCommand(id: string, ...args: unknown[]) {
       host.executed.push({ id, args });
+      if (id === 'setContext') {
+        host.context.set(args[0] as string, args[1]);
+      }
       const fn = commands.get(id);
       return fn ? fn(...args) : undefined;
     },
@@ -302,6 +312,7 @@ export const vscodeApi = {
     getConfiguration: section,
     onDidChangeConfiguration: host.configChanged.event,
     onDidGrantWorkspaceTrust: new EventEmitter<void>().event,
+    onDidChangeWorkspaceFolders: host.foldersChanged.event,
     createFileSystemWatcher() {
       const e = new EventEmitter<Uri>();
       return { onDidChange: e.event, onDidCreate: e.event, onDidDelete: e.event, dispose() {} };
@@ -335,6 +346,15 @@ export const vscodeApi = {
     registerWebviewViewProvider(id: string, p: { resolveWebviewView(v: unknown): unknown }) {
       host.viewProviders.set(id, p);
       return new Disposable();
+    },
+    registerTreeDataProvider(id: string, p: { getChildren(): unknown }) {
+      host.treeProviders.set(id, p);
+      return new Disposable();
+    },
+    async showOpenDialog(opts?: { title?: string }) {
+      host.prompts.push({ kind: 'openDialog', message: opts?.title ?? '' });
+      const a = host.dialogAnswers.shift();
+      return a ? [Uri.file(a)] : undefined;
     },
     registerWebviewPanelSerializer() {
       return new Disposable();
