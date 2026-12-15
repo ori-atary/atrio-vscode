@@ -68,7 +68,47 @@ function render() {
   if (!data) {
     return;
   }
+  // Each data message redraws the page; keep the CEO's place in a text box he is typing in.
+  const act = document.activeElement;
+  const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  clearSentDrafts();
   clear(app);
+  draw();
+  if (keep) {
+    const again = app.querySelector('textarea[data-key="' + keep.key + '"]');
+    if (again) {
+      again.focus();
+      again.setSelectionRange(keep.a, keep.b);
+    }
+  }
+  if (ui.tab === 'map' && ui.sel && !explanations[ui.sel] && !asked[ui.sel]) {
+    asked[ui.sel] = true;
+    post({ type: 'explain', eventId: ui.sel });
+  }
+}
+
+const asked = {};
+
+/** A draft is cleared once a record shows it went; until then Escape on the choice keeps it. */
+function clearSentDrafts() {
+  const pend = ui.pending || {};
+  for (const seat of Object.keys(pend)) {
+    const p = pend[seat];
+    const went = (data.steps || []).some((r) => r.seat === seat && r.kind === 'message' && r.text === p.text && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent');
+    if (went) {
+      if ((ui.drafts[seat] || '').trim() === p.text) {
+        ui.drafts[seat] = '';
+      }
+      delete pend[seat];
+      save();
+    } else if (Date.now() - p.at > 10 * 60 * 1000) {
+      delete pend[seat];
+      save();
+    }
+  }
+}
+
+function draw() {
   app.appendChild(tabBar());
   const page = h('div', { class: 'page' });
   app.appendChild(page);
@@ -365,14 +405,15 @@ function rolePage(page, seat) {
     msgs.appendChild(h('div', { class: 'msg ' + m.who }, h('div', { class: 'who' }, (m.who === 'user' ? 'Typed into the window' : r.label) + (m.at ? ' \u00b7 ' + clock(m.at) : '')), h('div', { class: 'wrap' }, m.text)));
   }
   left.appendChild(msgs);
-  const ta = h('textarea', { placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
+  const ta = h('textarea', { 'data-key': 'draft-' + r.seat, placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
   ta.value = ui.drafts[r.seat] || '';
   left.appendChild(h('div', { class: 'compose' }, ta,
     btn('Send...', () => {
       const text = ta.value.trim();
       if (text) {
         post({ type: 'message', seat: r.seat, text });
-        ui.drafts[r.seat] = '';
+        ui.pending = ui.pending || {};
+        ui.pending[r.seat] = { text, at: Date.now() };
         save();
       }
     }, 'primary', 'Shows the text and asks how to deliver it', !r.session)));

@@ -48,8 +48,7 @@ export class MainPanel implements vscode.Disposable {
     } else {
       this.panel.reveal(undefined, false);
     }
-    void this.panel?.webview.postMessage({ type: 'tab', tab });
-    this.post();
+    this.post(true);
   }
 
   /** Called by the serializer after VS Code restarts with the panel open. */
@@ -78,6 +77,13 @@ export class MainPanel implements vscode.Disposable {
           this.tab = (m as { tab: string }).tab;
           return;
         }
+        if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'ready') {
+          // A page that was reloaded or restored starts empty: give it the data, its tab and what was explained.
+          this.post(true);
+          for (const x of this.controller.explanations()) {
+            void panel.webview.postMessage({ type: 'explanation', data: x });
+          }
+        }
         void this.controller.handle(m);
       }),
       panel.onDidChangeViewState(() => {
@@ -104,13 +110,14 @@ export class MainPanel implements vscode.Disposable {
     }
   }
 
-  post(): void {
+  /** Data only, so a poll never moves the CEO off the tab he chose; the tab goes with it on show and on ready. */
+  post(withTab = false): void {
     const snap = this.model.snapshot;
     if (!this.panel || !snap) {
       return;
     }
     this.lastPosted = toView(snap, this.steps.history, readSettings());
-    void this.panel.webview.postMessage({ type: 'data', data: this.lastPosted, tab: this.tab });
+    void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab } : { type: 'data', data: this.lastPosted });
   }
 
   dispose(): void {

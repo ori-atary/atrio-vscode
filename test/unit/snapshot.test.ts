@@ -51,7 +51,7 @@ suite('snapshot', () => {
       ({ seat: 'cto', kind: 'cto', skill: 'atrio-cto', label: 'CTO', sessionId: 'abcdefgh', handOffAt: 60, oldtonew: 'x', activity: 'no seat', status: '', gauge: g && { pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' }, ...g } }) as RoleView;
     assert.strictEqual(activityOf(role({ fault: { why: 'cap' } }), NOW, 90).activity, 'gauge fault');
     assert.strictEqual(activityOf(role({ handedOff: true }), NOW, 90).activity, 'handed over');
-    assert.strictEqual(activityOf(role({ pct: null, seen: { 'session-start': NOW - 60_000 } }), NOW, 90).activity, 'booting again');
+    assert.strictEqual(activityOf(role({ pct: null, seen: { 'session-start': NOW - 60_000 } }), NOW, 90).activity, 'booting');
     assert.strictEqual(activityOf(role(undefined), NOW, 90).activity, 'no reading');
     assert.strictEqual(activityOf({ ...role(undefined), sessionId: undefined }, NOW, 90).activity, 'no seat');
   });

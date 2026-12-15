@@ -7,6 +7,7 @@
 // Files outside the workspace (the gauge's state, the transcripts) are polled, because a file watcher outside the
 // workspace is not reliable on every platform, and the poll slows down while no view is visible.
 
+import * as os from 'os';
 import * as vscode from 'vscode';
 import { buildSnapshot } from './data/snapshot';
 import { machinePaths } from './data/gauge';
@@ -122,7 +123,7 @@ export class PanelModel implements vscode.Disposable {
       // passed off as current.
       snap = {
         ok: false,
-        error: (e as Error).message,
+        error: scrub((e as Error).message, [this.opts.root, os.homedir()]),
         builtAt: Date.now(),
         project: { name: '', root: this.opts.root, prefix: 'atrio', integrationBranch: 'main' },
         trusted: vscode.workspace.isTrusted,
@@ -201,4 +202,13 @@ export class PanelModel implements vscode.Disposable {
       d.dispose();
     }
   }
+}
+
+/** An error's text without the machine's folders, for the views. */
+function scrub(text: string, folders: string[]): string {
+  let out = text;
+  for (const f of folders.filter((x) => x && x.length > 3)) {
+    out = out.split(f).join('...');
+  }
+  return out;
 }

@@ -67,7 +67,7 @@ function render() {
   for (const r of d.roles) {
     const subs = subAgentLine(r);
     const open = !!ui.open['role:' + r.seat];
-    org.appendChild(h('div', { class: 'role' },
+    org.appendChild(h('div', { class: 'role', title: r.label + ': ' + r.activity + (r.status ? '. ' + r.status : '') },
       h('div', { class: 'row' },
         h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: r.activity }),
         h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),
@@ -99,7 +99,9 @@ function render() {
     fl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
       h('div', { class: 'grow' },
         h('div', { class: 'ellipsis' }, h('span', { class: 'id' }, b.id.replace(/^[a-z]+-/, '')), ' \u00b7 ', b.title),
-        h('div', { class: 'small muted ellipsis', title: b.state }, b.state))));
+        h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
+        b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
+          b.lanes.map((l) => l.name + (l.state ? ': ' + l.state : '')).join(' \u00b7 ')) : null)));
   }
   if (d.inFlightMore) {
     fl.appendChild(h('p', { class: 'muted small' }, 'and ' + d.inFlightMore + ' older, still open on the board'));

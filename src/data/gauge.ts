@@ -47,9 +47,26 @@ export function parseGauge(data: unknown, label: string): GaugeReading | undefin
     fired: Array.isArray(data.fired) ? data.fired.filter((x): x is string => typeof x === 'string') : [],
     alarm: data.alarm === true,
     seen,
-    fault: lastFault && str(lastFault.why) ? { at: (num(lastFault.at) ?? 0) * 1000 || undefined, why: str(lastFault.why) as string } : undefined,
+    fault: openFault(lastFault, readAt, data.fault_sig),
     src: { file: label },
   };
+}
+
+/**
+ * The gauge's last fault, only while it is unresolved, by the gauge's own rule (roleopt_gauge.py status): a fault
+ * stands while its signature is set or no reading is newer than it. A good reading clears the signature.
+ */
+function openFault(f: Record<string, unknown> | undefined, readAtSec: number | undefined, sig: unknown): GaugeReading['fault'] {
+  const why = f ? str(f.why) : undefined;
+  if (!f || !why) {
+    return undefined;
+  }
+  const at = num(f.at) ?? 0;
+  const newer = readAtSec !== undefined && readAtSec > at;
+  if (newer && !(typeof sig === 'string' && sig)) {
+    return undefined;
+  }
+  return { at: at * 1000 || undefined, why };
 }
 
 export async function readGauge(gaugeDir: string, sessionId: string): Promise<GaugeReading | undefined> {
@@ -78,11 +95,23 @@ export async function newestForRole(gaugeDir: string, skill: string, limit = 50)
   }
   stats.sort((a, b) => b.mtimeMs - a.mtimeMs);
   for (const g of stats.slice(0, limit)) {
-    const data = await readJson(path.join(gaugeDir, `${g.sessionId}.json`));
-    if (isRecord(data) && str(data.role) === skill) {
+    const file = path.join(gaugeDir, `${g.sessionId}.json`);
+    // The gauge folder holds every session on the machine, so a file's role is read once per change, not per poll.
+    let role = roleCache.get(file);
+    if (!role || role.mtimeMs !== g.mtimeMs) {
+      const data = await readJson(file);
+      role = { mtimeMs: g.mtimeMs, role: isRecord(data) ? str(data.role) : undefined };
+      if (roleCache.size >= 2000) {
+        roleCache.clear();
+      }
+      roleCache.set(file, role);
+    }
+    if (role.role === skill) {
       return { ...g, role: skill };
     }
   }
   return undefined;
 }
+
+const roleCache = new Map<string, { mtimeMs: number; role: string | undefined }>();
 

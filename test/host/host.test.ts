@@ -225,6 +225,43 @@ suite('host: activation, views and the reset buttons', () => {
     assert.ok(!ways.some((l) => l.includes("'tl window'")), ways.join(' | '));
   });
 
+  test('an untrusted folder: the text goes by the clipboard only, and the ways list says why', async () => {
+    const vscode = require('vscode');
+    host.trusted = false;
+    try {
+      host.pickAnswers = [-1];
+      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      const pick = host.prompts.find((p) => p.kind === 'quickPick');
+      const items = pick?.items ?? [];
+      assert.ok(items.length === 1 && /Copy/.test(items[0]), items.join(' | '));
+      assert.match(pick?.placeholder ?? '', /not trusted/);
+    } finally {
+      host.trusted = true;
+    }
+  });
+
+  test('the delivery guards: control characters, an untrusted folder, a resumed window, a Windows launcher', () => {
+    const { clipboardOnly } = require('../../src/actions/deliver');
+    const { compactedSince } = require('../../src/actions/resetSteps');
+    const { startError } = require('../../src/actions/explain');
+    assert.strictEqual(clipboardOnly('/demo-tl-oldtonew', true), undefined);
+    assert.match(clipboardOnly('line one\nline two', true), /line break/);
+    assert.match(clipboardOnly('text\r', true), /line break/);
+    assert.match(clipboardOnly('\x1b[2J', true), /control character/);
+    assert.match(clipboardOnly('/compact', false), /not trusted/);
+
+    const sent = 1_000_000;
+    const g = (seen: Record<string, number>, handedOff: boolean) => ({ seen, handedOff }) as never;
+    assert.ok(!compactedSince(g({ 'session-start': sent + 5000 }, true), sent), 'a resume is no compaction');
+    assert.ok(!compactedSince(g({ 'session-start': sent + 5000 }, false), sent), 'no pre-compact, no compaction');
+    assert.ok(!compactedSince(g({ 'pre-compact': sent - 60_000, 'session-start': sent + 5000 }, false), sent), 'an old compaction does not count');
+    assert.ok(!compactedSince(g({ 'pre-compact': sent + 1000, 'session-start': sent + 5000 }, true), sent), 'the mark still set');
+    assert.ok(compactedSince(g({ 'pre-compact': sent + 1000, 'session-start': sent + 5000 }, false), sent));
+
+    const enoent = Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' });
+    assert.match(startError('claude', enoent), /full path/);
+  });
+
   test('the gauge records the hand-over: the save is marked recorded', async () => {
     const file = path.join(machine, 'roleopt-state', `${SID.tl}.json`);
     const st = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -271,8 +308,17 @@ suite('host: activation, views and the reset buttons', () => {
       assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
 
       const file = path.join(machine, 'roleopt-state', `${SID.tl}.json`);
+      // A resumed window starts a session too, but runs no compaction and keeps its hand-over mark: not evidence.
       const st = JSON.parse(fs.readFileSync(file, 'utf8'));
       st.seen = { ...st.seen, 'session-start': Date.now() / 1000 + 1 };
+      fs.writeFileSync(file, JSON.stringify(st));
+      await api.refresh();
+      await tick();
+      assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
+
+      // A compaction: the pre-compact hook, then the new session, and the gauge clears the hand-over mark.
+      st.seen = { ...st.seen, 'pre-compact': Date.now() / 1000 + 1, 'session-start': Date.now() / 1000 + 2 };
+      st.handed_off = false;
       fs.writeFileSync(file, JSON.stringify(st));
       await api.refresh();
       await tick();

@@ -29,13 +29,24 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
     );
   }
 
+  private viewSubs: vscode.Disposable[] = [];
+
   resolveWebviewView(view: vscode.WebviewView): void {
+    for (const d of this.viewSubs) {
+      d.dispose();
+    }
+    this.viewSubs = [];
     this.view = view;
     view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'media')] };
     view.webview.html = shell(view.webview, this.extensionUri, 'sidebar.js', 'ATRIO CTO panel', 'sidebar');
     this.setVisible(view.visible);
-    this.subs.push(
-      view.webview.onDidReceiveMessage((m) => this.controller.handle(m)),
+    this.viewSubs.push(
+      view.webview.onDidReceiveMessage((m) => {
+        if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'ready') {
+          this.post();
+        }
+        void this.controller.handle(m);
+      }),
       view.onDidChangeVisibility(() => {
         this.setVisible(view.visible);
         if (view.visible) {
@@ -68,7 +79,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
 
   dispose(): void {
     this.setVisible(false);
-    for (const d of this.subs) {
+    for (const d of [...this.subs, ...this.viewSubs]) {
       d.dispose();
     }
   }

@@ -3,7 +3,8 @@
 // the event. An optional summary by the CEO's own Claude Code (`claude -p`) is experimental, off by default, asks
 // each time with its budget, and is labelled as a model's summary wherever it shows.
 
-import { spawn } from 'child_process';
+import { spawn, ChildProcess } from 'child_process';
+import * as os from 'os';
 import { git } from '../data/git';
 import { frontmatter, plain, title } from '../data/markdown';
 import { ActivityEvent } from '../data/types';
@@ -130,16 +131,20 @@ export function summaryPrompt(e: ActivityEvent, x: Explanation): string {
  * Ask the CEO's own Claude Code for a two-sentence summary. No tools, no saved session, a hard budget. Returns the
  * text, or throws with the reason in words.
  */
-export function modelSummary(command: string, budgetUsd: number, prompt: string, cwd: string, timeoutMs = 120_000): Promise<string> {
+export function modelSummary(command: string, budgetUsd: number, prompt: string, timeoutMs = 120_000, onChild?: (c: ChildProcess | undefined) => void): Promise<string> {
   return new Promise((resolve, reject) => {
+    // Run outside the project, so the call loads none of the project's own instructions, hooks or skills (the
+    // gauge's hooks among them): the prompt carries everything it needs.
+    const cwd = os.tmpdir();
     const args = ['-p', '--tools', '', '--no-session-persistence', '--max-budget-usd', budgetUsd.toFixed(2), '--output-format', 'text'];
     let child;
     try {
       child = spawn(command, args, { cwd, shell: false, windowsHide: true, env: { ...process.env } });
     } catch (e) {
-      reject(new Error(`could not start '${command}': ${(e as Error).message}`));
+      reject(new Error(startError(command, e as NodeJS.ErrnoException)));
       return;
     }
+    onChild?.(child);
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {
@@ -157,10 +162,12 @@ export function modelSummary(command: string, budgetUsd: number, prompt: string,
     });
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(new Error(`could not start '${command}': ${e.message}`));
+      onChild?.(undefined);
+      reject(new Error(startError(command, e as NodeJS.ErrnoException)));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
+      onChild?.(undefined);
       if (code === 0 && stdout.trim()) {
         resolve(plain(stdout.trim(), 800));
       } else {
@@ -169,4 +176,16 @@ export function modelSummary(command: string, budgetUsd: number, prompt: string,
     });
     child.stdin.end(prompt, 'utf8');
   });
+}
+
+/** Why the command did not start, in words, with the usual Windows cause named. */
+export function startError(command: string, e: NodeJS.ErrnoException): string {
+  const base = `could not start '${command}': ${e.message}`;
+  if (process.platform === 'win32' && (e.code === 'EINVAL' || /\.(cmd|bat)$/i.test(command))) {
+    return `${base}. On Windows a .cmd or .bat launcher cannot be started without a shell; set atrio.ctoPanel.claudeCommand to the full path of claude.exe`;
+  }
+  if (e.code === 'ENOENT') {
+    return `${base}. Set atrio.ctoPanel.claudeCommand to the full path of the Claude Code command`;
+  }
+  return base;
 }

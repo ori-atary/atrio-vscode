@@ -23,6 +23,13 @@ export interface ProjectConfig {
 
 export const MARKERS = ['.claude/roleopt.json', '.claude/atrio.json', 'board/BACKLOG.md'];
 
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+/** A branch name that git takes as a name and never as an option or a range. */
+export function safeBranch(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(name) && !name.includes('..') && !name.includes('//') && !name.endsWith('/') && !name.endsWith('.lock');
+}
+
 export async function isProject(root: string): Promise<boolean> {
   for (const m of MARKERS) {
     if (await exists(path.join(root, ...m.split('/')))) {
@@ -41,11 +48,22 @@ export async function readProject(root: string): Promise<ProjectConfig> {
   const roles: Record<string, RoleSpec> = {};
   if (isRecord(roleopt) && isRecord(roleopt.roles)) {
     for (const [skill, spec] of Object.entries(roleopt.roles)) {
+      if (!SKILL_NAME.test(skill)) {
+        warnings.push('.claude/roleopt.json: a role key that is not a plain skill name was left out.');
+        continue;
+      }
       const s = isRecord(spec) ? spec : {};
+      // The skill name is typed after a '/', so only a plain skill name is taken from the file.
+      const named = str(s.oldtonew);
+      const oldtonew = named && SKILL_NAME.test(named) ? named : `${skill}-oldtonew`;
+      if (named && oldtonew !== named) {
+        warnings.push(`.claude/roleopt.json: the oldtonew name for ${skill} is not a plain skill name, so the default ${oldtonew} is used.`);
+      }
+      const line = num(s.hand_off_at);
       roles[skill] = {
         skill,
-        handOffAt: num(s.hand_off_at) ?? 60,
-        oldtonew: str(s.oldtonew) ?? `${skill}-oldtonew`,
+        handOffAt: line !== undefined && line >= 10 && line <= 95 ? Math.round(line) : 60,
+        oldtonew,
       };
     }
   } else {
@@ -83,7 +101,7 @@ export async function readProject(root: string): Promise<ProjectConfig> {
     name: path.basename(root),
     prefix,
     roles,
-    integrationBranch: /^[A-Za-z0-9._/-]+$/.test(integrationBranch) ? integrationBranch : 'main',
+    integrationBranch: safeBranch(integrationBranch) ? integrationBranch : 'main',
     version: await standardVersion(root),
     warnings,
   };

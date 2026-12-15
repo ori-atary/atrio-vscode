@@ -36,7 +36,14 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In a folder you have not trusted, the panel shows the project's records only. It runs no git command, types into no terminal and makes no model call until you trust the folder."
+      "description": "In a folder you have not trusted, the panel shows the project's records only. It runs no git command, types into no terminal and makes no model call until you trust the folder.",
+      "restrictedConfigurations": [
+        "atrio.ctoPanel.claudeCommand",
+        "atrio.ctoPanel.projectFolder",
+        "atrio.ctoPanel.claudeConfigDir",
+        "atrio.ctoPanel.gaugeStateDir",
+        "atrio.ctoPanel.roadmapFile"
+      ]
     },
     "virtualWorkspaces": {
       "supported": false,
@@ -59,7 +66,8 @@
           "type": "webview",
           "id": "atrio.ctoPanel.sidebar",
           "name": "Organisation",
-          "icon": "media/hex.svg"
+          "icon": "media/hex.svg",
+          "when": "atrio.ctoPanel.active || config.atrio.ctoPanel.projectFolder"
         }
       ]
     },
@@ -164,17 +172,20 @@
         "atrio.ctoPanel.projectFolder": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`."
+          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
+          "scope": "machine-overridable"
         },
         "atrio.ctoPanel.claudeConfigDir": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Claude Code's configuration folder on this machine. Empty: `CLAUDE_CONFIG_DIR` if set, else `.claude` in your home folder. The panel reads the gauge's state (`roleopt-state/`) and, if allowed, the role transcripts (`projects/`) there."
+          "markdownDescription": "Claude Code's configuration folder on this machine. Empty: `CLAUDE_CONFIG_DIR` if set, else `.claude` in your home folder. The panel reads the gauge's state (`roleopt-state/`) and, if allowed, the role transcripts (`projects/`) there.",
+          "scope": "machine-overridable"
         },
         "atrio.ctoPanel.gaugeStateDir": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Where the gauge keeps its per-session state. Empty: `ROLEOPT_STATE_DIR` if set, else `roleopt-state` in Claude Code's configuration folder."
+          "markdownDescription": "Where the gauge keeps its per-session state. Empty: `ROLEOPT_STATE_DIR` if set, else `roleopt-state` in Claude Code's configuration folder.",
+          "scope": "machine-overridable"
         },
         "atrio.ctoPanel.readTranscripts": {
           "type": "boolean",
@@ -184,9 +195,9 @@
         "atrio.ctoPanel.backlogTop": {
           "type": "number",
           "default": 4,
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 20,
-          "description": "How many backlog items the sidebar shows."
+          "description": "How many backlog items the sidebar shows. 0 hides the backlog."
         },
         "atrio.ctoPanel.pollSeconds": {
           "type": "number",
@@ -199,8 +210,8 @@
           "type": "number",
           "default": 24,
           "minimum": 1,
-          "maximum": 72,
-          "description": "How far back the activity map reaches, in hours."
+          "maximum": 336,
+          "description": "How far back the activity map reaches, in hours (at most two weeks)."
         },
         "atrio.ctoPanel.roadmapFile": {
           "type": "string",
@@ -216,13 +227,13 @@
             "claudePanel"
           ],
           "enumDescriptions": [
-            "Ask the first time for each role, then remember the choice for this workspace.",
-            "Copy the text and open the Claude Code view; you paste it into the role's tab and send it.",
-            "Type the text into an integrated terminal that runs the role, without pressing Enter.",
+            "Ask each time, offering the ways that work for this text and this folder.",
+            "Copy the text; you paste it into the role's window and send it.",
+            "Type the text into the integrated terminal you chose for that role, without pressing Enter. The panel remembers the terminal for this folder.",
             "Open the role's conversation in the Claude Code panel with the text already typed, not sent (experimental: needs the setting below)."
           ],
           "default": "ask",
-          "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send."
+          "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send. Text with a line break, and any text in a folder you have not trusted, goes by the clipboard only."
         },
         "atrio.ctoPanel.experimental.claudePanelLink": {
           "type": "boolean",
@@ -237,7 +248,7 @@
         "atrio.ctoPanel.experimental.modelSummaries": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "**Experimental.** Offer a longer explanation of a role written by a model call (`claude -p`, no tools, not saved as a session), only when you click it, and only after you confirm its cost cap. It reads the role's records and its last messages."
+          "markdownDescription": "**Experimental.** Offer a two-sentence summary of an activity event written by a model call (`claude -p`, no tools, not saved as a session, run outside the project folder), only when you click it, and only after you confirm its cost cap. It sends the commit's subject and the record text the panel already shows."
         },
         "atrio.ctoPanel.modelSummaryBudgetUsd": {
           "type": "number",
@@ -249,7 +260,8 @@
         "atrio.ctoPanel.claudeCommand": {
           "type": "string",
           "default": "claude",
-          "description": "The Claude Code command the longer explanation runs."
+          "description": "The Claude Code command the longer explanation runs.",
+          "scope": "machine-overridable"
         }
       }
     }

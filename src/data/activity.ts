@@ -3,6 +3,7 @@
 // has one writer). The event's text is the commit's own subject line, so it is the role's words, not the panel's.
 // A message that left no record leaves no arrow; the map says so instead of inferring one.
 
+import { safeBranch } from './project';
 import * as path from 'path';
 import { git } from './git';
 import { frontmatter } from './markdown';
@@ -112,14 +113,19 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
 
 export async function readActivity(root: string, opts: ActivityOptions): Promise<{ events: ActivityEvent[]; note?: string }> {
   const since = new Date(opts.now - opts.hours * 3600_000).toISOString();
+  if (!safeBranch(opts.branch)) {
+    return { events: [], note: 'The integration branch name is not a plain branch name, so its history is not read.' };
+  }
   const r = await git(root, [
     'log',
-    opts.branch,
     `--since=${since}`,
     `--max-count=${opts.maxCommits ?? 300}`,
     '--no-renames',
     '--name-status',
     '--format=%x1e%H%x1f%ct%x1f%s%x1f%P',
+    '--end-of-options',
+    opts.branch,
+    '--',
   ]);
   if (!r.ok) {
     return { events: [], note: `The history of ${opts.branch} could not be read (${r.error ?? 'git failed'}).` };

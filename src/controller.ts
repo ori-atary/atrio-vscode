@@ -33,6 +33,7 @@ export class Controller {
   openTab: (tab: string) => void = () => undefined;
   private readonly explained = new Map<string, Explanation>();
   private readonly explainChanged = new vscode.EventEmitter<Explanation>();
+  private summaryChild: import('child_process').ChildProcess | undefined;
   readonly onDidExplain = this.explainChanged.event;
 
   constructor(
@@ -164,6 +165,11 @@ export class Controller {
     await this.steps.run('message', need.askRole, `The CEO, on "${q}" (${need.src.file}${need.src.line ? `:${need.src.line}` : ''}): ${words.trim()}`);
   }
 
+  /** Every explanation made so far, newest last; at most 50 are kept. */
+  explanations(): Explanation[] {
+    return [...this.explained.values()];
+  }
+
   explanation(id: string): Explanation | undefined {
     return this.explained.get(id);
   }
@@ -175,6 +181,9 @@ export class Controller {
     }
     const x = this.explained.get(eventId) ?? (await explain(this.model.root, e));
     this.explained.set(eventId, x);
+    while (this.explained.size > 50) {
+      this.explained.delete(this.explained.keys().next().value as string);
+    }
     this.explainChanged.fire(x);
   }
 
@@ -199,18 +208,19 @@ export class Controller {
     }
     try {
       const text = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Asking Claude Code for a summary...' }, () =>
-        modelSummary(s.claudeCommand, s.modelSummaryBudgetUsd, summaryPrompt(e, x), this.model.root),
+        modelSummary(s.claudeCommand, s.modelSummaryBudgetUsd, summaryPrompt(e, x), 120_000, (c) => (this.summaryChild = c)),
       );
       x.summary = { text, by: 'model', at: Date.now() };
       this.explained.set(eventId, x);
       this.explainChanged.fire(x);
     } catch (err) {
-      const hint = process.platform === 'win32' ? ' On Windows, set atrio.ctoPanel.claudeCommand to the full path of claude.exe if the name alone is not found.' : '';
-      void vscode.window.showWarningMessage(`No summary: ${(err as Error).message}.${hint}`);
+      void vscode.window.showWarningMessage(`No summary: ${(err as Error).message}.`);
     }
   }
 
   dispose(): void {
+    this.summaryChild?.kill();
+    this.summaryChild = undefined;
     this.explainChanged.dispose();
   }
 }

@@ -44,6 +44,11 @@ export class Uri {
     const m = /^([a-z][\w+.-]*):/i.exec(s);
     return new Uri(m ? m[1] : '', s, s);
   }
+  /** Like the real one: the parts are kept as given (the real toString encodes them, and the receiver decodes). */
+  static from(c: { scheme: string; authority?: string; path?: string; query?: string; fragment?: string }): Uri {
+    const raw = `${c.scheme}://${c.authority ?? ''}${c.path ?? ''}${c.query ? `?${c.query}` : ''}${c.fragment ? `#${c.fragment}` : ''}`;
+    return new Uri(c.scheme, c.path ?? '', raw);
+  }
   static joinPath(u: Uri, ...parts: string[]): Uri {
     return Uri.file(path.join(u.fsPath, ...parts));
   }
@@ -91,6 +96,7 @@ export interface Prompt {
   kind: 'info' | 'warning' | 'error' | 'quickPick' | 'inputBox';
   message: string;
   items?: string[];
+  placeholder?: string;
 }
 
 export const host = {
@@ -341,9 +347,9 @@ export const vscodeApi = {
     showInformationMessage: (m: string, ...r: unknown[]) => prompt('info', m, r),
     showWarningMessage: (m: string, ...r: unknown[]) => prompt('warning', m, r),
     showErrorMessage: (m: string, ...r: unknown[]) => prompt('error', m, r),
-    async showQuickPick(items: { label: string }[] | Promise<{ label: string }[]>, opts?: { title?: string }) {
+    async showQuickPick(items: { label: string }[] | Promise<{ label: string }[]>, opts?: { title?: string; placeHolder?: string }) {
       const list = await items;
-      host.prompts.push({ kind: 'quickPick', message: opts?.title ?? '', items: list.map((i) => i.label) });
+      host.prompts.push({ kind: 'quickPick', message: opts?.title ?? '', placeholder: opts?.placeHolder ?? '', items: list.map((i) => i.label) });
       const i = host.pickAnswers.shift() ?? -1;
       return i >= 0 ? list[i] : undefined;
     },

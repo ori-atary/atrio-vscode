@@ -25,6 +25,16 @@ import { Deliverer, DeliveryResult } from './deliver';
 
 const WATCH_MS = 20 * 60 * 1000;
 
+/**
+ * The gauge's evidence of a compaction after `since`: its PreCompact hook ran, then a SessionStart, and the
+ * hand-over mark was cleared (the gauge clears it only on SessionStart after a compaction, not after a resume).
+ */
+export function compactedSince(g: NonNullable<RoleView['gauge']>, since: number): boolean {
+  const pre = g.seen['pre-compact'] ?? 0;
+  const start = g.seen['session-start'] ?? 0;
+  return pre >= since - 1000 && start >= pre && !g.handedOff;
+}
+
 export class ResetSteps implements vscode.Disposable {
   private readonly records: StepRecord[] = [];
   private readonly changed = new vscode.EventEmitter<StepRecord[]>();
@@ -39,6 +49,24 @@ export class ResetSteps implements vscode.Disposable {
     this.sub = model.onDidChange((s) => this.check(s));
   }
 
+  /** While a step waits for its record, a minute's timer makes sure "not recorded" comes even if nothing changes. */
+  private watchTimer: NodeJS.Timeout | undefined;
+
+  private watch(): void {
+    const waiting = this.records.some((r) => r.outcome === 'waiting');
+    if (waiting && !this.watchTimer) {
+      this.watchTimer = setInterval(() => {
+        const snap = this.model.snapshot;
+        if (snap) {
+          this.check(snap);
+        }
+      }, 60_000);
+    } else if (!waiting && this.watchTimer) {
+      clearInterval(this.watchTimer);
+      this.watchTimer = undefined;
+    }
+  }
+
   /** How many steps were refused; for tests and the log. */
   refusals = 0;
 
@@ -47,7 +75,8 @@ export class ResetSteps implements vscode.Disposable {
   }
 
   async run(kind: StepKind, seat: string, freeText?: string): Promise<StepRecord | undefined> {
-    const snap = this.model.snapshot ?? (await this.model.refresh('step'));
+    // A fresh reading: the gate below must not rest on a snapshot up to a poll old.
+    const snap = await this.model.refresh('step');
     const role = snap.roles.find((r) => r.seat === seat);
     if (!role) {
       void vscode.window.showWarningMessage(`The panel knows no role window called '${seat}'.`);
@@ -66,6 +95,16 @@ export class ResetSteps implements vscode.Disposable {
     if (warn.length) {
       const go = kind === 'safeReset' ? 'Compact anyway' : 'Go on';
       if (!(await this.deliverer.ui.warn(`Before the ${label(kind)} for the ${role.label}:`, warn.join('\n\n'), go))) {
+        return undefined;
+      }
+    }
+    if (warn.length && kind === 'safeReset') {
+      // The CEO may have read the warning for a while: check the gate again on what the records say now.
+      const now = (await this.model.refresh('step')).roles.find((r) => r.seat === seat);
+      const again = now ? refusal(kind, now, readSettings().safeReset) : 'The window is gone from the records.';
+      if (again) {
+        this.refusals++;
+        await this.deliverer.ui.refuse(again);
         return undefined;
       }
     }
@@ -100,6 +139,7 @@ export class ResetSteps implements vscode.Disposable {
       this.records.unshift(rec);
       this.records.splice(20);
       this.changed.fire(this.history);
+      this.watch();
     }
     if (res.delivered) {
       void vscode.window.showInformationMessage(rec.note);
@@ -122,7 +162,7 @@ export class ResetSteps implements vscode.Disposable {
         rec.recordedAt = g.handedOffAt;
         rec.note = `The gauge recorded the ${rec.role} window's hand-over at ${clock(g.handedOffAt)}.`;
         any = true;
-      } else if (rec.kind === 'safeReset' && g && (g.seen['session-start'] ?? 0) >= rec.sentAt - 1000) {
+      } else if (rec.kind === 'safeReset' && g && compactedSince(g, rec.sentAt)) {
         rec.outcome = 'recorded';
         rec.recordedAt = g.seen['session-start'];
         rec.note = `The ${rec.role} window booted again after a compaction at ${clock(rec.recordedAt)} (the gauge's session-start record). Its first reply shows whether it read its state.`;
@@ -140,9 +180,13 @@ export class ResetSteps implements vscode.Disposable {
     if (any) {
       this.changed.fire(this.history);
     }
+    this.watch();
   }
 
   dispose(): void {
+    if (this.watchTimer) {
+      clearInterval(this.watchTimer);
+    }
     this.sub.dispose();
     this.changed.dispose();
   }

@@ -40,6 +40,21 @@ export interface Choice {
   terminal?: vscode.Terminal;
 }
 
+/**
+ * Why a text may only be copied, or undefined when it may also be typed or linked. A line break typed into a
+ * terminal is an Enter press, and a tab or escape can drive the window's own keys; an untrusted folder's records
+ * are not to be typed anywhere.
+ */
+export function clipboardOnly(text: string, trusted: boolean): string | undefined {
+  if (!trusted) {
+    return 'this folder is not trusted';
+  }
+  if (/[\x00-\x1f\x7f]/.test(text)) {
+    return 'the text has a line break or another control character, which a terminal would take as a key';
+  }
+  return undefined;
+}
+
 /** The questions the service asks the CEO. Tests replace them; nothing else does. */
 export interface DeliveryUi {
   pick(title: string, placeholder: string, choices: Choice[]): Promise<Choice | undefined>;
@@ -148,28 +163,42 @@ export class Deliverer {
     const title = `${req.purpose}: the ${req.role.label} window`;
     let method: Method | undefined;
     let terminal: vscode.Terminal | undefined;
+    // Typing or a link can carry the text only when it holds no line break or other control character (a line
+    // break typed into a terminal is an Enter press) and the folder is trusted. Otherwise the clipboard is the way.
+    const why = clipboardOnly(text, vscode.workspace.isTrusted);
+    if (why && mode !== 'ask' && mode !== 'clipboard') {
+      this.log.appendLine(`[deliver] ${mode} is not offered for this text: ${why}`);
+      mode = 'clipboard';
+    }
 
     if (mode === 'ask') {
       const choices: Choice[] = [
         { method: 'clipboard', label: `Copy it, then paste it into the ${req.role.label} window yourself`, detail: `Copies: ${shown}` },
       ];
-      const bound = await this.boundTerminal(req.role.seat);
+      const bound = why ? undefined : await this.boundTerminal(req.role.seat);
       if (bound) {
         choices.push({ method: 'terminal', terminal: bound, label: `Type it into terminal '${bound.name}' (you press Enter)`, detail: `Types: ${shown}` });
       }
-      if (vscode.window.terminals.length) {
+      if (!why && vscode.window.terminals.length) {
         choices.push({ method: 'choose-terminal', label: bound ? 'Choose another terminal for this window' : `Choose the terminal that runs the ${req.role.label} window`, detail: 'Types the text there without pressing Enter, and remembers the terminal.' });
       }
-      if (s.claudePanelLink && req.role.sessionId) {
+      if (!why && s.claudePanelLink && req.role.sessionId) {
         choices.push({
           method: 'claudePanel',
           label: `Open it in a Claude Code tab on session ${req.role.sessionId.slice(0, 8)} (experimental)`,
           detail: 'Puts the text in the prompt; you press Enter. Not for a window that also runs in a terminal.',
         });
       }
-      const got = await this.ui.pick(title, `Sends nothing until you choose. The text: ${shown}`, choices);
+      const got = await this.ui.pick(title, `Sends nothing until you choose.${why ? ` Copy only: ${why}.` : ''} The text: ${shown}`, choices);
       if (!got) {
         return this.cancelled();
+      }
+      if (text !== shown) {
+        // The list showed only the start: the CEO sees the whole text before it goes.
+        const verb = got.method === 'clipboard' ? 'Copy' : 'Send';
+        if (!(await this.ui.confirm(`${title}?`, `The whole text:\n${text}`, verb))) {
+          return this.cancelled();
+        }
       }
       if (got.method === 'choose-terminal') {
         terminal = await this.bind(req.role.seat, req.role.label);
@@ -197,7 +226,7 @@ export class Deliverer {
             : `No session is known for the ${req.role.label} window, so there is no tab to open.`,
         );
       }
-      const where = method === 'clipboard' ? 'Copy it for you to paste' : method === 'terminal' ? `Type it into terminal '${terminal?.name}' without Enter` : 'Open it in a Claude Code tab';
+      const where = method === 'clipboard' ? `Copy it for you to paste${why ? ` (copy only: ${why})` : ''}` : method === 'terminal' ? `Type it into terminal '${terminal?.name}' without Enter` : 'Open it in a Claude Code tab';
       const ok = await this.ui.confirm(`${title}?`, `${where}.\n\nThe text:\n${text}`, method === 'clipboard' ? 'Copy' : 'Send');
       if (!ok) {
         return this.cancelled();
@@ -218,7 +247,8 @@ export class Deliverer {
         }
         case 'claudePanel': {
           const q = `prompt=${encodeURIComponent(text)}&session=${encodeURIComponent(req.role.sessionId as string)}`;
-          const uri = vscode.Uri.parse(`${vscode.env.uriScheme}://anthropic.claude-code/open?${q}`);
+          // Uri.from keeps the query as written; Uri.parse would decode it and let '&' or '#' in the text split it.
+          const uri = vscode.Uri.from({ scheme: vscode.env.uriScheme, authority: 'anthropic.claude-code', path: '/open', query: q });
           const opened = await vscode.env.openExternal(uri);
           if (!opened) {
             return this.fail('claudePanel', 'VS Code did not open the Claude Code link. Is the Claude Code extension installed?');

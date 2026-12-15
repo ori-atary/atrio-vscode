@@ -103,7 +103,7 @@ const ACTIVITY_CLASS = {
   working: 'working',
   idle: 'idle',
   'handed over': 'handed',
-  'booting again': 'handed',
+  booting: 'handed',
   'gauge fault': 'fault',
   'no reading': '',
   'no seat': '',

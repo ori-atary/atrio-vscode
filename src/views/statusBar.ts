@@ -35,7 +35,9 @@ export function statusTooltip(s: Snapshot): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.isTrusted = false;
   md.supportHtml = false;
-  const lines: string[] = [`**ATRIO ${s.project.version ? `v${s.project.version}` : ''}** (${s.project.name})`, ''];
+  // Only the fixed heading is markdown; everything read from the project goes in as plain text.
+  md.appendMarkdown(`**ATRIO${s.project.version && /^[0-9][0-9.]*$/.test(s.project.version) ? ` v${s.project.version}` : ''}**`);
+  const lines: string[] = [` (${s.project.name})`, ''];
   for (const r of s.roles) {
     const g = r.gauge;
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';

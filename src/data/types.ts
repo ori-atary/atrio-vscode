@@ -70,7 +70,7 @@ export type RoleActivity =
   | 'working'
   | 'idle'
   | 'handed over'
-  | 'booting again'
+  | 'booting'
   | 'gauge fault';
 
 export interface StateFileSummary {
@@ -135,6 +135,8 @@ export interface BriefView {
   /** Latest dated line of the lane file's state section. */
   latest?: { text: string; line: number };
   decisionsForCeo?: { text: string; line: number };
+  /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
+  listed?: boolean;
   src: Source;
 }
 

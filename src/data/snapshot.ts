@@ -41,6 +41,12 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   }
   const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
+  const listed = backlog.inFlight;
+  if (listed) {
+    for (const b of briefs) {
+      b.listed = listed.ids.includes(b.id);
+    }
+  }
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
@@ -59,10 +65,14 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     );
     activity = a.events;
     activityNote = a.note;
-    wts = (await safe(() => worktrees(opts.root), [], warnings, 'worktrees')).map((w) => ({
-      path: path.relative(opts.root, w.path).split(path.sep).join('/') || w.path,
-      branch: w.branch,
-    }));
+    // Paths relative to the project; one outside it shows by its folder name only, never as a machine path.
+    wts = (await safe(() => worktrees(opts.root), [], warnings, 'worktrees')).map((w) => {
+      const r = path.relative(opts.root, w.path);
+      return {
+        path: r === '' ? '.' : r.startsWith('..') || path.isAbsolute(r) ? `(outside the project) ${path.basename(w.path)}` : r.split(path.sep).join('/'),
+        branch: w.branch,
+      };
+    });
   } else {
     activityNote = 'This folder is not trusted, so the panel runs no git command and the activity map is empty. Trust the folder to see it.';
   }
@@ -197,7 +207,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
   }
   const boot = g?.seen['session-start'];
   if (g && g.pct === null && boot && now - boot < 15 * 60_000) {
-    return { activity: 'booting again', status: `Booting again after a compaction at ${clock(boot)}.`, src: g.src };
+    return { activity: 'booting', status: `The window started at ${clock(boot)} (new, resumed or after a compaction) and has no reading yet.`, src: g.src };
   }
   if (!g) {
     const r = fromRecord();

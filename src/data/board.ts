@@ -11,7 +11,11 @@ const MAX_BRIEFS = 400;
 
 export async function readBriefs(root: string): Promise<BriefView[]> {
   const dir = path.join(root, 'board', 'briefs');
-  const names = (await listDir(dir)).filter((n) => n.endsWith('.md')).sort().slice(-MAX_BRIEFS);
+  // Newest last by the date in the name (prefix-YYYYMMDD-n), so a long history keeps its newest briefs.
+  const names = (await listDir(dir))
+    .filter((n) => n.endsWith('.md'))
+    .sort((a, b) => fileKey(a).localeCompare(fileKey(b)))
+    .slice(-MAX_BRIEFS);
   const out: BriefView[] = [];
   for (const name of names) {
     const file = path.join(dir, name);
@@ -24,9 +28,20 @@ export async function readBriefs(root: string): Promise<BriefView[]> {
   return out.sort(briefOrder);
 }
 
+function fileKey(name: string): string {
+  const m = /(\d{8})-(\d+)\.md$/.exec(name);
+  return m ? `${m[1]}-${m[2].padStart(4, '0')}-${name}` : `00000000-${name}`;
+}
+
+/** A brief id names files and folders, so only a plain one is taken from the frontmatter. */
+export function safeId(id: string | undefined): boolean {
+  return !!id && /^[A-Za-z0-9][\w.-]{0,119}$/.test(id) && !id.includes('..');
+}
+
 export async function parseBrief(root: string, file: string, text: string): Promise<BriefView> {
   const fm = frontmatter(text);
-  const id = fm.fields.id || path.basename(file, '.md');
+  const base = path.basename(file, '.md');
+  const id = safeId(fm.fields.id) ? fm.fields.id : base;
   const head = title(text);
   let t = head ? plain(head.text.replace(/^#\s+/, ''), 200) : id;
   t = t.replace(new RegExp('^(Brief|Consult)\\s+' + escapeRe(id) + '\\s*(\\((consult|fast|standard)\\))?\\s*[:.\\-]\\s*', 'i'), '');
@@ -58,25 +73,61 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   const lanesText = await readText(laneFile);
   if (lanesText !== null) {
     const lf = rel(root, laneFile);
-    const plan = findSection(lanesText, /^The plan\b/i) ?? findSection(lanesText, /^Lanes?\b/i);
+    const plan = findSection(lanesText, /^(The plan|Plan|Order)\b/i) ?? findSection(lanesText, /^Lanes?\b/i);
+    const all = sections(lanesText);
     const names = new Map<string, number>();
+    const note = (name: string, line: number) => {
+      if (!names.has(name) && !/^(state|states|plan)$/i.test(name)) {
+        names.set(name, line);
+      }
+    };
+    // A lane is named in bold ("**Lane C**", "- **S, ...**" under the plan) or by a heading ("## Lane P: plan").
     for (const l of plan ? plan.body : lines(lanesText)) {
       for (const m of l.text.matchAll(/\*\*Lane ([A-Za-z0-9][\w.-]*)\*\*/g)) {
-        if (!names.has(m[1])) {
-          names.set(m[1], l.line);
+        note(m[1], l.line);
+      }
+      // In the plan's own list, every short bold name is a lane ("1. **G** (gauge) and **I** (installer)").
+      if (plan && /^\s*(?:[-*]|\d+[.)])\s+\*\*/.test(l.text)) {
+        for (const b of l.text.matchAll(/\*\*([A-Z0-9][\w.-]{0,11})(?:\*\*|[,.:])/g)) {
+          note(b[1], l.line);
         }
       }
     }
-    const state = findSection(lanesText, /^Lane states?\b/i);
+    const headed = new Map<string, { state: string; line: number }>();
+    for (const sec of all) {
+      const m = /^Lane ([A-Za-z0-9][\w.-]*)\s*:\s*(.+)$/.exec(sec.heading);
+      if (m && !/^(state|states)$/i.test(m[1])) {
+        note(m[1], sec.line);
+        headed.set(m[1], { state: plain(m[2].replace(/\s*\((?:TL|CTO|Architect)\b[^)]*\)\s*$/, ''), 120), line: sec.line });
+      }
+    }
+    // The last "Lane state" section is the current one; earlier ones are history.
+    const states = all.filter((x) => /^Lane states?\b/i.test(x.heading));
+    const state = states[states.length - 1];
     const items = state ? bullets(state.body) : [];
     const latest = items[items.length - 1];
-    const merged = sections(lanesText).some((s) => /^Merged\b/i.test(s.heading) || /^Report\b/i.test(s.heading));
+    const merged = all.some((x) => /^Merged\b/i.test(x.heading) || /^Report\b/i.test(x.heading));
+    // A state bullet labelled with a lane ("**I:** merged ...", "Lane I: ...") names that lane too.
+    const labelOf = (t: string) => {
+      const m = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:/.exec(t)?.[1];
+      return m && !/^\d{3,}/.test(m) ? m : undefined;
+    };
+    for (const b of items) {
+      const lab = labelOf(b.text);
+      if (lab) {
+        note(lab, b.line);
+      }
+    }
     for (const [name, line] of names) {
-      const mine = [...items].reverse().find((b) => new RegExp('\\b' + escapeRe(name) + '\\b').test(b.text));
+      const rev = [...items].reverse();
+      const mine =
+        rev.find((b) => labelOf(b.text) === name) ?? rev.find((b) => !labelOf(b.text) && new RegExp('(^|[^\\w-])' + escapeRe(name) + '($|[^\\w-])').test(b.text));
+      const head = headed.get(name);
+      const useHead = head && (!mine || head.line > mine.line);
       brief.lanes.push({
         name,
-        state: mine ? firstSentence(stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
-        src: { file: lf, line: mine?.line ?? line },
+        state: useHead ? head.state : mine ? firstSentence(labelOf(mine.text) ? mine.text.replace(/^\*{0,2}(?:Lane\s+)?[A-Z0-9][\w.-]{0,11}\*{0,2}\s*:\s*(?:\*\*\s*)?/, '') : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
+        src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
     if (latest) {
@@ -114,6 +165,8 @@ export function decisionsForCeo(text: string): { text: string; line: number } | 
 }
 
 export interface Backlog {
+  /** The ids under the backlog's own "**In flight:**" line, when it has one: the CTO's list of what is in flight. */
+  inFlight?: { ids: string[]; line: number };
   items: BacklogItem[];
   total: number;
 }
@@ -166,7 +219,29 @@ export async function readBacklog(root: string): Promise<Backlog> {
       });
     }
   }
-  return { items, total: items.length };
+  return { items, total: items.length, inFlight: inFlightList(text) };
+}
+
+/** The brief ids listed under "**In flight:**", up to the next bold label or heading. */
+export function inFlightList(text: string): { ids: string[]; line: number } | undefined {
+  const ls = lines(text);
+  const at = ls.findIndex((l) => /^\*\*In flight:?\*\*:?/i.test(l.text));
+  if (at < 0) {
+    return undefined;
+  }
+  const ids: string[] = [];
+  for (let i = at; i < ls.length; i++) {
+    const t = ls[i].text;
+    if (i > at && (/^\*\*[^*]+\*\*/.test(t) || /^#/.test(t) || /^\|/.test(t))) {
+      break;
+    }
+    // Only an id at the start of an item counts; ids named later in its text are references.
+    const m = /^(?:[-*]\s+)?`([A-Za-z0-9][\w.-]*)`/.exec(i === at ? t.replace(/^\*\*In flight:?\*\*:?\s*/i, '') : t);
+    if (m && safeId(m[1])) {
+      ids.push(m[1]);
+    }
+  }
+  return { ids, line: ls[at].line };
 }
 
 export async function readStateFile(root: string, seat: string): Promise<StateFileSummary | undefined> {
@@ -179,10 +254,16 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
     return undefined;
   }
   const out: StateFileSummary = { file: rel(root, file), inFlight: [], received: [], openChecklist: [] };
-  for (const l of lines(text)) {
-    const m = /^\**Last event covered:?\**:?\s*(.*)$/i.exec(l.text);
+  const ls = lines(text);
+  for (let i = 0; i < ls.length; i++) {
+    const m = /^\**Last event covered:?\**:?\s*(.*)$/i.exec(ls[i].text);
     if (m) {
-      out.lastEvent = { text: plain(m[1], 300), line: l.line };
+      // The line may wrap: its paragraph runs to the next blank line, heading or list item.
+      let body = m[1];
+      for (let j = i + 1; j < ls.length && ls[j].text.trim() && !/^(#|[-*]\s|\d+[.)]\s|\*\*)/.test(ls[j].text.trim()); j++) {
+        body += ' ' + ls[j].text.trim();
+      }
+      out.lastEvent = { text: plain(body, 300), line: ls[i].line };
       break;
     }
   }
@@ -207,7 +288,9 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
  * Forward-looking phrases only: a sentence that records a go already given
  * ("the CEO's go 2026-12-15-...") is history, not a wait.
  */
-const CEO_WAIT = /\b(Open for the CEO|his evening list|for (?:the CEO's|his) (?:call|answer|decision|go)\b(?! \d)|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his go)|the CEO decides|needs the CEO|asks? the CEO)/i;
+// Only wording that states a present wait. "For his go" alone is left out: in a history line it names a go that may
+// have come since.
+const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his (?:go|call|answer|word))|the CEO decides|needs the CEO)/i;
 
 /** The decisions waiting for the CEO, from the records that hold them, most authoritative first. */
 export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined): Promise<NeedItem[]> {
@@ -234,7 +317,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
   for (const b of briefs) {
-    if (!b.accepted && b.decisionsForCeo) {
+    if (inFlight(b) && b.decisionsForCeo) {
       add({
         id: `brief:${b.id}`,
         question: `Brief ${b.id}: ${b.decisionsForCeo.text}`,
@@ -295,13 +378,24 @@ export function isAccepted(text: string): boolean {
 async function consultAnswer(root: string, id: string): Promise<string | undefined> {
   const dir = path.join(root, 'docs', 'consults');
   const names = await listDir(dir);
-  const hit = names.filter((n) => n === id + '.md' || (n.startsWith(id + '-') && n.endsWith('.md'))).sort()[0];
+  // The answer is <id>.md, or <id>-<n>.md for a numbered consult; <id>-tl-1.md and the like answer a lane's question.
+  const re = new RegExp('^' + escapeRe(id) + '(-\\d+)?\\.md$');
+  const hit = names.filter((n) => re.test(n)).sort()[0];
   return hit ? rel(root, path.join(dir, hit)) : undefined;
 }
 
-/** A brief is in flight until it is accepted, or, for a consult, until its answer is on file. */
+/**
+ * A brief is in flight until it is accepted, or, for a consult, until its answer is on file. Where the backlog keeps
+ * its own in-flight list, a brief must also be on it: a brief left unaccepted but parked is not in flight.
+ */
 export function inFlight(b: BriefView): boolean {
-  return !b.accepted && !b.answered;
+  if (b.accepted) {
+    return false;
+  }
+  if (b.listed === true) {
+    return true;
+  }
+  return !b.answered && (b.consult || b.listed !== false);
 }
 
 /** Oldest first, by date, then by the number at the end of the id (so -10 follows -9). */
