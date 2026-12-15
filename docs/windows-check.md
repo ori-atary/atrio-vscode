@@ -9,7 +9,7 @@ Run them in a copy of a project or at a quiet moment: the reset checks act on a 
 
 ## 1. The integration suite (about five minutes, no role windows involved)
 
-From `extensions/vscode-cto-panel` in a terminal:
+From the repo root in a terminal:
 
 ```
 npm ci
@@ -33,7 +33,7 @@ refusals, a new brief appearing without a refresh. To try it against the VS Code
 running), the briefs in flight as the backlog lists them, the backlog's top items, and the status bar entry. Click a
 few items: each opens its file at the line named. **If the roles all say "no seat":** the seat files are not where
 the panel looks (`.claude/atrio/seats/`). **If every gauge says "no reading" while roles run:** set
-`atrio.ctoPanel.claudeConfigDir` or `atrio.ctoPanel.gaugeStateDir` to where the gauge writes on this machine.
+`atrio.claudeConfigDir` or `atrio.gaugeStateDir` to where the gauge writes on this machine.
 
 ## 3. Prepare and Save, by the clipboard
 
@@ -65,7 +65,7 @@ After 20 minutes without the mark it says *not recorded*, with what to look at.
 
 Only if you use the Claude Code panel (not the terminal) for a role:
 
-1. Turn on `atrio.ctoPanel.experimental.claudePanelLink`.
+1. Turn on `atrio.experimental.claudePanelLink`.
 2. Close the role's own Claude Code tab first.
 3. Press **Prepare** on that role and choose **Open it in a Claude Code tab**.
 
@@ -80,7 +80,7 @@ This is the step that is not proven: whether a `/compact` you send by hand fires
 automatic compaction does, so that the role boots again on its own.
 
 1. Pick a role whose hand-over is recorded (step 5) and is idle.
-2. Turn on `atrio.ctoPanel.experimental.safeReset`, press **Safe reset**, read the warning, choose **Copy**, paste
+2. Turn on `atrio.experimental.safeReset`, press **Safe reset**, read the warning, choose **Copy**, paste
    `/compact` into the role's window and send it yourself.
 3. Watch the role's row and the role window.
 
@@ -91,7 +91,7 @@ request asked for.
 
 ## 8. The model summary (experimental, off by default; costs at most its cap)
 
-1. Turn on `atrio.ctoPanel.experimental.modelSummaries`. Set `atrio.ctoPanel.claudeCommand` to the full path of
+1. Turn on `atrio.experimental.modelSummaries`. Set `atrio.claudeCommand` to the full path of
    `claude.exe` (Windows cannot start a `.cmd` launcher without a shell, which the panel does not use).
 2. Open the activity map, click an event, press the summary button, confirm the cap.
 

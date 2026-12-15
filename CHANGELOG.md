@@ -2,7 +2,9 @@
 
 ## 0.1.0 (unreleased, experimental)
 
-The first build, from the CEO's design request (`docs/requests/vscode-cto-panel.md`).
+The first build, from the CEO's design request (`docs/design-request.md`). Built inside the ATRIO repo as the
+"CTO panel", then moved to its own repo, with its history, as ATRIO for VS Code: it shows the whole organisation,
+not only the CTO's seat. Settings, commands and views now use the `atrio.` prefix.
 
 - Sidebar: Needs you (with Answer), the organisation with each role's gauge, state and reset buttons, the workers and
   reviewers under each Team Lead, the briefs in flight with their lanes, the top of the backlog.

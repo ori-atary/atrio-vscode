@@ -10,7 +10,7 @@ import { shell } from './html';
 import { ViewData, toView } from './viewModel';
 
 export class MainPanel implements vscode.Disposable {
-  static readonly viewType = 'atrio.ctoPanel.main';
+  static readonly viewType = 'atrio.main';
   private panel: vscode.WebviewPanel | undefined;
   private visible = false;
   private readonly subs: vscode.Disposable[] = [];
@@ -43,7 +43,7 @@ export class MainPanel implements vscode.Disposable {
   show(tab: string): void {
     this.tab = tab;
     if (!this.panel) {
-      const panel = vscode.window.createWebviewPanel(MainPanel.viewType, 'ATRIO CTO panel', vscode.ViewColumn.Active, this.options());
+      const panel = vscode.window.createWebviewPanel(MainPanel.viewType, 'ATRIO', vscode.ViewColumn.Active, this.options());
       this.attach(panel);
     } else {
       this.panel.reveal(undefined, false);
@@ -69,7 +69,7 @@ export class MainPanel implements vscode.Disposable {
   private attach(panel: vscode.WebviewPanel): void {
     this.panel = panel;
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'hex.svg');
-    panel.webview.html = shell(panel.webview, this.extensionUri, 'main.js', 'ATRIO CTO panel', 'main');
+    panel.webview.html = shell(panel.webview, this.extensionUri, 'main.js', 'ATRIO', 'main');
     this.setVisible(panel.visible);
     this.panelSubs.push(
       panel.webview.onDidReceiveMessage((m) => {

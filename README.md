@@ -1,6 +1,11 @@
-# ATRIO CTO panel for VS Code
+# ATRIO for VS Code
 
 **Status: experimental, version 0.1.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+
+**Works with:** the [ATRIO Standard](https://github.com/ori-atary/atrio) 2.6. The panel only reads ATRIO's records
+(the board, the role state files, the seat files and the gauge's state), so it lives in its own repo. CI reads a
+fresh checkout of ATRIO main every day with the panel's own readers (`tools/check-atrio.js`) and fails when a format
+it depends on changes.
 
 The panel shows the CEO of an ATRIO organisation where things stand, in one place inside VS Code, and puts a few
 well-defined steps one click away. It reads the project's records and the gauge's state on this machine. It writes
@@ -49,7 +54,7 @@ does not exist.
 |---|---|---|---|
 | Prepare to reset | The gauge's own 55 % notice | Only text, which you send | On |
 | Save before reset | `/<role>-oldtonew` (from `.claude/roleopt.json`) | Only text, which you send; marked *recorded* when the gauge records the hand-over | On |
-| Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.ctoPanel.experimental.safeReset` |
+| Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.experimental.safeReset` |
 
 Safe reset is refused until the gauge shows the role's hand-over recorded, warns when the window still looks busy or
 has live sub-agents, and is marked *recorded* only when the gauge sees a pre-compact hook followed by a new session
@@ -57,12 +62,12 @@ with the hand-over mark cleared. A resumed window starts a session too, so it is
 
 ## How text reaches a role window
 
-You choose, each time or once in the settings (`atrio.ctoPanel.delivery`):
+You choose, each time or once in the settings (`atrio.delivery`):
 
 - **Copy** (always available). The text goes to the clipboard; you paste it into the role's window and send it.
 - **Type it into a terminal** (a role run in an integrated terminal). The panel types the text without Enter, and
   remembers the terminal for that role in this folder. **Forget the windows** clears that.
-- **A Claude Code tab** (experimental, `atrio.ctoPanel.experimental.claudePanelLink`). Opens the role's conversation
+- **A Claude Code tab** (experimental, `atrio.experimental.claudePanelLink`). Opens the role's conversation
   in the Claude Code panel with the text typed and not sent, by Claude Code's documented link. What happens when the
   same conversation is already open in another tab is not verified; Claude Code warns that one conversation open in
   two places can mix its messages.
@@ -72,9 +77,9 @@ clipboard only, because a terminal takes a line break as Enter.
 
 ## Install (Windows, macOS, Linux)
 
-1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-cto-panel-0.1.0.vsix`.
+1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.1.0.vsix`.
 2. Open the folder of an ATRIO project. The panel starts when the folder holds `.claude/roleopt.json`,
-   `.claude/atrio.json` or `board/BACKLOG.md`, or when `atrio.ctoPanel.projectFolder` names one.
+   `.claude/atrio.json` or `board/BACKLOG.md`, or when `atrio.projectFolder` names one.
 3. Trust the folder if VS Code asks: without trust the panel shows the records only, and runs no git command, types
    into no terminal and makes no model call.
 
@@ -84,20 +89,20 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 
 | Setting | Default | What it does |
 |---|---|---|
-| `atrio.ctoPanel.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
-| `atrio.ctoPanel.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
-| `atrio.ctoPanel.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
-| `atrio.ctoPanel.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. Off: those parts show "not read". |
-| `atrio.ctoPanel.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
-| `atrio.ctoPanel.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
-| `atrio.ctoPanel.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
-| `atrio.ctoPanel.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
-| `atrio.ctoPanel.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
-| `atrio.ctoPanel.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
-| `atrio.ctoPanel.experimental.safeReset` | off | Show Safe reset (above). |
-| `atrio.ctoPanel.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
-| `atrio.ctoPanel.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
-| `atrio.ctoPanel.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |
+| `atrio.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
+| `atrio.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
+| `atrio.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
+| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. Off: those parts show "not read". |
+| `atrio.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
+| `atrio.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
+| `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
+| `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
+| `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
+| `atrio.experimental.safeReset` | off | Show Safe reset (above). |
+| `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
+| `atrio.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
+| `atrio.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |
 
 The paths and the command can only be set in a trusted folder's settings, not by a folder you have not trusted.
 
@@ -123,5 +128,9 @@ The unit tests read fixtures that copy the real board formats. The host tests ru
 for VS Code's API and its webviews in a DOM, so they run anywhere. The integration suite runs the same steps in a
 real VS Code and is the one to trust on Windows.
 
-More: [the data sources, file by file](docs/data-sources.md), [lessons from other agent extensions](docs/lessons.md),
+More: [the design request](docs/design-request.md), [the data sources, file by file](docs/data-sources.md), [lessons from other agent extensions](docs/lessons.md),
 [the build plan](docs/build-plan.md), [the reviews](docs/reviews.md).
+
+## Licence
+
+Apache-2.0, as ATRIO. See [LICENSE](LICENSE).

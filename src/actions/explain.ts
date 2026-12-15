@@ -182,10 +182,10 @@ export function modelSummary(command: string, budgetUsd: number, prompt: string,
 export function startError(command: string, e: NodeJS.ErrnoException): string {
   const base = `could not start '${command}': ${e.message}`;
   if (process.platform === 'win32' && (e.code === 'EINVAL' || /\.(cmd|bat)$/i.test(command))) {
-    return `${base}. On Windows a .cmd or .bat launcher cannot be started without a shell; set atrio.ctoPanel.claudeCommand to the full path of claude.exe`;
+    return `${base}. On Windows a .cmd or .bat launcher cannot be started without a shell; set atrio.claudeCommand to the full path of claude.exe`;
   }
   if (e.code === 'ENOENT') {
-    return `${base}. Set atrio.ctoPanel.claudeCommand to the full path of the Claude Code command`;
+    return `${base}. Set atrio.claudeCommand to the full path of the Claude Code command`;
   }
   return base;
 }

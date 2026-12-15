@@ -80,10 +80,10 @@ export class Controller {
           await this.summarize(String(m.eventId));
           return;
         case 'openCeoPage':
-          await vscode.commands.executeCommand('atrio.ctoPanel.openCeoPage');
+          await vscode.commands.executeCommand('atrio.openCeoPage');
           return;
         case 'openSettings':
-          if (/^atrio\.ctoPanel(\.[A-Za-z.]+)?$/.test(String(m.key))) {
+          if (/^atrio(\.[A-Za-z.]+)?$/.test(String(m.key))) {
             await vscode.commands.executeCommand('workbench.action.openSettings', m.key);
           }
           return;

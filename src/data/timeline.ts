@@ -175,7 +175,7 @@ export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], s
     days,
     rows: rows.slice(0, 24),
     source: 'board',
-    note: 'No dated plan is set (the setting atrio.ctoPanel.roadmapFile). Briefs in flight are drawn on today only, because their records give no end date; later days show only what a state file dates.',
+    note: 'No dated plan is set (the setting atrio.roadmapFile). Briefs in flight are drawn on today only, because their records give no end date; later days show only what a state file dates.',
   };
 }
 

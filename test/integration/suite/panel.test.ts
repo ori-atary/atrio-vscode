@@ -64,13 +64,13 @@ function scripted(s: Script): DeliveryUi {
 
 const fresh = (choose: Script['choose'], terminal?: vscode.Terminal): Script => ({ picks: [], confirms: [], refusals: [], warnings: [], infos: [], terminal, choose });
 
-suite('the CTO panel in VS Code', () => {
+suite('ATRIO for VS Code', () => {
   let api: PanelApi;
-  const workspace = process.env.CTO_PANEL_TEST_WORKSPACE ?? '';
-  const machine = process.env.CTO_PANEL_TEST_MACHINE ?? '';
+  const workspace = process.env.ATRIO_VSCODE_TEST_WORKSPACE ?? '';
+  const machine = process.env.ATRIO_VSCODE_TEST_MACHINE ?? '';
 
   suiteSetup(async () => {
-    const ext = vscode.extensions.all.find((e) => e.packageJSON.name === 'atrio-cto-panel');
+    const ext = vscode.extensions.all.find((e) => e.packageJSON.name === 'atrio-vscode');
     assert.ok(ext, 'the extension is installed in the test host');
     api = (await ext.activate()) as PanelApi;
   });
@@ -97,7 +97,7 @@ suite('the CTO panel in VS Code', () => {
   });
 
   test('the sidebar opens and gets its data', async () => {
-    await vscode.commands.executeCommand('atrio.ctoPanel.sidebar.focus');
+    await vscode.commands.executeCommand('atrio.sidebar.focus');
     const d = await until('sidebar data', () => api.sidebarData());
     assert.strictEqual(d.roles.length, 3);
     assert.ok(d.inFlight.some((b) => b.id === 'demo-20261215-1'));
@@ -105,9 +105,9 @@ suite('the CTO panel in VS Code', () => {
 
   test('the map, the timeline, a role page and the CEO page each open as a tab', async () => {
     for (const [cmd, arg, tab] of [
-      ['atrio.ctoPanel.openMap', undefined, 'map'],
-      ['atrio.ctoPanel.openTimeline', undefined, 'timeline'],
-      ['atrio.ctoPanel.openRole', 'tl', 'role:tl'],
+      ['atrio.openMap', undefined, 'map'],
+      ['atrio.openTimeline', undefined, 'timeline'],
+      ['atrio.openRole', 'tl', 'role:tl'],
     ] as const) {
       await vscode.commands.executeCommand(cmd, arg);
       await until(`the ${tab} tab`, () => api.mainTab() === tab);
@@ -121,7 +121,7 @@ suite('the CTO panel in VS Code', () => {
     const s = fresh((labels) => labels.findIndex((l) => l.startsWith('Copy it')));
     api.setDeliveryUi(scripted(s));
     await vscode.env.clipboard.writeText('');
-    await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+    await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
     assert.strictEqual(await vscode.env.clipboard.readText(), prepareText(60));
     const rec = api.steps()?.history[0];
     assert.strictEqual(rec?.kind, 'prepare');
@@ -132,7 +132,7 @@ suite('the CTO panel in VS Code', () => {
     const s = fresh(() => -1);
     api.setDeliveryUi(scripted(s));
     await vscode.env.clipboard.writeText('untouched');
-    await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'architect');
+    await vscode.commands.executeCommand('atrio.prepareReset', 'architect');
     assert.strictEqual(await vscode.env.clipboard.readText(), 'untouched');
     assert.strictEqual(api.steps()?.history[0].outcome, 'not sent');
   });
@@ -145,7 +145,7 @@ suite('the CTO panel in VS Code', () => {
     await until('the terminal', () => vscode.window.terminals.includes(term));
     const s = fresh((labels) => labels.findIndex((l) => l.startsWith('Choose the terminal')), term);
     api.setDeliveryUi(scripted(s));
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'architect');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');
     const typed = await until('typed text', () => (got.join('') ? got.join('') : undefined), 5000);
     assert.strictEqual(typed, '/atrio-architect-oldtonew');
     assert.ok(!/[\r\n]/.test(typed), 'no Enter was sent');
@@ -154,7 +154,7 @@ suite('the CTO panel in VS Code', () => {
     const again = fresh((labels) => labels.findIndex((l) => l.startsWith("Type it into terminal 'architect window'")));
     api.setDeliveryUi(scripted(again));
     got.length = 0;
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'architect');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');
     assert.ok(again.picks.some((l) => l.startsWith("Type it into terminal 'architect window'")), 'the bound terminal is offered');
     await until('typed again', () => got.join('') === '/atrio-architect-oldtonew');
     term.dispose();
@@ -175,23 +175,23 @@ suite('the CTO panel in VS Code', () => {
     const s = fresh(() => 0);
     api.setDeliveryUi(scripted(s));
     const before = api.steps()?.history.length;
-    await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+    await vscode.commands.executeCommand('atrio.safeReset', 'cto');
     assert.match(s.refusals[0] ?? '', /experimental and off/);
     assert.strictEqual(api.steps()?.history.length, before);
     assert.deepStrictEqual(s.picks, []);
   });
 
   test('with the setting on, Safe reset still refuses a window with no hand-over, and offers /compact after one', async () => {
-    const cfg = vscode.workspace.getConfiguration('atrio.ctoPanel');
+    const cfg = vscode.workspace.getConfiguration('atrio');
     await cfg.update('experimental.safeReset', true, vscode.ConfigurationTarget.Workspace);
     try {
       const s = fresh((labels) => labels.findIndex((l) => l.startsWith('Copy it')));
       api.setDeliveryUi(scripted(s));
-      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+      await vscode.commands.executeCommand('atrio.safeReset', 'cto');
       assert.match(s.refusals[0] ?? '', /no hand-over/);
 
       await vscode.env.clipboard.writeText('');
-      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'architect');
+      await vscode.commands.executeCommand('atrio.safeReset', 'architect');
       assert.ok(s.warnings.length >= 1, 'the not-yet-proven warning was shown');
       assert.strictEqual(await vscode.env.clipboard.readText(), '/compact');
       assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
@@ -203,7 +203,7 @@ suite('the CTO panel in VS Code', () => {
   test('the experimental Claude Code tab is not offered while its setting is off', async () => {
     const s = fresh(() => -1);
     api.setDeliveryUi(scripted(s));
-    await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+    await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
     assert.ok(!s.picks.some((l) => /Claude Code tab/.test(l)));
     assert.ok(SID_CTO);
   });

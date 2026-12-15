@@ -23,14 +23,14 @@ in plain Node against fixtures copied from the real formats (`test/fixtures/`).
 | Lines of `board/state/cto.md` worded as a wait on the CEO | `board.ts` | Needs you, marked *inferred* | Only present-tense wording counts ("Open for the CEO", "his evening list", "waits on him"). A history line can still match: the line number is shown so you can judge. |
 | `git log` of the integration branch | `activity.ts` | Each commit of the last `activityHours`, classed by the files it adds or touches (brief, consult, plan, review with its verdict, merge, acceptance, decision, backlog, state, docs) | Only in a trusted folder. A commit that touches none of these is not drawn. |
 | `git worktree list` | `snapshot.ts` | The worktrees and their branches | Shown relative to the project; one outside it by folder name only. |
-| The CTO's roadmap plan JSON (`atrio.ctoPanel.roadmapFile`) | `timeline.ts` | Rows and milestones dated in the next five days | The timeline draws only the dates on the board. |
+| The CTO's roadmap plan JSON (`atrio.roadmapFile`) | `timeline.ts` | Rows and milestones dated in the next five days | The timeline draws only the dates on the board. |
 
 ## On the machine, outside the project
 
 | Source | Read by | What is taken | Notes |
 |---|---|---|---|
 | `<claude config>/roleopt-state/<session>.json` (the gauge) | `gauge.ts` | The percentage, the hand-over mark and its time, the hooks seen (`prompt`, `post-tool`, `pre-compact`, `session-start`) and when, the last fault | A fault shows until a newer reading, unless its signature is still set (the gauge's own rule). Read on a poll, since the folder is outside the workspace. A role without a seat falls back to the newest gauge file with that role; a file's role is read once per change. |
-| `<claude config>/projects/<slug>/<session>.jsonl` (transcripts) | `transcripts.ts` | The tail only (768 KB): the last messages, whether the window is working, the live sub-agent calls and their short descriptions | Off with `atrio.ctoPanel.readTranscripts`. Nothing read leaves the machine. A cut or broken line is skipped. Calls made before a compaction are forgotten. |
+| `<claude config>/projects/<slug>/<session>.jsonl` (transcripts) | `transcripts.ts` | The tail only (768 KB): the last messages, whether the window is working, the live sub-agent calls and their short descriptions | Off with `atrio.readTranscripts`. Nothing read leaves the machine. A cut or broken line is skipped. Calls made before a compaction are forgotten. |
 | `<session>/subagents/*.jsonl` beside it | `transcripts.ts` | Whether a background worker or reviewer is still writing | A file quiet for longer than the active window counts as stopped. |
 
 ## Limits

@@ -59,9 +59,9 @@ export class StatusBar implements vscode.Disposable {
   private readonly sub: vscode.Disposable;
 
   constructor(model: PanelModel) {
-    this.item = vscode.window.createStatusBarItem('atrio.ctoPanel.status', vscode.StatusBarAlignment.Left, 50);
-    this.item.name = 'ATRIO CTO panel';
-    this.item.command = 'atrio.ctoPanel.sidebar.focus';
+    this.item = vscode.window.createStatusBarItem('atrio.status', vscode.StatusBarAlignment.Left, 50);
+    this.item.name = 'ATRIO';
+    this.item.command = 'atrio.sidebar.focus';
     this.sub = model.onDidChange((s) => this.update(s));
     if (model.snapshot) {
       this.update(model.snapshot);

@@ -1,14 +1,13 @@
 {
-  "name": "atrio-cto-panel",
-  "displayName": "ATRIO CTO panel",
-  "description": "See an ATRIO organisation at a glance: what waits on you, each role's context gauge, the work in flight, the last day's activity and the next five days. Read-only; it never sends anything for you.",
+  "name": "atrio-vscode",
+  "displayName": "ATRIO for VS Code",
+  "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the last day's activity and the next five days. Read-only; it never sends anything for you.",
   "version": "0.1.0",
   "publisher": "atrio",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ori-atary/atrio.git",
-    "directory": "extensions/vscode-cto-panel"
+    "url": "https://github.com/ori-atary/atrio-vscode.git"
   },
   "engines": {
     "vscode": "^1.94.0"
@@ -38,11 +37,11 @@
       "supported": "limited",
       "description": "In a folder you have not trusted, the panel shows the project's records only. It runs no git command, types into no terminal and makes no model call until you trust the folder.",
       "restrictedConfigurations": [
-        "atrio.ctoPanel.claudeCommand",
-        "atrio.ctoPanel.projectFolder",
-        "atrio.ctoPanel.claudeConfigDir",
-        "atrio.ctoPanel.gaugeStateDir",
-        "atrio.ctoPanel.roadmapFile"
+        "atrio.claudeCommand",
+        "atrio.projectFolder",
+        "atrio.claudeConfigDir",
+        "atrio.gaugeStateDir",
+        "atrio.roadmapFile"
       ]
     },
     "virtualWorkspaces": {
@@ -54,171 +53,171 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "atrioCtoPanel",
-          "title": "ATRIO CTO panel",
+          "id": "atrio",
+          "title": "ATRIO",
           "icon": "media/hex.svg"
         }
       ]
     },
     "views": {
-      "atrioCtoPanel": [
+      "atrio": [
         {
           "type": "webview",
-          "id": "atrio.ctoPanel.sidebar",
+          "id": "atrio.sidebar",
           "name": "Organisation",
           "icon": "media/hex.svg",
-          "when": "atrio.ctoPanel.active || config.atrio.ctoPanel.projectFolder"
+          "when": "atrio.active || config.atrio.projectFolder"
         }
       ]
     },
     "commands": [
       {
-        "command": "atrio.ctoPanel.openMap",
+        "command": "atrio.openMap",
         "title": "Open the activity map",
-        "category": "ATRIO CTO panel",
+        "category": "ATRIO",
         "icon": "$(type-hierarchy)"
       },
       {
-        "command": "atrio.ctoPanel.openTimeline",
+        "command": "atrio.openTimeline",
         "title": "Open the five-day timeline",
-        "category": "ATRIO CTO panel",
+        "category": "ATRIO",
         "icon": "$(calendar)"
       },
       {
-        "command": "atrio.ctoPanel.openRole",
+        "command": "atrio.openRole",
         "title": "Open a role's tab",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.openCeoPage",
+        "command": "atrio.openCeoPage",
         "title": "Open the CEO's page",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.refresh",
+        "command": "atrio.refresh",
         "title": "Refresh",
-        "category": "ATRIO CTO panel",
+        "category": "ATRIO",
         "icon": "$(refresh)"
       },
       {
-        "command": "atrio.ctoPanel.selectProject",
+        "command": "atrio.selectProject",
         "title": "Choose the ATRIO project",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.prepareReset",
+        "command": "atrio.prepareReset",
         "title": "Prepare to reset (the 55% step, now)",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.saveBeforeReset",
+        "command": "atrio.saveBeforeReset",
         "title": "Save before reset (the 60% step, now)",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.safeReset",
+        "command": "atrio.safeReset",
         "title": "Safe reset (compact now; experimental)",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.messageRole",
+        "command": "atrio.messageRole",
         "title": "Write to a role window",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.chooseWindow",
+        "command": "atrio.chooseWindow",
         "title": "Choose how to reach a role window",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.forgetWindows",
+        "command": "atrio.forgetWindows",
         "title": "Forget the windows chosen for the roles",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       },
       {
-        "command": "atrio.ctoPanel.showLog",
+        "command": "atrio.showLog",
         "title": "Show the panel's log",
-        "category": "ATRIO CTO panel"
+        "category": "ATRIO"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "atrio.ctoPanel.openMap",
-          "when": "view == atrio.ctoPanel.sidebar",
+          "command": "atrio.openMap",
+          "when": "view == atrio.sidebar",
           "group": "navigation@1"
         },
         {
-          "command": "atrio.ctoPanel.openTimeline",
-          "when": "view == atrio.ctoPanel.sidebar",
+          "command": "atrio.openTimeline",
+          "when": "view == atrio.sidebar",
           "group": "navigation@2"
         },
         {
-          "command": "atrio.ctoPanel.refresh",
-          "when": "view == atrio.ctoPanel.sidebar",
+          "command": "atrio.refresh",
+          "when": "view == atrio.sidebar",
           "group": "navigation@3"
         }
       ],
       "commandPalette": [
         {
-          "command": "atrio.ctoPanel.openRole",
+          "command": "atrio.openRole",
           "when": "false"
         }
       ]
     },
     "configuration": {
-      "title": "ATRIO CTO panel",
+      "title": "ATRIO",
       "properties": {
-        "atrio.ctoPanel.projectFolder": {
+        "atrio.projectFolder": {
           "type": "string",
           "default": "",
           "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
           "scope": "machine-overridable"
         },
-        "atrio.ctoPanel.claudeConfigDir": {
+        "atrio.claudeConfigDir": {
           "type": "string",
           "default": "",
           "markdownDescription": "Claude Code's configuration folder on this machine. Empty: `CLAUDE_CONFIG_DIR` if set, else `.claude` in your home folder. The panel reads the gauge's state (`roleopt-state/`) and, if allowed, the role transcripts (`projects/`) there.",
           "scope": "machine-overridable"
         },
-        "atrio.ctoPanel.gaugeStateDir": {
+        "atrio.gaugeStateDir": {
           "type": "string",
           "default": "",
           "markdownDescription": "Where the gauge keeps its per-session state. Empty: `ROLEOPT_STATE_DIR` if set, else `roleopt-state` in Claude Code's configuration folder.",
           "scope": "machine-overridable"
         },
-        "atrio.ctoPanel.readTranscripts": {
+        "atrio.readTranscripts": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "Read the role windows' transcripts on this machine (their tails only) to show what each role last said, whether it is working, and its live workers and reviewers. Nothing read leaves this machine. Off: those parts show \"not read\"."
         },
-        "atrio.ctoPanel.backlogTop": {
+        "atrio.backlogTop": {
           "type": "number",
           "default": 4,
           "minimum": 0,
           "maximum": 20,
           "description": "How many backlog items the sidebar shows. 0 hides the backlog."
         },
-        "atrio.ctoPanel.pollSeconds": {
+        "atrio.pollSeconds": {
           "type": "number",
           "default": 10,
           "minimum": 3,
           "maximum": 300,
           "description": "How often the panel looks at the gauge and the transcripts, which live outside the project, while a panel view is visible."
         },
-        "atrio.ctoPanel.activityHours": {
+        "atrio.activityHours": {
           "type": "number",
           "default": 24,
           "minimum": 1,
           "maximum": 336,
           "description": "How far back the activity map reaches, in hours (at most two weeks)."
         },
-        "atrio.ctoPanel.roadmapFile": {
+        "atrio.roadmapFile": {
           "type": "string",
           "default": "",
           "markdownDescription": "The CTO's roadmap plan (the JSON that the roadmap page skill draws, `skills/roadmap-page/references/data.md`), as a path. When it is a dated plan, the timeline draws its rows for the next five days. Empty: the timeline draws only what the board dates."
         },
-        "atrio.ctoPanel.delivery": {
+        "atrio.delivery": {
           "type": "string",
           "enum": [
             "ask",
@@ -235,29 +234,29 @@
           "default": "ask",
           "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send. Text with a line break, and any text in a folder you have not trusted, goes by the clipboard only."
         },
-        "atrio.ctoPanel.experimental.claudePanelLink": {
+        "atrio.experimental.claudePanelLink": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "**Experimental.** Allow the Claude Code panel link (`vscode://anthropic.claude-code/open` with the role's session and the text). Documented by Claude Code: the text arrives typed, not sent. Not verified: what happens when that conversation is already open in another tab. Claude Code warns that one conversation open in two places can mix its messages, so close the role's other tab first, or use the clipboard."
         },
-        "atrio.ctoPanel.experimental.safeReset": {
+        "atrio.experimental.safeReset": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "**Experimental.** Show the Safe reset button, which types `/compact` into the role's window after its hand-over is recorded. Not verified: that a manual compaction fires the gauge's hooks as an automatic one does, so the role may not boot again on its own. Watch the role after you send it."
         },
-        "atrio.ctoPanel.experimental.modelSummaries": {
+        "atrio.experimental.modelSummaries": {
           "type": "boolean",
           "default": false,
           "markdownDescription": "**Experimental.** Offer a two-sentence summary of an activity event written by a model call (`claude -p`, no tools, not saved as a session, run outside the project folder), only when you click it, and only after you confirm its cost cap. It sends the commit's subject and the record text the panel already shows."
         },
-        "atrio.ctoPanel.modelSummaryBudgetUsd": {
+        "atrio.modelSummaryBudgetUsd": {
           "type": "number",
           "default": 0.25,
           "minimum": 0.01,
           "maximum": 5,
           "description": "The most one longer explanation may cost, passed to Claude Code as its budget cap."
         },
-        "atrio.ctoPanel.claudeCommand": {
+        "atrio.claudeCommand": {
           "type": "string",
           "default": "claude",
           "description": "The Claude Code command the longer explanation runs.",
@@ -289,5 +288,9 @@
     "jsdom": "^26.1.0",
     "mocha": "12.0.3",
     "typescript": "5.9.3"
+  },
+  "homepage": "https://github.com/ori-atary/atrio-vscode#readme",
+  "bugs": {
+    "url": "https://github.com/ori-atary/atrio-vscode/issues"
   }
 }

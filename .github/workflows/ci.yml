@@ -46,7 +46,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # The lowest supported VS Code first, then the current stable one.
-      CTO_PANEL_TEST_BOTH: '1'
+      ATRIO_VSCODE_TEST_BOTH: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

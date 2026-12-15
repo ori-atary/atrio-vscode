@@ -1,4 +1,4 @@
-# Build plan: the CTO panel for VS Code
+# Build plan: ATRIO for VS Code
 
 This page is the brief, the lane plan and the architecture note for the first build of the panel, written the way an
 ATRIO organisation writes them (STANDARD §4). It was run by hand, in one cloud session, not by a live ATRIO
@@ -6,7 +6,7 @@ organisation: no role windows, seats or guards ran there. Where a step of the st
 followed in writing and a fresh reviewer read the result. The board is untouched: this page stands in for the brief
 and the lane file, and the CTO decides what, if anything, goes on the board.
 
-The design request is `docs/requests/vscode-cto-panel.md`. The CEO moved it from "not for now" to "build it now" on
+The design request is `docs/design-request.md`. The CEO moved it from "not for now" to "build it now" on
 2026-12-15, with the words: "VFS should cover everything we talked about in the mock. Be extensive and in details",
 and "make sure you cover things properly. Try to learn from lessons that others failed with doing a VS Code
 extension, especially for agentic workflows."

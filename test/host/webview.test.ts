@@ -1,6 +1,6 @@
 // The webview pages themselves, run in jsdom on the data the extension really posts: each view draws without an
 // error, shows what the mock-up shows, never turns a record's text into markup, and its buttons post only asks.
-// With CTO_PANEL_PREVIEW_DIR set, it also writes self-contained preview pages of each view (for a look without VS Code).
+// With ATRIO_VSCODE_PREVIEW_DIR set, it also writes self-contained preview pages of each view (for a look without VS Code).
 
 import * as assert from 'assert';
 import * as fs from 'fs';
@@ -81,15 +81,15 @@ suite('webview pages', () => {
       `---\nid: demo-20261215-7\nfrom: CTO\nto: TL\ndate: 2026-12-15\nclass: fast\n---\n# Brief demo-20261215-7: ${hostile}\n`,
     );
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
-    host.config = { 'atrio.ctoPanel.claudeConfigDir': machine, 'atrio.ctoPanel.activityHours': 48 };
+    host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };
     host.panels = [];
     ctx = context(EXT);
     const api = await ext.activate(ctx as never);
     await api.refresh();
     const v = new FakeView();
-    host.viewProviders.get('atrio.ctoPanel.sidebar')?.resolveWebviewView(v);
+    host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
     sideData = (v.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
-    await require('vscode').commands.executeCommand('atrio.ctoPanel.openMap');
+    await require('vscode').commands.executeCommand('atrio.openMap');
     const panel = host.panels[host.panels.length - 1] as FakePanel;
     mainData = (panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
     assert.ok(sideData && mainData);
@@ -183,7 +183,7 @@ suite('webview pages', () => {
   });
 
   test('preview pages, when asked for', function () {
-    const dir = process.env.CTO_PANEL_PREVIEW_DIR;
+    const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {
       this.skip();
     }

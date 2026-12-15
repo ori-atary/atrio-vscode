@@ -1,4 +1,4 @@
-// The three reset buttons on each role (docs/requests/vscode-cto-panel.md, "The reset buttons"). Each one gives the
+// The three reset buttons on each role (docs/design-request.md, "The reset buttons"). Each one gives the
 // CEO's manual version of a step the gauge would otherwise trigger at its line (STANDARD §8), and each is checked
 // against the records before anything is offered:
 //
@@ -9,7 +9,7 @@
 //   Safe reset        /compact, after a recorded hand-over only. Experimental: a compaction the CEO starts by hand
 //                     goes through the same PreCompact and SessionStart hooks as the automatic one in Claude Code's
 //                     documentation, but this project has not proven that on Windows. It is off until the CEO turns
-//                     on atrio.ctoPanel.experimental.safeReset, and it refuses without a hand-over record.
+//                     on atrio.experimental.safeReset, and it refuses without a hand-over record.
 //
 // The panel never claims a step worked: it reports what was delivered, and later what the gauge recorded, or that
 // nothing was recorded in the time it waited.
@@ -87,7 +87,7 @@ export class ResetSteps implements vscode.Disposable {
       const open = kind === 'safeReset' && !readSettings().safeReset ? 'Open the setting' : undefined;
       this.refusals++;
       if (await this.deliverer.ui.refuse(why, open)) {
-        void vscode.commands.executeCommand('workbench.action.openSettings', 'atrio.ctoPanel.experimental.safeReset');
+        void vscode.commands.executeCommand('workbench.action.openSettings', 'atrio.experimental.safeReset');
       }
       return undefined;
     }

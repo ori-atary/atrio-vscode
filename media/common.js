@@ -145,7 +145,7 @@ function roleButtons(r, settings, mini) {
   const why = noSeat ? 'No seat file names a window for this role.' : undefined;
   const safeOff = !settings.safeReset;
   const safeTitle = noSeat ? why : safeOff
-    ? 'Experimental and off: turn on atrio.ctoPanel.experimental.safeReset. Sends /compact, only after a recorded hand-over.'
+    ? 'Experimental and off: turn on atrio.experimental.safeReset. Sends /compact, only after a recorded hand-over.'
     : !r.handedOff ? 'Needs a recorded hand-over first (Save before reset).' : 'Sends /compact to this window, after its recorded hand-over. Experimental.';
   return h('div', { class: 'btns' },
     btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),

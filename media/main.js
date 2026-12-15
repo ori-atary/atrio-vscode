@@ -336,9 +336,9 @@ function detail(e) {
 
 function timeline(page) {
   const t = data.timeline;
-  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, t.source === 'roadmap' ? 'From the dated plan set in atrio.ctoPanel.roadmapFile' : 'From the board records')));
+  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, t.source === 'roadmap' ? 'From the dated plan set in atrio.roadmapFile' : 'From the board records')));
   if (t.note) {
-    page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.ctoPanel.roadmapFile' }) }, 'Set a plan file')) : null));
+    page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
   }
   const grid = h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
   grid.appendChild(h('div', { class: 'hd' }, 'Work'));
@@ -383,7 +383,7 @@ function rolePage(page, seat) {
   page.appendChild(roleButtons(r, data.settings, false));
   page.appendChild(h('div', { class: 'btns' },
     btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
-    !data.settings.safeReset ? btn('Safe reset settings', () => post({ type: 'openSettings', key: 'atrio.ctoPanel.experimental.safeReset' }), 'mini') : null));
+    !data.settings.safeReset ? btn('Safe reset settings', () => post({ type: 'openSettings', key: 'atrio.experimental.safeReset' }), 'mini') : null));
 
   const steps = data.steps.filter((x) => x.seat === r.seat);
   if (steps.length) {
@@ -398,7 +398,7 @@ function rolePage(page, seat) {
     left.appendChild(h('p', { class: 'note' }, r.transcriptNote));
   }
   if (!r.messages.length && !r.transcriptNote) {
-    left.appendChild(h('p', { class: 'note' }, data.settings.readTranscripts ? 'No transcript is on file for this window\'s session.' : 'Reading transcripts is off (atrio.ctoPanel.readTranscripts).'));
+    left.appendChild(h('p', { class: 'note' }, data.settings.readTranscripts ? 'No transcript is on file for this window\'s session.' : 'Reading transcripts is off (atrio.readTranscripts).'));
   }
   const msgs = h('div', { class: 'msgs' });
   for (const m of r.messages) {

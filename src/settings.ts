@@ -27,7 +27,7 @@ function clamp(n: number, lo: number, hi: number, fallback: number): number {
 }
 
 export function readSettings(): Settings {
-  const c = vscode.workspace.getConfiguration('atrio.ctoPanel');
+  const c = vscode.workspace.getConfiguration('atrio');
   const delivery = c.get<string>('delivery', 'ask');
   return {
     projectFolder: c.get<string>('projectFolder', '').trim(),

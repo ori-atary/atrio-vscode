@@ -43,7 +43,7 @@ export class PanelModel implements vscode.Disposable {
     this.schedulePoll();
     this.disposables.push(
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('atrio.ctoPanel')) {
+        if (e.affectsConfiguration('atrio')) {
           this.settings = readSettings();
           this.schedulePoll();
           this.request('settings changed', 0);

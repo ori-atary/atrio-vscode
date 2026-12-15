@@ -32,7 +32,7 @@ suite('host: activation, views and the reset buttons', () => {
     workspace = makeProject();
     machine = makeMachine({ now: Date.now() });
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
-    host.config = { 'atrio.ctoPanel.claudeConfigDir': machine, 'atrio.ctoPanel.activityHours': 48 };
+    host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };
     ctx = context(EXT);
     api = await ext.activate(ctx as never);
   });
@@ -57,7 +57,7 @@ suite('host: activation, views and the reset buttons', () => {
   test('every setting the code reads is declared in package.json', () => {
     const declared = Object.keys(pkg.contributes.configuration.properties);
     const src = fs.readFileSync(path.join(EXT, 'src', 'settings.ts'), 'utf8');
-    const read = [...src.matchAll(/c\.get<\w+>\('([\w.]+)'/g)].map((m) => `atrio.ctoPanel.${m[1]}`);
+    const read = [...src.matchAll(/c\.get<\w+>\('([\w.]+)'/g)].map((m) => `atrio.${m[1]}`);
     assert.ok(read.length >= 14);
     assert.deepStrictEqual(read.filter((k) => !declared.includes(k)), []);
   });
@@ -71,7 +71,7 @@ suite('host: activation, views and the reset buttons', () => {
   });
 
   test('the sidebar webview: a strict CSP with a nonce, local scripts only, and data posted on open', async () => {
-    const provider = host.viewProviders.get('atrio.ctoPanel.sidebar');
+    const provider = host.viewProviders.get('atrio.sidebar');
     assert.ok(provider);
     sidebar = new FakeView();
     provider.resolveWebviewView(sidebar);
@@ -163,23 +163,23 @@ suite('host: activation, views and the reset buttons', () => {
   test('Escape on the choice sends nothing', async () => {
     host.clipboard = 'untouched';
     host.pickAnswers = [-1];
-    await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'architect');
+    await require('vscode').commands.executeCommand('atrio.prepareReset', 'architect');
     assert.strictEqual(host.clipboard, 'untouched');
     assert.strictEqual(api.steps()?.history[0].outcome, 'not sent');
   });
 
   test('a fixed delivery way still asks before it copies', async () => {
-    host.config['atrio.ctoPanel.delivery'] = 'clipboard';
+    host.config['atrio.delivery'] = 'clipboard';
     try {
       host.clipboard = 'untouched';
       host.buttonAnswers = [undefined];
-      await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      await require('vscode').commands.executeCommand('atrio.prepareReset', 'cto');
       assert.strictEqual(host.clipboard, 'untouched', 'no copy without the Copy button');
       host.buttonAnswers = ['Copy'];
-      await require('vscode').commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      await require('vscode').commands.executeCommand('atrio.prepareReset', 'cto');
       assert.strictEqual(host.clipboard, prepareText(60));
     } finally {
-      delete host.config['atrio.ctoPanel.delivery'];
+      delete host.config['atrio.delivery'];
     }
   });
 
@@ -187,7 +187,7 @@ suite('host: activation, views and the reset buttons', () => {
     const vscode = require('vscode');
     host.buttonAnswers = [undefined];
     const before = api.steps()?.history.length;
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const w = host.prompts.find((p) => p.kind === 'warning');
     assert.match(w?.message ?? '', /Before the save before reset for the Team Lead/i);
     assert.strictEqual(api.steps()?.history.length, before);
@@ -201,14 +201,14 @@ suite('host: activation, views and the reset buttons', () => {
     host.buttonAnswers = ['Go on'];
     // The ways offered: Copy, Choose the terminal. Then the terminal list: 'tl window' first.
     host.pickAnswers = [1, 0];
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     assert.deepStrictEqual(t.typed, [{ text: '/atrio-tl-oldtonew', enter: false }]);
     assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
 
     host.reset();
     host.buttonAnswers = ['Go on'];
     host.pickAnswers = [1];
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
     assert.ok(ways[1].startsWith("Type it into terminal 'tl window'"), ways.join(' | '));
     assert.strictEqual(t.typed.length, 2);
@@ -220,7 +220,7 @@ suite('host: activation, views and the reset buttons', () => {
     const vscode = require('vscode');
     host.buttonAnswers = ['Go on'];
     host.pickAnswers = [-1];
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'tl');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
     assert.ok(!ways.some((l) => l.includes("'tl window'")), ways.join(' | '));
   });
@@ -230,7 +230,7 @@ suite('host: activation, views and the reset buttons', () => {
     host.trusted = false;
     try {
       host.pickAnswers = [-1];
-      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const pick = host.prompts.find((p) => p.kind === 'quickPick');
       const items = pick?.items ?? [];
       assert.ok(items.length === 1 && /Copy/.test(items[0]), items.join(' | '));
@@ -277,7 +277,7 @@ suite('host: activation, views and the reset buttons', () => {
   test('no record within 20 minutes: the save is marked not recorded, with what to look at', async () => {
     const vscode = require('vscode');
     host.pickAnswers = [0];
-    await vscode.commands.executeCommand('atrio.ctoPanel.saveBeforeReset', 'architect');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');
     const steps = api.steps();
     const snap = api.snapshot();
     assert.ok(steps && snap);
@@ -289,21 +289,21 @@ suite('host: activation, views and the reset buttons', () => {
 
   test('Safe reset: refused while off; on, refused without a hand-over; with one, it warns and offers /compact', async () => {
     const vscode = require('vscode');
-    await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+    await vscode.commands.executeCommand('atrio.safeReset', 'cto');
     assert.match(host.prompts[0]?.message ?? '', /experimental and off/);
     assert.deepStrictEqual(host.prompts[0]?.items, ['Open the setting']);
 
     host.reset();
-    await vscode.workspace.getConfiguration('atrio.ctoPanel').update('experimental.safeReset', true);
+    await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', true);
     try {
-      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'cto');
+      await vscode.commands.executeCommand('atrio.safeReset', 'cto');
       assert.match(host.prompts[0]?.message ?? '', /no hand-over/);
 
       host.reset();
       host.clipboard = '';
       host.buttonAnswers = ['Compact anyway'];
       host.pickAnswers = [0];
-      await vscode.commands.executeCommand('atrio.ctoPanel.safeReset', 'tl');
+      await vscode.commands.executeCommand('atrio.safeReset', 'tl');
       assert.strictEqual(host.clipboard, '/compact');
       assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
 
@@ -324,32 +324,32 @@ suite('host: activation, views and the reset buttons', () => {
       await tick();
       assert.strictEqual(api.steps()?.history[0].outcome, 'recorded');
     } finally {
-      await vscode.workspace.getConfiguration('atrio.ctoPanel').update('experimental.safeReset', undefined);
+      await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', undefined);
     }
   });
 
   test('the experimental Claude Code tab: offered only when on, and the link carries the text and the session', async () => {
     const vscode = require('vscode');
     host.pickAnswers = [-1];
-    await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+    await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
     assert.ok(!(host.prompts[0]?.items ?? []).some((l) => /Claude Code tab/.test(l)));
 
     host.reset();
-    host.config['atrio.ctoPanel.experimental.claudePanelLink'] = true;
+    host.config['atrio.experimental.claudePanelLink'] = true;
     try {
       host.pickAnswers = [0];
-      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const i = pickIndex('Open it in a Claude Code tab');
       assert.ok(i >= 0);
       host.reset();
       host.pickAnswers = [i];
       host.opened = [];
-      await vscode.commands.executeCommand('atrio.ctoPanel.prepareReset', 'cto');
+      await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const url = host.opened.pop() ?? '';
       assert.ok(url.startsWith('vscode://anthropic.claude-code/open?prompt=Manual%2055%25%20step'), url);
       assert.ok(url.endsWith(`&session=${SID.cto}`), url);
     } finally {
-      delete host.config['atrio.ctoPanel.experimental.claudePanelLink'];
+      delete host.config['atrio.experimental.claudePanelLink'];
     }
   });
 
@@ -380,7 +380,7 @@ suite('host: activation, views and the reset buttons', () => {
 
   test('the CEO page opens the claude.ai page on record, and nothing else', async () => {
     host.opened = [];
-    await require('vscode').commands.executeCommand('atrio.ctoPanel.openCeoPage');
+    await require('vscode').commands.executeCommand('atrio.openCeoPage');
     assert.deepStrictEqual(host.opened, ['https://claude.ai/artifact/SampleCeoPage01']);
   });
 
@@ -398,11 +398,11 @@ suite('host: shutting down', () => {
     const workspace = makeProject();
     const machine = makeMachine({ now: Date.now() });
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
-    host.config = { 'atrio.ctoPanel.claudeConfigDir': machine };
+    host.config = { 'atrio.claudeConfigDir': machine };
     const ctx = context(EXT);
     await ext.activate(ctx as never);
     const v = new FakeView();
-    host.viewProviders.get('atrio.ctoPanel.sidebar')?.resolveWebviewView(v);
+    host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
     const before = (process as unknown as { getActiveResourcesInfo(): string[] }).getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
     for (const d of ctx.subscriptions) {
       d.dispose();

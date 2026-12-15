@@ -1,4 +1,4 @@
-/* The CTO panel's one stylesheet. Colours come from the VS Code theme first, so the panel reads in light, dark and
+/* The ATRIO panel's one stylesheet. Colours come from the VS Code theme first, so the panel reads in light, dark and
    high-contrast themes; the four state colours fall back to the mock-up's. */
 :root {
   --acc: var(--vscode-textLink-foreground, #3794ff);

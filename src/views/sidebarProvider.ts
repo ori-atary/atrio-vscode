@@ -10,7 +10,7 @@ import { shell } from './html';
 import { ViewData, toView } from './viewModel';
 
 export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly id = 'atrio.ctoPanel.sidebar';
+  static readonly id = 'atrio.sidebar';
   private view: vscode.WebviewView | undefined;
   private visible = false;
   private readonly subs: vscode.Disposable[] = [];
@@ -38,7 +38,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
     this.viewSubs = [];
     this.view = view;
     view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'media')] };
-    view.webview.html = shell(view.webview, this.extensionUri, 'sidebar.js', 'ATRIO CTO panel', 'sidebar');
+    view.webview.html = shell(view.webview, this.extensionUri, 'sidebar.js', 'ATRIO', 'sidebar');
     this.setVisible(view.visible);
     this.viewSubs.push(
       view.webview.onDidReceiveMessage((m) => {

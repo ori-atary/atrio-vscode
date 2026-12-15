@@ -86,7 +86,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     } else if (fromPlan?.note) {
       timeline = { ...timeline, note: fromPlan.note };
     } else if (!fromPlan) {
-      warnings.push('The roadmap plan set in atrio.ctoPanel.roadmapFile could not be read as JSON.');
+      warnings.push('The roadmap plan set in atrio.roadmapFile could not be read as JSON.');
     }
   }
 

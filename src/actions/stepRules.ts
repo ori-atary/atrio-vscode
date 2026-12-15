@@ -20,7 +20,7 @@ export interface StepRecord {
 
 export function prepareText(handOffAt: number): string {
   return (
-    `Manual ${handOffAt - 5}% step from the CEO (the CTO panel): start no long step and no big parallel reads ` +
+    `Manual ${handOffAt - 5}% step from the CEO (the ATRIO panel in VS Code): start no long step and no big parallel reads ` +
     `from here, as at your ${handOffAt - 5}% line. Finish the step in hand.`
   );
 }
@@ -43,7 +43,7 @@ export function refusal(kind: StepKind, role: RoleView, safeResetOn: boolean): s
   }
   if (kind === 'safeReset') {
     if (!safeResetOn) {
-      return 'Safe reset is experimental and off. Turn on atrio.ctoPanel.experimental.safeReset to use it; its settings text says what is not yet proven.';
+      return 'Safe reset is experimental and off. Turn on atrio.experimental.safeReset to use it; its settings text says what is not yet proven.';
     }
     if (!role.gauge) {
       return `The gauge has no state for the ${role.label} window, so no hand-over is on record. Use Save before reset first.`;

@@ -1,5 +1,5 @@
 // Delivery: how a line the CEO chose reaches a role window. The panel acts only as the CEO could by typing, and
-// it never presses Enter for him (docs/requests/vscode-cto-panel.md, "Authority"). Three ways, each shown with the
+// it never presses Enter for him (docs/design-request.md, "Authority"). Three ways, each shown with the
 // exact text before anything happens:
 //   clipboard    copies the text; the CEO pastes it into the window and presses Enter. Proven: nothing can go wrong
 //                but a paste into the wrong window, which the prompt names.
@@ -104,7 +104,7 @@ interface Binding {
   pid?: number;
 }
 
-const BINDINGS_KEY = 'atrio.ctoPanel.terminalBindings';
+const BINDINGS_KEY = 'atrio.terminalBindings';
 const MAX_SHOWN = 160;
 
 export class Deliverer {
@@ -222,7 +222,7 @@ export class Deliverer {
         return this.fail(
           'claudePanel',
           req.role.sessionId
-            ? 'The Claude Code tab way is experimental and off. Turn on atrio.ctoPanel.experimental.claudePanelLink to use it.'
+            ? 'The Claude Code tab way is experimental and off. Turn on atrio.experimental.claudePanelLink to use it.'
             : `No session is known for the ${req.role.label} window, so there is no tab to open.`,
         );
       }

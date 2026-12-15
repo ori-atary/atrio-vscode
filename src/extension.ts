@@ -15,7 +15,7 @@ import { SidebarProvider } from './views/sidebarProvider';
 import { StatusBar } from './views/statusBar';
 import { ViewData } from './views/viewModel';
 
-const ROOT_KEY = 'atrio.ctoPanel.chosenRoot';
+const ROOT_KEY = 'atrio.chosenRoot';
 
 export interface PanelApi {
   root: string | undefined;
@@ -49,7 +49,7 @@ export async function findRoots(): Promise<string[]> {
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<PanelApi> {
-  const log = vscode.window.createOutputChannel('ATRIO CTO panel');
+  const log = vscode.window.createOutputChannel('ATRIO');
   context.subscriptions.push(log);
   const roots = await findRoots();
   const remembered = context.workspaceState.get<string>(ROOT_KEY);
@@ -68,8 +68,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('atrio.ctoPanel.showLog', () => log.show()),
-    vscode.commands.registerCommand('atrio.ctoPanel.selectProject', async () => {
+    vscode.commands.registerCommand('atrio.showLog', () => log.show()),
+    vscode.commands.registerCommand('atrio.selectProject', async () => {
       const all = await findRoots();
       if (!all.length) {
         void vscode.window.showInformationMessage('No folder in this window holds an ATRIO project (.claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md).');
@@ -91,16 +91,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
 
   if (!root) {
     log.appendLine('[panel] no ATRIO project in this window; the panel stays idle.');
-    void vscode.commands.executeCommand('setContext', 'atrio.ctoPanel.active', false);
-    const idle = () => void vscode.window.showInformationMessage('No folder in this window holds an ATRIO project, so the CTO panel has nothing to show.');
+    void vscode.commands.executeCommand('setContext', 'atrio.active', false);
+    const idle = () => void vscode.window.showInformationMessage('No folder in this window holds an ATRIO project, so the ATRIO panel has nothing to show.');
     for (const c of ['openMap', 'openTimeline', 'openRole', 'openCeoPage', 'refresh', 'prepareReset', 'saveBeforeReset', 'safeReset', 'messageRole', 'chooseWindow', 'forgetWindows']) {
-      context.subscriptions.push(vscode.commands.registerCommand(`atrio.ctoPanel.${c}`, idle));
+      context.subscriptions.push(vscode.commands.registerCommand(`atrio.${c}`, idle));
     }
     return api;
   }
 
   log.appendLine(`[panel] showing ${root}${roots.length > 1 ? ` (one of ${roots.length} projects; "Select project" switches)` : ''}`);
-  void vscode.commands.executeCommand('setContext', 'atrio.ctoPanel.active', true);
+  void vscode.commands.executeCommand('setContext', 'atrio.active', true);
   const model = new PanelModel({ root, log });
   const deliverer = new Deliverer(context.workspaceState, log);
   const steps = new ResetSteps(model, deliverer, log);
@@ -135,15 +135,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('atrio.ctoPanel.openMap', () => main.show('map')),
-    vscode.commands.registerCommand('atrio.ctoPanel.openTimeline', () => main.show('timeline')),
-    vscode.commands.registerCommand('atrio.ctoPanel.openRole', async (seat?: unknown) => {
+    vscode.commands.registerCommand('atrio.openMap', () => main.show('map')),
+    vscode.commands.registerCommand('atrio.openTimeline', () => main.show('timeline')),
+    vscode.commands.registerCommand('atrio.openRole', async (seat?: unknown) => {
       const s = await pickSeat('Open which role?', seat);
       if (s) {
         main.show(`role:${s}`);
       }
     }),
-    vscode.commands.registerCommand('atrio.ctoPanel.openCeoPage', async () => {
+    vscode.commands.registerCommand('atrio.openCeoPage', async () => {
       const page = (model.snapshot ?? (await model.refresh('command'))).ceoPage;
       if (page?.url && /^https:\/\/claude\.ai\/[A-Za-z0-9/_-]+$/.test(page.url)) {
         await vscode.env.openExternal(vscode.Uri.parse(page.url));
@@ -153,23 +153,23 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
         main.show('ceo');
       }
     }),
-    vscode.commands.registerCommand('atrio.ctoPanel.refresh', () => model.refresh('command')),
-    vscode.commands.registerCommand('atrio.ctoPanel.prepareReset', step('prepare', 'Prepare which window to reset?')),
-    vscode.commands.registerCommand('atrio.ctoPanel.saveBeforeReset', step('save', 'Save which window before its reset?')),
-    vscode.commands.registerCommand('atrio.ctoPanel.safeReset', step('safeReset', 'Compact which window (experimental)?')),
-    vscode.commands.registerCommand('atrio.ctoPanel.messageRole', async (seat?: unknown) => {
+    vscode.commands.registerCommand('atrio.refresh', () => model.refresh('command')),
+    vscode.commands.registerCommand('atrio.prepareReset', step('prepare', 'Prepare which window to reset?')),
+    vscode.commands.registerCommand('atrio.saveBeforeReset', step('save', 'Save which window before its reset?')),
+    vscode.commands.registerCommand('atrio.safeReset', step('safeReset', 'Compact which window (experimental)?')),
+    vscode.commands.registerCommand('atrio.messageRole', async (seat?: unknown) => {
       const s = await pickSeat('Message which window?', seat);
       if (s) {
         await controller.message(s);
       }
     }),
-    vscode.commands.registerCommand('atrio.ctoPanel.chooseWindow', async (seat?: unknown) => {
+    vscode.commands.registerCommand('atrio.chooseWindow', async (seat?: unknown) => {
       const s = await pickSeat('Choose the terminal for which window?', seat);
       if (s) {
         await deliverer.bind(s, model.snapshot?.roles.find((r) => r.seat === s)?.label ?? s);
       }
     }),
-    vscode.commands.registerCommand('atrio.ctoPanel.forgetWindows', async () => {
+    vscode.commands.registerCommand('atrio.forgetWindows', async () => {
       await deliverer.forget();
       void vscode.window.showInformationMessage('The panel forgot which terminal runs which window.');
     }),
