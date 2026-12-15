@@ -1,0 +1,281 @@
+{
+  "name": "atrio-cto-panel",
+  "displayName": "ATRIO CTO panel",
+  "description": "See an ATRIO organisation at a glance: what waits on you, each role's context gauge, the work in flight, the last day's activity and the next five days. Read-only; it never sends anything for you.",
+  "version": "0.1.0",
+  "publisher": "atrio",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ori-atary/atrio.git",
+    "directory": "extensions/vscode-cto-panel"
+  },
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "atrio",
+    "agents",
+    "claude code",
+    "dashboard"
+  ],
+  "icon": "media/icon.png",
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "workspaceContains:.claude/roleopt.json",
+    "workspaceContains:.claude/atrio.json",
+    "workspaceContains:board/BACKLOG.md"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In a folder you have not trusted, the panel shows the project's records only. It runs no git command, types into no terminal and makes no model call until you trust the folder."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "The panel reads the project's files and git history from disk."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "atrioCtoPanel",
+          "title": "ATRIO CTO panel",
+          "icon": "media/hex.svg"
+        }
+      ]
+    },
+    "views": {
+      "atrioCtoPanel": [
+        {
+          "type": "webview",
+          "id": "atrio.ctoPanel.sidebar",
+          "name": "Organisation",
+          "icon": "media/hex.svg"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "atrio.ctoPanel.openMap",
+        "title": "Open the activity map",
+        "category": "ATRIO CTO panel",
+        "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "atrio.ctoPanel.openTimeline",
+        "title": "Open the five-day timeline",
+        "category": "ATRIO CTO panel",
+        "icon": "$(calendar)"
+      },
+      {
+        "command": "atrio.ctoPanel.openRole",
+        "title": "Open a role's tab",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.openCeoPage",
+        "title": "Open the CEO's page",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.refresh",
+        "title": "Refresh",
+        "category": "ATRIO CTO panel",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "atrio.ctoPanel.selectProject",
+        "title": "Choose the ATRIO project",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.prepareReset",
+        "title": "Prepare to reset (the 55% step, now)",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.saveBeforeReset",
+        "title": "Save before reset (the 60% step, now)",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.safeReset",
+        "title": "Safe reset (compact now; experimental)",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.messageRole",
+        "title": "Write to a role window",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.chooseWindow",
+        "title": "Choose how to reach a role window",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.forgetWindows",
+        "title": "Forget the windows chosen for the roles",
+        "category": "ATRIO CTO panel"
+      },
+      {
+        "command": "atrio.ctoPanel.showLog",
+        "title": "Show the panel's log",
+        "category": "ATRIO CTO panel"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "atrio.ctoPanel.openMap",
+          "when": "view == atrio.ctoPanel.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "atrio.ctoPanel.openTimeline",
+          "when": "view == atrio.ctoPanel.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "atrio.ctoPanel.refresh",
+          "when": "view == atrio.ctoPanel.sidebar",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "atrio.ctoPanel.openRole",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "ATRIO CTO panel",
+      "properties": {
+        "atrio.ctoPanel.projectFolder": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`."
+        },
+        "atrio.ctoPanel.claudeConfigDir": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Claude Code's configuration folder on this machine. Empty: `CLAUDE_CONFIG_DIR` if set, else `.claude` in your home folder. The panel reads the gauge's state (`roleopt-state/`) and, if allowed, the role transcripts (`projects/`) there."
+        },
+        "atrio.ctoPanel.gaugeStateDir": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Where the gauge keeps its per-session state. Empty: `ROLEOPT_STATE_DIR` if set, else `roleopt-state` in Claude Code's configuration folder."
+        },
+        "atrio.ctoPanel.readTranscripts": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Read the role windows' transcripts on this machine (their tails only) to show what each role last said, whether it is working, and its live workers and reviewers. Nothing read leaves this machine. Off: those parts show \"not read\"."
+        },
+        "atrio.ctoPanel.backlogTop": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 20,
+          "description": "How many backlog items the sidebar shows."
+        },
+        "atrio.ctoPanel.pollSeconds": {
+          "type": "number",
+          "default": 10,
+          "minimum": 3,
+          "maximum": 300,
+          "description": "How often the panel looks at the gauge and the transcripts, which live outside the project, while a panel view is visible."
+        },
+        "atrio.ctoPanel.activityHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1,
+          "maximum": 72,
+          "description": "How far back the activity map reaches, in hours."
+        },
+        "atrio.ctoPanel.roadmapFile": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The CTO's roadmap plan (the JSON that the roadmap page skill draws, `skills/roadmap-page/references/data.md`), as a path. When it is a dated plan, the timeline draws its rows for the next five days. Empty: the timeline draws only what the board dates."
+        },
+        "atrio.ctoPanel.delivery": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "clipboard",
+            "terminal",
+            "claudePanel"
+          ],
+          "enumDescriptions": [
+            "Ask the first time for each role, then remember the choice for this workspace.",
+            "Copy the text and open the Claude Code view; you paste it into the role's tab and send it.",
+            "Type the text into an integrated terminal that runs the role, without pressing Enter.",
+            "Open the role's conversation in the Claude Code panel with the text already typed, not sent (experimental: needs the setting below)."
+          ],
+          "default": "ask",
+          "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send."
+        },
+        "atrio.ctoPanel.experimental.claudePanelLink": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**Experimental.** Allow the Claude Code panel link (`vscode://anthropic.claude-code/open` with the role's session and the text). Documented by Claude Code: the text arrives typed, not sent. Not verified: what happens when that conversation is already open in another tab. Claude Code warns that one conversation open in two places can mix its messages, so close the role's other tab first, or use the clipboard."
+        },
+        "atrio.ctoPanel.experimental.safeReset": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**Experimental.** Show the Safe reset button, which types `/compact` into the role's window after its hand-over is recorded. Not verified: that a manual compaction fires the gauge's hooks as an automatic one does, so the role may not boot again on its own. Watch the role after you send it."
+        },
+        "atrio.ctoPanel.experimental.modelSummaries": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "**Experimental.** Offer a longer explanation of a role written by a model call (`claude -p`, no tools, not saved as a session), only when you click it, and only after you confirm its cost cap. It reads the role's records and its last messages."
+        },
+        "atrio.ctoPanel.modelSummaryBudgetUsd": {
+          "type": "number",
+          "default": 0.25,
+          "minimum": 0.01,
+          "maximum": 5,
+          "description": "The most one longer explanation may cost, passed to Claude Code as its budget cap."
+        },
+        "atrio.ctoPanel.claudeCommand": {
+          "type": "string",
+          "default": "claude",
+          "description": "The Claude Code command the longer explanation runs."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "compile-tests": "tsc -p tsconfig.test.json",
+    "test:unit": "npm run -s compile-tests && mocha --ui tdd --timeout 20000 --require out/test/setup.js \"out/test/unit/**/*.test.js\"",
+    "test:integration": "npm run build && npm run compile-tests && node out/test/integration/runTests.js",
+    "test": "npm run typecheck && npm run test:unit && npm run test:host",
+    "package": "npm run build && vsce package --no-dependencies --skip-license",
+    "vscode:prepublish": "npm run build",
+    "test:host": "npm run -s compile-tests && mocha --ui tdd --timeout 20000 --require out/test/host/register.js \"out/test/host/**/*.test.js\""
+  },
+  "devDependencies": {
+    "@types/jsdom": "^21.1.7",
+    "@types/mocha": "10.0.10",
+    "@types/node": "20.19.43",
+    "@types/vscode": "1.94.0",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "jsdom": "^26.1.0",
+    "mocha": "12.0.3",
+    "typescript": "5.9.3"
+  }
+}

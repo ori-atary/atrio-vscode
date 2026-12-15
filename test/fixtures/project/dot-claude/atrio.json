@@ -1,0 +1,4 @@
+{
+  "integration_branch": "main",
+  "write_allowlist": {"atrio-cto": ["board/**"]}
+}

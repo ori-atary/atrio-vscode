@@ -1,0 +1,7 @@
+{
+  "roles": {
+    "atrio-cto": {"hand_off_at": 60, "oldtonew": "atrio-cto-oldtonew"},
+    "atrio-architect": {"hand_off_at": 60, "oldtonew": "atrio-architect-oldtonew"},
+    "atrio-tl": {"hand_off_at": 60, "oldtonew": "atrio-tl-oldtonew"}
+  }
+}

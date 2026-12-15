@@ -1,0 +1,223 @@
+// The one shape every view draws from. Built by snapshot.ts from the project's records; plain JSON, so it crosses
+// into a webview by postMessage unchanged. Every item that comes from a file carries `src`, so the UI can name it.
+
+export interface Source {
+  /** Path relative to the project root, with forward slashes; or a label such as "gauge state" for machine files. */
+  file: string;
+  /** 1-based line, when the item is one line of a file. */
+  line?: number;
+}
+
+export type RoleKind = 'cto' | 'architect' | 'tl';
+
+export interface Capacity {
+  window?: number;
+  compactsAt?: number;
+  source?: string;
+}
+
+export interface GaugeReading {
+  /** Percent of the model's window in use at the last reading; null after a compaction until the next reading. */
+  pct: number | null;
+  /** When the gauge last read the transcript (epoch ms). */
+  readAt?: number;
+  usedTokens?: number;
+  capacity?: Capacity;
+  handedOff: boolean;
+  handedOffAt?: number;
+  fired: string[];
+  alarm: boolean;
+  /** Epoch ms of the last time each hook mode ran for this session. */
+  seen: Record<string, number>;
+  fault?: { at?: number; why: string };
+  /** Path label of the state file, never an absolute path in the UI. */
+  src: Source;
+}
+
+export interface TranscriptMessage {
+  who: 'user' | 'assistant';
+  text: string;
+  at?: number;
+}
+
+export interface SubAgent {
+  id: string;
+  kind: 'worker' | 'reviewer' | 'other';
+  /** The short description the Team Lead gave the call: the "what it is doing now" line. */
+  title: string;
+  agentType?: string;
+  startedAt?: number;
+  background: boolean;
+  src: Source;
+}
+
+export interface TranscriptView {
+  found: boolean;
+  /** Why it was not read, when it was not. */
+  note?: string;
+  lastActivity?: number;
+  messages: TranscriptMessage[];
+  subAgents: SubAgent[];
+  /** Count of sub-agent transcript files written to recently, a cross-check on subAgents. */
+  recentSubAgentFiles: number;
+  compactions: number;
+  model?: string;
+}
+
+export type RoleActivity =
+  | 'no seat'
+  | 'no reading'
+  | 'working'
+  | 'idle'
+  | 'handed over'
+  | 'booting again'
+  | 'gauge fault';
+
+export interface StateFileSummary {
+  file: string;
+  lastEvent?: { text: string; line: number };
+  inFlight: { text: string; line: number }[];
+  received: { text: string; line: number }[];
+  openChecklist: { text: string; line: number }[];
+}
+
+export interface RoleView {
+  /** The seat name: cto, architect, tl, or tl-<name>. */
+  seat: string;
+  kind: RoleKind;
+  /** The role skill, e.g. atrio-cto. */
+  skill: string;
+  label: string;
+  sessionId?: string;
+  generation?: number;
+  claimedAt?: string;
+  handOffAt: number;
+  oldtonew: string;
+  gauge?: GaugeReading;
+  activity: RoleActivity;
+  /** One line: what the role is doing, from its own records. */
+  status: string;
+  statusSrc?: Source;
+  state?: StateFileSummary;
+  transcript?: TranscriptView;
+  seatSrc?: Source;
+}
+
+export interface NeedItem {
+  id: string;
+  question: string;
+  detail?: string;
+  /** The role whose window takes the CEO's answer. */
+  askRole: RoleKind;
+  src: Source;
+  /** Read out of a state file's prose, not a record of a decision; the view says so. */
+  inferred?: boolean;
+}
+
+export interface LaneItem {
+  name: string;
+  state: string;
+  src: Source;
+}
+
+export interface BriefView {
+  id: string;
+  title: string;
+  date?: string;
+  cls?: string;
+  grant?: string;
+  /** True once the brief records the CTO's acceptance (or a consult's answer is accepted). */
+  accepted: boolean;
+  /** A consult whose answer file is in docs/consults/ but whose brief records no acceptance. */
+  answered?: { file: string };
+  consult: boolean;
+  lanes: LaneItem[];
+  /** Latest dated line of the lane file's state section. */
+  latest?: { text: string; line: number };
+  decisionsForCeo?: { text: string; line: number };
+  src: Source;
+}
+
+export interface BacklogItem {
+  num: string;
+  level: string;
+  title: string;
+  size: string;
+  src: Source;
+}
+
+export type EventKind =
+  | 'Decision'
+  | 'Brief'
+  | 'Brief update'
+  | 'Accepted'
+  | 'Plan'
+  | 'Consult'
+  | 'Review'
+  | 'Merged'
+  | 'State'
+  | 'Backlog'
+  | 'Docs';
+
+export type NodeId = 'ceo' | 'cto' | 'architect' | 'tl' | 'workers' | 'reviewers';
+
+export interface ActivityEvent {
+  id: string;
+  at: number;
+  kind: EventKind;
+  from: NodeId;
+  to: NodeId;
+  /** The commit's own subject line: the role's words. */
+  what: string;
+  commit: string;
+  files: string[];
+  verdict?: string;
+}
+
+export type BarKind = 'run' | 'plan' | 'you' | 'merge' | 'done';
+
+export interface TimelineRow {
+  id: string;
+  label: string;
+  who: string;
+  /** Day index 0..4 inclusive, 0 = today. */
+  start: number;
+  end: number;
+  kind: BarKind;
+  text: string;
+  milestone?: boolean;
+  src: Source;
+}
+
+export interface TimelineView {
+  days: string[];
+  rows: TimelineRow[];
+  note?: string;
+  source: 'roadmap' | 'board';
+}
+
+export interface GuardView {
+  hookInSettings: boolean;
+  interpreterSet: boolean;
+  src: Source;
+}
+
+export interface Snapshot {
+  ok: boolean;
+  error?: string;
+  builtAt: number;
+  project: { name: string; root: string; prefix: string; version?: string; integrationBranch: string };
+  trusted: boolean;
+  roles: RoleView[];
+  needs: NeedItem[];
+  briefs: BriefView[];
+  backlog: BacklogItem[];
+  backlogTotal: number;
+  activity: ActivityEvent[];
+  activityNote?: string;
+  timeline: TimelineView;
+  guard?: GuardView;
+  ceoPage?: { url?: string; file?: string; src: Source };
+  worktrees: { path: string; branch: string }[];
+  warnings: string[];
+}

@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "*", "hooks": [{"type": "command", "command": "\"$ATRIO_PY\" -I \"$CLAUDE_PROJECT_DIR/tools/atrio_guard.py\" session || exit 2"}]}
+    ]
+  }
+}

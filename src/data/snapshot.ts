@@ -1,0 +1,229 @@
+// Builds the one snapshot every view draws from. Plain Node: no `vscode` import, so the whole data layer runs in
+// unit tests against fixtures. A part that fails leaves a warning and an empty part, never a broken snapshot.
+
+import * as path from 'path';
+import { readActivity } from './activity';
+import { readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile } from './board';
+import { isRecord, readJson, readText } from './fsutil';
+import { MachinePaths, newestForRole, readGauge } from './gauge';
+import { worktrees } from './git';
+import { firstSentence } from './markdown';
+import { ProjectConfig, readProject } from './project';
+import { readSeats, Seat } from './seats';
+import { fromBoard, fromRoadmap } from './timeline';
+import { findTranscript, readTranscriptView } from './transcripts';
+import { GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
+
+export interface SnapshotOptions {
+  root: string;
+  machine: MachinePaths;
+  trusted: boolean;
+  readTranscripts: boolean;
+  activityHours: number;
+  backlogTop: number;
+  roadmapFile?: string;
+  now?: number;
+  /** A transcript changed within this many seconds counts as working. */
+  workingSeconds?: number;
+  subAgentActiveMinutes?: number;
+}
+
+const LABEL: Record<RoleKind, string> = { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' };
+
+export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
+  const now = opts.now ?? Date.now();
+  const warnings: string[] = [];
+  const project = await readProject(opts.root);
+  warnings.push(...project.warnings);
+  const seats = await readSeats(opts.root);
+  for (const s of seats.filter((x) => x.problem)) {
+    warnings.push(`Seat file ${s.src.file}: ${s.problem}.`);
+  }
+  const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
+  const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
+  const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
+  const ctoState = roles.find((r) => r.seat === 'cto')?.state;
+  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
+  const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
+  const ceoPage = await readCeoPage(opts.root, ctoText);
+
+  let activity: Snapshot['activity'] = [];
+  let activityNote: string | undefined;
+  let wts: Snapshot['worktrees'] = [];
+  if (opts.trusted) {
+    const a = await safe(
+      () => readActivity(opts.root, { hours: opts.activityHours, now, branch: project.integrationBranch }),
+      { events: [], note: 'The history could not be read.' },
+      warnings,
+      'activity',
+    );
+    activity = a.events;
+    activityNote = a.note;
+    wts = (await safe(() => worktrees(opts.root), [], warnings, 'worktrees')).map((w) => ({
+      path: path.relative(opts.root, w.path).split(path.sep).join('/') || w.path,
+      branch: w.branch,
+    }));
+  } else {
+    activityNote = 'This folder is not trusted, so the panel runs no git command and the activity map is empty. Trust the folder to see it.';
+  }
+
+  const states = roles.map((r) => ({ role: r.label, state: r.state }));
+  let timeline = fromBoard(now, briefs, needs, states);
+  if (opts.roadmapFile) {
+    const fromPlan = await safe(() => fromRoadmap(opts.roadmapFile as string, now), undefined, warnings, 'roadmap plan');
+    if (fromPlan && fromPlan.rows.length) {
+      timeline = fromPlan;
+    } else if (fromPlan?.note) {
+      timeline = { ...timeline, note: fromPlan.note };
+    } else if (!fromPlan) {
+      warnings.push('The roadmap plan set in atrio.ctoPanel.roadmapFile could not be read as JSON.');
+    }
+  }
+
+  return {
+    ok: true,
+    builtAt: now,
+    project: {
+      name: project.name,
+      root: opts.root,
+      prefix: project.prefix,
+      version: project.version,
+      integrationBranch: project.integrationBranch,
+    },
+    trusted: opts.trusted,
+    roles,
+    needs,
+    briefs,
+    backlog: backlog.items.slice(0, opts.backlogTop),
+    backlogTotal: backlog.total,
+    activity,
+    activityNote,
+    timeline,
+    guard: await readGuard(opts.root),
+    ceoPage,
+    worktrees: wts,
+    warnings,
+  };
+}
+
+async function safe<T>(fn: () => Promise<T>, fallback: T, warnings: string[], what: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    warnings.push(`The ${what} could not be read: ${(e as Error).message}`);
+    return fallback;
+  }
+}
+
+async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: Seat[], now: number): Promise<RoleView[]> {
+  const order: { seat: string; kind: RoleKind }[] = [
+    { seat: 'cto', kind: 'cto' },
+    { seat: 'architect', kind: 'architect' },
+    { seat: 'tl', kind: 'tl' },
+  ];
+  for (const s of seats) {
+    if (s.kind === 'tl' && s.seat !== 'tl') {
+      order.push({ seat: s.seat, kind: 'tl' });
+    }
+  }
+  const out: RoleView[] = [];
+  for (const { seat, kind } of order) {
+    const skill = `${project.prefix}-${kind}`;
+    const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
+    const s = seats.find((x) => x.seat === seat);
+    const role: RoleView = {
+      seat,
+      kind,
+      skill: s?.skill ?? skill,
+      label: seat === kind ? LABEL[kind] : `${LABEL[kind]} (${seat.slice(3)})`,
+      sessionId: s?.sessionId,
+      generation: s?.generation,
+      claimedAt: s?.claimedAt,
+      handOffAt: spec.handOffAt,
+      oldtonew: spec.oldtonew,
+      activity: 'no seat',
+      status: '',
+      seatSrc: s?.src,
+    };
+    role.state = await readStateFile(opts.root, seat);
+    let sessionId = role.sessionId;
+    if (!sessionId && !s) {
+      const g = await newestForRole(opts.machine.gaugeDir, skill);
+      if (g) {
+        sessionId = g.sessionId;
+        role.sessionId = sessionId;
+        role.statusSrc = { file: `gauge state ${sessionId.slice(0, 8)} (no seat file; the newest state for ${skill})` };
+      }
+    }
+    if (sessionId) {
+      role.gauge = await readGauge(opts.machine.gaugeDir, sessionId);
+      if (opts.readTranscripts) {
+        const file = await findTranscript(opts.machine.claudeDir, sessionId);
+        role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5 });
+      }
+    }
+    const a = activityOf(role, now, opts.workingSeconds ?? 90);
+    role.activity = a.activity;
+    role.status = a.status;
+    role.statusSrc = a.src ?? role.statusSrc;
+    out.push(role);
+  }
+  return out;
+}
+
+export function activityOf(role: RoleView, now: number, workingSeconds: number): { activity: RoleActivity; status: string; src?: RoleView['statusSrc'] } {
+  const g = role.gauge;
+  const t = role.transcript;
+  const last = t?.messages.filter((m) => m.who === 'assistant').slice(-1)[0];
+  const stateLine = role.state?.lastEvent;
+  const fromRecord = () => {
+    if (last) {
+      return { status: firstSentence(last.text, 140), src: { file: 'transcript (this machine)' } };
+    }
+    if (stateLine) {
+      return { status: firstSentence(stateLine.text, 140), src: { file: role.state?.file ?? '', line: stateLine.line } };
+    }
+    return { status: 'No record of its current work.', src: undefined };
+  };
+  if (!role.sessionId) {
+    return { activity: 'no seat', status: 'No seat file names a window for this role.', src: role.seatSrc };
+  }
+  if (g?.fault) {
+    return { activity: 'gauge fault', status: `The gauge reports a fault: ${g.fault.why}.`, src: g.src };
+  }
+  if (g?.handedOff) {
+    const at = g.handedOffAt ? ` at ${clock(g.handedOffAt)}` : '';
+    return { activity: 'handed over', status: `Handed over in place${at}; the compaction comes next.`, src: g.src };
+  }
+  const boot = g?.seen['session-start'];
+  if (g && g.pct === null && boot && now - boot < 15 * 60_000) {
+    return { activity: 'booting again', status: `Booting again after a compaction at ${clock(boot)}.`, src: g.src };
+  }
+  if (!g) {
+    const r = fromRecord();
+    return { activity: 'no reading', status: r.status, src: r.src };
+  }
+  const r = fromRecord();
+  if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
+    return { activity: 'working', status: r.status, src: r.src };
+  }
+  return { activity: 'idle', status: r.status, src: r.src };
+}
+
+function clock(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+async function readGuard(root: string): Promise<GuardView | undefined> {
+  const settings = await readJson(path.join(root, '.claude', 'settings.json'));
+  if (!isRecord(settings)) {
+    return undefined;
+  }
+  const hookInSettings = JSON.stringify(settings.hooks ?? {}).includes('atrio_guard.py');
+  const local = await readJson(path.join(root, '.claude', 'settings.local.json'));
+  // Only whether the key is set; its value, a machine path, is never kept or shown.
+  const interpreterSet = isRecord(local) && isRecord(local.env) && typeof local.env['ATRIO_PY'] === 'string' && local.env['ATRIO_PY'].length > 0;
+  return { hookInSettings, interpreterSet, src: { file: '.claude/settings.json' } };
+}
+
