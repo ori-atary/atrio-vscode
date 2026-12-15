@@ -2,6 +2,13 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### One logo
+
+- The extension uses ATRIO's three-people logo: the full logo as the Marketplace icon, and a one-colour cut of it
+  (the lead and arc over the trio) in the activity bar, the sidebar view and the panel's tab. The placeholder
+  hexagon is gone.
+- Publisher is `atriostandard`, so the extension's ID is `atriostandard.atrio-vscode`.
+
 ### Second live run: a pseudo organisation
 
 A small made-up project (`demo/pseudo_org.py`) set up with ATRIO 2.6's own board and gauge, driven through a two-brief

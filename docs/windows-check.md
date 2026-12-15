@@ -26,7 +26,7 @@ refusals, a new brief appearing without a refresh. To try it against the VS Code
 
 1. Install the `.vsix` (Extensions view, `...`, **Install from VSIX...**).
 2. Open the ATRIO repository folder. Trust it if asked.
-3. Open the hexagon in the activity bar.
+3. Open the ATRIO trio (three figures under a lead) in the activity bar.
 
 **Expect:** the version in the header, the roles with their gauges (or "no reading" for a role with no window
 running), the briefs in flight as the backlog lists them, the backlog's top items, and the status bar entry. Click a

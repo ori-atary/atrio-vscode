@@ -19,7 +19,7 @@ panel, and this one does not try to be it.
 
 ## What it shows
 
-**The sidebar** (the hexagon in the activity bar):
+**The sidebar** (the ATRIO trio in the activity bar):
 
 - **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on the board (`board/BOARD.md`), then the
   "Decisions for the CEO" of each brief in flight, then lines of the CTO's state worded as a wait on you (marked
