@@ -39,6 +39,8 @@ this panel does about each. Each rule names the code that keeps it and the test 
 | What goes wrong elsewhere | What the panel does |
 |---|---|
 | `spawn('claude')` fails on Windows, where the command is a `.cmd` launcher that needs a shell; using a shell instead opens the door to quoting bugs. | No shell. The error says to give the full path of `claude.exe`. |
+| A debounce that restarts on every event never fires while a tool keeps writing (a long agent run, a watch build), so the view freezes on stale data. | The debounce has a ceiling: under a steady stream of events the views still rebuild within two seconds. | `src/model.ts`; host test "a steady stream of file events still rebuilds within two seconds" |
+| The same git history is read again on every refresh, though nothing moved. | The history is kept for two minutes and read again at once when the branch tip moves. | `src/data/activity.ts`; unit test "the history is read again when the branch moves" |
 | Paths built with `/` or compared as strings break on `C:\` and on case. | `path` throughout; record links are relative with `/`, converted on open. |
 | Tests that only ever ran on Linux. | The integration suite is written to run on Windows (`docs/windows-check.md` step 1). |
 
@@ -47,3 +49,14 @@ this panel does about each. Each rule names the code that keeps it and the test 
 - A view with no record says so ("no reading", "no state line yet", "not read") instead of drawing a guess.
 - Lines inferred from wording, not from a record meant for the purpose, are marked *inferred* with their source line.
 - Each experimental setting says in its own description what is not proven.
+
+## From the live run (December 2026)
+
+Run in a real VS Code against ATRIO's own board, the first board with weeks of real history. What a fixture did not show:
+
+- One arrow per event is unreadable on a real day (sixty moves, most between the same two roles). The map draws one
+  line per direction and counts its moves; the list keeps every move.
+- A sentence split on `;` or `.` cuts a real state line mid-clause or inside a file name. Needs you splits only where
+  a sentence ends and the next starts with a capital.
+- A raw git error ("fatal: ambiguous argument") reaches the user on a new repository. The panel says what is missing
+  and where the branch name comes from.
