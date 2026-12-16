@@ -68,13 +68,21 @@ section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.0
 .dot.fault { background: var(--bad); }
 .pct { font-variant-numeric: tabular-nums; }
 .pct.soon { font-weight: 600; }
+.pct.heavy { font-weight: 600; }
 .pct.over { color: var(--bad); font-weight: 600; }
 .gauge { position: relative; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.25); margin: 4px 0 3px; overflow: visible; }
 .gauge .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--acc); }
+.gauge .fill.heavy { background: var(--warn); opacity: 0.75; }
 .gauge .fill.soon { background: var(--warn); }
 .gauge .fill.over { background: var(--bad); }
 .gauge .mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--vscode-foreground); opacity: 0.55; }
 .gauge .mark.line { opacity: 0.9; width: 2px; }
+.gauge .mark.heavy { opacity: 0.4; }
+/* A wider, invisible target, so the thin mark shows its words on hover. */
+.gauge .mark::after { content: ''; position: absolute; left: -4px; right: -4px; top: -3px; bottom: -3px; }
+.past { margin: 0 0 3px; }
+.past.over { color: var(--bad); }
+.past.soon, .past.heavy { font-weight: 600; }
 .subs { margin: 3px 0 0 14px; font-size: 0.88em; }
 .subs li { list-style: none; margin: 1px 0; }
 .subs ul { padding: 0; margin: 0; }

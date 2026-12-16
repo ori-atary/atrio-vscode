@@ -21,6 +21,8 @@ export interface Settings {
   modelSummaryBudgetUsd: number;
   claudeCommand: string;
   grillMe: boolean;
+  /** The CEO's line for high-volume work on the gauge, in percent; 0 turns it off. */
+  heavyWorkAt: number;
 }
 
 function clamp(n: number, lo: number, hi: number, fallback: number): number {
@@ -46,5 +48,6 @@ export function readSettings(): Settings {
     modelSummaryBudgetUsd: clamp(c.get<number>('modelSummaryBudgetUsd', 0.25), 0.01, 5, 0.25),
     claudeCommand: c.get<string>('claudeCommand', 'claude').trim() || 'claude',
     grillMe: c.get<boolean>('grillMe', false),
+    heavyWorkAt: clamp(Math.round(c.get<number>('heavyWorkAt', 55)), 0, 95, 55),
   };
 }

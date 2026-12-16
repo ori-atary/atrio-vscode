@@ -148,6 +148,7 @@ suite('ATRIO for VS Code', () => {
     const term = vscode.window.createTerminal({ name: 'architect window', pty });
     await until('the terminal', () => vscode.window.terminals.includes(term));
     const s = fresh((labels) => labels.findIndex((l) => l.startsWith('Choose the terminal')), term);
+    s.confirms.push(true); // the are-you-sure box before anything is typed
     api.setDeliveryUi(scripted(s));
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');
     const typed = await until('typed text', () => (got.join('') ? got.join('') : undefined), 5000);
@@ -156,6 +157,7 @@ suite('ATRIO for VS Code', () => {
     assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
 
     const again = fresh((labels) => labels.findIndex((l) => l.startsWith("Type it into terminal 'architect window'")));
+    again.confirms.push(true);
     api.setDeliveryUi(scripted(again));
     got.length = 0;
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');

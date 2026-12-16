@@ -468,9 +468,13 @@ function rolePage(page, seat) {
   page.appendChild(h('div', { class: 'row' },
     h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || '') }),
     h('h1', { class: 'grow' }, r.label),
-    h('span', { class: 'pct ' + pctClass(r) }, pctText(r))));
+    pctSpan(r)));
   if (r.session) {
     page.appendChild(gaugeBar(r));
+    const past = pastLine(r);
+    if (past) {
+      page.appendChild(past);
+    }
   }
   page.appendChild(h('p', {}, h('span', { class: 'muted' }, r.activity + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
   page.appendChild(roleButtons(r, data.settings, false));

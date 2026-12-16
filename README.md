@@ -40,8 +40,13 @@ refresh button and **?** for help.
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
   In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
-  one link, **Reset and message**, opens them. With no seat file on this machine the roles are one line each, with no
-  buttons.
+  one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing. With no seat file on
+  this machine the roles are one line each, with no buttons.
+  Each gauge has a mark at every line, named on hover: your own line for high-volume work (`atrio.heavyWorkAt`,
+  55 % by default), the gauge's notice and its hand-over line. Hover over the percentage for the tokens in use out of
+  the window the gauge measures against (for example *520k of 967k tokens in use*), from the gauge's own reading;
+  when the reading gives no window size, the panel says so rather than guess one. Once the reading passes a line, a
+  line under the bar says what it asks, such as *Past 55%: start no high-volume task*.
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
@@ -119,6 +124,10 @@ You choose, each time or once in the settings (`atrio.delivery`):
 Text with a line break or another control character, and any text in a folder you have not trusted, goes by the
 clipboard only, because a terminal takes a line break as Enter.
 
+Before the panel types into a terminal or opens a Claude Code tab, a modal box shows the whole text and where it
+goes, with **Send** and **Cancel**; Cancel sends nothing. A plain copy needs no box, because nothing reaches a window
+until you paste it. The panel never presses Enter.
+
 ## Install
 
 CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
@@ -149,6 +158,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.heavyWorkAt` | 55 | Your line on each gauge, in percent: from here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |

@@ -6,6 +6,7 @@ import { inFlight } from '../data/board';
 import { BoardCard, Capacity, GlossaryTerm, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
+import { crossed, gaugeMarks, GaugeMark, tokensText } from './gaugeLines';
 
 export interface RoleCard {
   seat: string;
@@ -17,6 +18,14 @@ export interface RoleCard {
   pct: number | null;
   soonAt: number;
   lineAt: number;
+  /** The CEO's own line for high-volume work (atrio.heavyWorkAt), when it falls before the notice; else absent. */
+  heavyAt?: number;
+  /** Every line on the bar, lowest first, with its words. */
+  marks: GaugeMark[];
+  /** What the highest line passed asks, e.g. "Past 55%: start no high-volume task"; absent below them all. */
+  past?: string;
+  /** For the hover on the percentage: "520k of 967k tokens in use", or what the reading lacks. */
+  tokens?: string;
   handedOff: boolean;
   alarm: boolean;
   fault?: string;
@@ -105,8 +114,10 @@ export function windowSize(c: Capacity | undefined): string | undefined {
   return size + at + from;
 }
 
-export function roleCard(r: RoleView): RoleCard {
+export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
   const g = r.gauge;
+  const marks = gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew);
+  const pct = g ? g.pct : null;
   return {
     seat: r.seat,
     kind: r.kind,
@@ -117,6 +128,10 @@ export function roleCard(r: RoleView): RoleCard {
     pct: g ? g.pct : null,
     soonAt: r.handOffAt - 5,
     lineAt: r.handOffAt,
+    heavyAt: marks.find((m) => m.kind === 'heavy')?.at,
+    marks,
+    past: crossed(pct, marks)?.past,
+    tokens: tokensText(pct, g?.usedTokens, g?.capacity?.window),
     handedOff: g?.handedOff ?? false,
     alarm: g?.alarm ?? false,
     fault: g?.fault?.why,
@@ -152,7 +167,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       grillMe: settings.grillMe,
     },
     roles: s.roles.map((r) => ({
-      ...roleCard(r),
+      ...roleCard(r, settings.heavyWorkAt),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,

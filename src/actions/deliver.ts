@@ -156,6 +156,15 @@ export class Deliverer {
   }
 
   /** Offer the ways, show the exact text, and deliver only on the CEO's choice. */
+  /** What the chosen way does, in the words of the confirmation box. */
+  private where(method: Method, terminal: vscode.Terminal | undefined, why: string | undefined): string {
+    return method === 'clipboard'
+      ? `Copy it for you to paste${why ? ` (copy only: ${why})` : ''}`
+      : method === 'terminal'
+        ? `Type it into terminal '${terminal?.name}' without Enter; you press Enter in that window yourself`
+        : 'Open it in a Claude Code tab with the text in its prompt; you press Enter there yourself';
+  }
+
   async deliver(req: DeliveryRequest, mode: DeliveryMode = readSettings().delivery): Promise<DeliveryResult> {
     const s = readSettings();
     const text = req.text;
@@ -193,13 +202,6 @@ export class Deliverer {
       if (!got) {
         return this.cancelled();
       }
-      if (text !== shown) {
-        // The list showed only the start: the CEO sees the whole text before it goes.
-        const verb = got.method === 'clipboard' ? 'Copy' : 'Send';
-        if (!(await this.ui.confirm(`${title}?`, `The whole text:\n${text}`, verb))) {
-          return this.cancelled();
-        }
-      }
       if (got.method === 'choose-terminal') {
         terminal = await this.bind(req.role.seat, req.role.label);
         if (!terminal) {
@@ -209,6 +211,15 @@ export class Deliverer {
       } else {
         method = got.method;
         terminal = got.terminal;
+      }
+      // Are you sure: a way that puts the text into the role's window (a terminal or a Claude Code tab) always asks
+      // once more, in a modal box with the whole text. A copy asks again only when the list showed part of the text:
+      // nothing reaches the window until the CEO pastes it there himself.
+      if (method !== 'clipboard' || text !== shown) {
+        const ok = await this.ui.confirm(`${title}?`, `${this.where(method, terminal, why)}.\n\nThe whole text:\n${text}`, method === 'clipboard' ? 'Copy' : 'Send');
+        if (!ok) {
+          return this.cancelled();
+        }
       }
     } else {
       method = mode;
@@ -226,8 +237,7 @@ export class Deliverer {
             : `No session is known for the ${req.role.label} window, so there is no tab to open.`,
         );
       }
-      const where = method === 'clipboard' ? `Copy it for you to paste${why ? ` (copy only: ${why})` : ''}` : method === 'terminal' ? `Type it into terminal '${terminal?.name}' without Enter` : 'Open it in a Claude Code tab';
-      const ok = await this.ui.confirm(`${title}?`, `${where}.\n\nThe text:\n${text}`, method === 'clipboard' ? 'Copy' : 'Send');
+      const ok = await this.ui.confirm(`${title}?`, `${this.where(method, terminal, why)}.\n\nThe text:\n${text}`, method === 'clipboard' ? 'Copy' : 'Send');
       if (!ok) {
         return this.cancelled();
       }

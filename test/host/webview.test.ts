@@ -465,6 +465,43 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
+  test('the gauge: tokens on hover over the percentage, every line named, and the line passed said under the bar', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const tl = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    const pct = tl.querySelector('.pct') as HTMLElement;
+    assert.strictEqual(pct.textContent, '57%');
+    assert.match(pct.getAttribute('title') ?? '', /^57% of the context window in use \(228k of 400k tokens in use\)/);
+    assert.match(pct.getAttribute('title') ?? '', /55%: the gauge tells the role to start no long step and no high-volume task/);
+    assert.match(pct.getAttribute('title') ?? '', /60%: hand over now \(\/atrio-tl-oldtonew\)/);
+    assert.deepStrictEqual([...tl.querySelectorAll('.gauge .mark')].map((m) => m.className), ['mark soon', 'mark line'], 'a 60% hand-over line: the 55% line rides on the notice mark');
+    assert.ok([...tl.querySelectorAll('.gauge .mark')].every((m) => (m.getAttribute('title') ?? '').length > 4), 'each mark has its words');
+    assert.strictEqual(tl.querySelector('.past')?.textContent, 'Past 55%: start no long step and no high-volume task');
+    const cto = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'CTO') as HTMLElement;
+    assert.strictEqual(cto.querySelector('.past'), null, 'nothing under the bar below every line');
+
+    // A project whose hand-over line is 65: three marks, the first the CEO's own line.
+    const d = JSON.parse(JSON.stringify(sideData));
+    const r = d.roles.find((x: { seat: string }) => x.seat === 'tl');
+    Object.assign(r, {
+      soonAt: 60, lineAt: 65, heavyAt: 55, past: 'Past 55%: start no high-volume task',
+      marks: [
+        { at: 55, kind: 'heavy', label: '55%: start no high-volume task from here', past: 'Past 55%: start no high-volume task' },
+        { at: 60, kind: 'soon', label: '60%: the gauge tells the role to start no long step', past: 'Past 60%: start no long step' },
+        { at: 65, kind: 'line', label: '65%: hand over now', past: 'Past 65%: hand over now' },
+      ],
+    });
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: d });
+    const tl2 = [...q.dom.window.document.querySelectorAll('.role')].find((x) => x.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    assert.deepStrictEqual([...tl2.querySelectorAll('.gauge .mark')].map((m) => (m as HTMLElement).style.left), ['55%', '60%', '65%']);
+    assert.strictEqual(tl2.querySelector('.gauge .mark.heavy')?.getAttribute('title'), '55%: start no high-volume task from here');
+    assert.ok(tl2.querySelector('.pct')?.classList.contains('heavy'));
+    assert.strictEqual(tl2.querySelector('.past')?.textContent, 'Past 55%: start no high-volume task');
+    assert.deepStrictEqual([...p.errors, ...q.errors], []);
+  });
+
   test('an ask with no reason shows So what as "Not given", styled as missing', () => {
     const d = JSON.parse(JSON.stringify(sideData));
     const need = d.needs[0];
