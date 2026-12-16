@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.0 (unreleased, experimental)
+## 0.2.0 (unreleased, experimental)
+
+Version 0.2.0 so a build from here on can be told apart from the earlier 0.1.0 builds handed out by hand. The
+notes below cover everything since the first build.
 
 ### CI on macOS
 
