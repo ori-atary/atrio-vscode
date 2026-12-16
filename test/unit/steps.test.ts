@@ -81,7 +81,7 @@ suite('view data', () => {
     const snap = {
       ok: true, builtAt: 0, project: { name: 'p', root: '/x', prefix: 'atrio', integrationBranch: 'main' }, trusted: true,
       roles: [{ ...role(), transcript: { found: true, messages: [{ who: 'assistant' as const, text: 'x'.repeat(9000) }], subAgents: [], recentSubAgentFiles: 0, compactions: 0 } }],
-      needs: [], briefs, backlog: [], backlogTotal: 0, activity: [], timeline: { days: [], rows: [], source: 'board' as const }, worktrees: [], warnings: [],
+      needs: [], glossary: [], board: [], briefs, backlog: [], backlogTotal: 0, activity: [], timeline: { days: [], rows: [], source: 'board' as const }, worktrees: [], warnings: [],
     } as Snapshot;
     const v = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
     assert.strictEqual(v.inFlight.length, 6);

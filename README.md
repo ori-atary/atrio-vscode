@@ -19,19 +19,34 @@ panel, and this one does not try to be it.
 
 ## What it shows
 
-**The sidebar** (the ATRIO trio in the activity bar):
+**The sidebar** (the ATRIO trio in the activity bar) is the short version: each list shows its first four items
+with a count, such as **4 of 6**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
+refresh button and **?** for help.
 
-- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on the board (`board/BOARD.md`), then the
-  "Decisions for the CEO" of each brief in flight, then lines of the CTO's state worded as a wait on you (marked
-  *inferred*, with the line they came from). **Answer** puts your words, quoting the question and its record, into
-  the window that asked.
+- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on
+  the board (`board/BOARD.md`), then the "Decisions for the CEO" of each brief in flight, then lines of the CTO's
+  state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
+  brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
+  buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
+  carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
+  question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
+  In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
+  opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
+- **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
+  the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
+  the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
+  In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
+  one link, **Reset and message**, opens them. With no seat file on this machine the roles are one line each, with no
+  buttons.
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
-- **In flight.** The briefs in flight (the backlog's own "In flight" list when it keeps one), each with its lanes and
-  their latest state line.
-- **Backlog.** The top items in rank order.
+- **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
+  its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
+- **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
+  progress counts there and not here. Click one to open the Board on its card, opened and marked. The count opens
+  the Board.
 
 **The editor tabs:**
 
@@ -46,7 +61,23 @@ panel, and this one does not try to be it.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
-- **The CEO's page.** Opens the page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, by
+  rank (the sidebar's order) or newest first, with a filter by id or words. A closed card is two lines: the task's
+  id, its level, its size and its stage in the work cycle (ranked, briefed, in flight, in review, blocked, held,
+  reported, accepted; the column's usual stage is left off), then its title. Open a card for its dates and details:
+  **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or
+  the unit the installation profile names), never hours, and the calendar days from the brief to its acceptance, or
+  to today while it is open. ATRIO 2.6 records no date on a backlog line, so a date the panel took from git is
+  marked *git*. Each row links to its brief, its lane file, its report and its backlog line. The Board only reads.
+  A backlog row is one card. It is tied to a brief only when the record says that brief does it: a **Brief** column,
+  `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
+  in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
+  that names no row is a card of its own. When the Backlog column is empty, it says why.
+- **The CEO page.** Every decision waiting on you in full, the project's glossary, and a link to the page the CTO
+  keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this
+  extension's GitHub issues. **Copy details for a report** copies the versions and the system only, never a path or
+  a project's name.
 
 ![A role's tab next to the sidebar: its gauge, its buttons, its last messages and its state file](docs/images/role-cto-dark.png)
 
@@ -94,8 +125,10 @@ has been run by hand on Linux against ATRIO's own board. macOS is untested. The 
 a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.1.0.vsix`.
-2. Open the folder of an ATRIO project. The panel starts when the folder holds `.claude/roleopt.json`,
-   `.claude/atrio.json` or `board/BACKLOG.md`, or when `atrio.projectFolder` names one.
+2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
+   activity bar in every window. The panel shows the first open folder, or folder one level below it, that holds
+   `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`, or the folder `atrio.projectFolder` names.
+   With none, the sidebar says so and offers to open or choose the project folder.
 3. Trust the folder if VS Code asks: without trust the panel shows the records only, and runs no git command, types
    into no terminal and makes no model call.
 
@@ -114,6 +147,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
@@ -127,7 +161,7 @@ The paths and the command can only be set in a trusted folder's settings, not by
 - Write to the project, the board, a role's state, a seat file, the gauge's state or a transcript.
 - Press Enter or Send in a role window, launch or close a role, or answer for one.
 - Send anything off this machine, except the opt-in summary, which goes through your own Claude Code after you
-  confirm it.
+  confirm it. The Help buttons only open the extension's GitHub issues in your browser; you write the report.
 - Load remote content in its views. They run with a strict content policy and set record text as text, never markup.
 
 ## Build and test

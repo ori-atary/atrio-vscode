@@ -55,6 +55,27 @@ export async function run(): Promise<void> {
     await sleep(2000);
     await snap(`role-${seat}`);
   }
+  for (const [name, cmd] of [['board', 'atrio.openBoard'], ['ceo', 'atrio.openDecisions'], ['help', 'atrio.help']] as const) {
+    await vscode.commands.executeCommand(cmd);
+    await sleep(2000);
+    await snap(name);
+  }
+  // A sidebar click on the first backlog item: the Board opens on its card.
+  const first = api?.sidebarData()?.backlog[0]?.key;
+  if (first) {
+    api?.openTab('board', first);
+    await sleep(2500);
+    await snap('board-focus');
+  }
+  // SHOTS_CLICK: x,y of a point in the sidebar to click (a decision, to open it), then one more photograph.
+  if (process.env.SHOTS_CLICK) {
+    await vscode.commands.executeCommand('workbench.view.extension.atrio');
+    await sleep(1500);
+    const [x, y] = process.env.SHOTS_CLICK.split(',');
+    execFileSync('xdotool', ['mousemove', x, y, 'click', '1']);
+    await sleep(1500);
+    await snap('sidebar-expanded');
+  }
   await vscode.commands.executeCommand('workbench.action.closeSidebar');
   await vscode.commands.executeCommand('atrio.openMap');
   await sleep(2000);

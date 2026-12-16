@@ -7,9 +7,10 @@ import * as vscode from 'vscode';
 import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Deliverer } from './actions/deliver';
+import { HelpWhat, runHelp } from './actions/help';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
-import { Source } from './data/types';
+import { NeedItem, Source } from './data/types';
 
 export type Intent =
   | { type: 'ready' }
@@ -17,21 +18,27 @@ export type Intent =
   | { type: 'open'; src: Source }
   | { type: 'step'; kind: StepKind; seat: string }
   | { type: 'message'; seat: string; text?: string }
-  | { type: 'answer'; needId: string }
-  | { type: 'openTab'; tab: string }
+  | { type: 'answer'; needId: string; text?: string; via?: string }
+  | { type: 'grill'; needId: string }
+  | { type: 'openTab'; tab: string; focus?: string }
   | { type: 'explain'; eventId: string }
   | { type: 'summarize'; eventId: string }
   | { type: 'openCeoPage' }
   | { type: 'selectProject' }
   | { type: 'openSettings'; key: string }
-  | { type: 'chooseWindow'; seat: string };
+  | { type: 'chooseWindow'; seat: string }
+  | { type: 'help'; what: string };
 
 const STEP_KINDS: StepKind[] = ['prepare', 'save', 'safeReset'];
+/** The longest answer taken from the view; the CEO sees the whole text before it goes. */
+const MAX_ANSWER = 4000;
 const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
 
 export class Controller {
   /** Set by the main panel so the sidebar can open its tabs. */
-  openTab: (tab: string) => void = () => undefined;
+  openTab: (tab: string, focus?: string) => void = () => undefined;
+  /** The extension's own version, for a bug report's details. */
+  extVersion = 'unknown';
   private readonly explained = new Map<string, Explanation>();
   private readonly explainChanged = new vscode.EventEmitter<Explanation>();
   private summaryChild: import('child_process').ChildProcess | undefined;
@@ -71,10 +78,18 @@ export class Controller {
           }
           return;
         case 'answer':
-          return await this.answer(String(m.needId));
+          return await this.answer(
+            String(m.needId),
+            typeof m.text === 'string' ? m.text.slice(0, MAX_ANSWER) : undefined,
+            m.via === 'clipboard' || m.via === 'terminal' ? m.via : undefined,
+          );
+        case 'grill':
+          return await this.grill(String(m.needId));
         case 'openTab':
-          if (/^(map|timeline|ceo|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
-            this.openTab(m.tab);
+          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
+            // A card on the Board to bring into view: its key, as the view model gave it.
+            const focus = m.tab === 'board' && typeof m.focus === 'string' && /^(row|brief):[A-Za-z0-9._#-]{1,80}$/.test(m.focus) ? m.focus : undefined;
+            this.openTab(m.tab, focus);
           }
           return;
         case 'explain':
@@ -89,6 +104,11 @@ export class Controller {
         case 'openSettings':
           if (/^atrio(\.[A-Za-z.]+)?$/.test(String(m.key))) {
             await vscode.commands.executeCommand('workbench.action.openSettings', m.key);
+          }
+          return;
+        case 'help':
+          if (['bug', 'support', 'details', 'log'].includes(String(m.what))) {
+            await runHelp(m.what as HelpWhat, this.extVersion, this.model.snapshot?.project.version, this.log);
           }
           return;
         case 'chooseWindow':
@@ -146,27 +166,46 @@ export class Controller {
   }
 
   /**
-   * The panel never answers a decision. It asks the CEO for his own words, then delivers them to the window that
-   * asked, quoting the question so the role knows which one he answers.
+   * The panel never answers a decision. The CEO types his own words under the question (the view sends them), or,
+   * from anywhere else, in an input box; they go to the window that asked, quoting the question so the role knows
+   * which one he answers. `via` is the way he pressed (Copy, or Type into its terminal); without it the
+   * atrio.delivery setting decides. Either way he sees the whole text before anything goes.
    */
-  async answer(needId: string): Promise<void> {
+  async answer(needId: string, text?: string, via?: 'clipboard' | 'terminal'): Promise<void> {
     const need = this.model.snapshot?.needs.find((n) => n.id === needId);
     if (!need) {
       return;
     }
     const role = this.model.snapshot?.roles.find((r) => r.kind === need.askRole && r.seat === need.askRole);
     const label = role?.label ?? need.askRole;
-    const words = await vscode.window.showInputBox({
-      title: `Your answer, for the ${label} window`,
-      prompt: need.question.length > 200 ? need.question.slice(0, 200) + '...' : need.question,
-      placeHolder: 'Your own words. The panel adds the question in quotes in front of them.',
-      ignoreFocusOut: true,
-    });
+    const words =
+      text ??
+      (await vscode.window.showInputBox({
+        title: `Your answer, for the ${label} window`,
+        prompt: need.question.length > 200 ? need.question.slice(0, 200) + '...' : need.question,
+        placeHolder: 'Your own words. The panel adds the question in quotes in front of them.',
+        ignoreFocusOut: true,
+      }));
     if (!words?.trim()) {
       return;
     }
-    const q = need.question.length > 160 ? need.question.slice(0, 160) + '...' : need.question;
-    await this.steps.run('message', need.askRole, `The CEO, on "${q}" (${need.src.file}${need.src.line ? `:${need.src.line}` : ''}): ${words.trim()}`);
+    await this.steps.run('message', need.askRole, `The CEO, on ${quoteNeed(need)}: ${words.trim()}`, via);
+  }
+
+  /**
+   * Grill me first (atrio.grillMe, off by default): asks the role that put the question to question the CEO on it,
+   * one hard question at a time, before he answers. It is a message like any other: he sees the whole text first.
+   */
+  async grill(needId: string): Promise<void> {
+    const need = this.model.snapshot?.needs.find((n) => n.id === needId);
+    if (!need || !readSettings().grillMe) {
+      return;
+    }
+    await this.steps.run(
+      'message',
+      need.askRole,
+      `The CEO, on ${quoteNeed(need)}: before I answer, grill me on this decision. Ask me one hard question at a time about its reasons, the options, the trade-offs and what we would regret, and wait for each answer. When I can defend my choice, ask me for my answer, and record it as usual.`,
+    );
   }
 
   /** Every explanation made so far, newest last; at most 50 are kept. */
@@ -227,4 +266,11 @@ export class Controller {
     this.summaryChild = undefined;
     this.explainChanged.dispose();
   }
+}
+
+/** The question as the role will find it: in quotes, with the record and line it is on. */
+function quoteNeed(need: NeedItem): string {
+  const q0 = need.summary?.what && need.summary.derived.indexOf('what') < 0 ? need.summary.what : need.question;
+  const q = q0.length > 160 ? q0.slice(0, 160) + '...' : q0;
+  return `"${q}" (${need.src.file}${need.src.line ? `:${need.src.line}` : ''})`;
 }

@@ -2,7 +2,7 @@
 // integration branch from .claude/atrio.json, the standard's version. Read-only.
 
 import * as path from 'path';
-import { exists, isRecord, num, readJson, readText, str } from './fsutil';
+import { exists, isRecord, listDir, num, readJson, readText, statOrNull, str } from './fsutil';
 
 export interface RoleSpec {
   skill: string;
@@ -37,6 +37,26 @@ export async function isProject(root: string): Promise<boolean> {
     }
   }
   return false;
+}
+
+const SKIP_BELOW = new Set(['node_modules', 'dist', 'out', 'build', 'target', 'vendor']);
+const MAX_BELOW = 200;
+
+/**
+ * The folders one level below `dir` that hold an ATRIO project, in name order: for a window opened on a folder
+ * above the project. Hidden folders and build folders are skipped, and a folder with very many entries is read only
+ * up to a limit, so a home folder opened by mistake stays quick.
+ */
+export async function projectsBelow(dir: string): Promise<string[]> {
+  const names = (await listDir(dir)).filter((n) => !n.startsWith('.') && !SKIP_BELOW.has(n)).sort().slice(0, MAX_BELOW);
+  const out: string[] = [];
+  for (const n of names) {
+    const p = path.join(dir, n);
+    if ((await statOrNull(p))?.isDirectory() && (await isProject(p))) {
+      out.push(p);
+    }
+  }
+  return out;
 }
 
 const KINDS = ['cto', 'architect', 'tl'];

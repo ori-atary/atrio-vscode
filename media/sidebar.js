@@ -15,6 +15,8 @@ window.addEventListener('message', (e) => {
 });
 post({ type: 'ready' });
 
+const store = { ui, save: () => vscodeApi.setState(ui), render: () => render() };
+
 function toggle(key) {
   ui.open[key] = !ui.open[key];
   vscodeApi.setState(ui);
@@ -25,13 +27,36 @@ function render() {
   if (!data) {
     return;
   }
-  const d = data;
+  // Each data message redraws the view; keep the CEO's place in a text box they are typing in.
+  const act = document.activeElement;
+  const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  clearSentAnswers(data, ui, store.save);
+  draw(data);
+  if (keep) {
+    const again = app.querySelector('textarea[data-key="' + keep.key + '"]');
+    if (again) {
+      again.focus();
+      again.setSelectionRange(keep.a, keep.b);
+    }
+  }
+  focusAnswer(app, ui, store.save);
+}
+
+/** The sidebar shows the first few of each list; the rest are one click away in the full tab. */
+const TOP = 4;
+
+/** A section's title with its count: "4 of 11" opens the full tab, where the list is whole. */
+function sectionHead(title, shown, total, tab, hot) {
+  const n = Math.min(shown, total);
+  const label = total > n ? n + ' of ' + total : String(total);
+  return h('h2', {}, title,
+    h('button', { class: 'count link-count' + (hot || ''), title: tab === 'ceo' ? 'Open the CEO page' : 'Open the board', 'aria-label': label + ' ' + title.toLowerCase() + '. ' + (tab === 'ceo' ? 'Open the CEO page' : 'Open the board'), onclick: () => post({ type: 'openTab', tab }) }, label),
+    total > n ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab }) }, tab === 'ceo' ? 'all on the CEO page' : 'all on the board') : null);
+}
+
+function draw(d) {
   clear(app);
-  app.appendChild(h('div', { class: 'head' },
-    h('span', { class: 'title grow ellipsis', title: d.project.name }, (d.project.version ? 'ATRIO v' + d.project.version : 'ATRIO standard')),
-    btn('Map', () => post({ type: 'openTab', tab: 'map' }), 'mini', 'Open the activity map'),
-    btn('Timeline', () => post({ type: 'openTab', tab: 'timeline' }), 'mini', 'Open the five-day timeline'),
-    btn('\u21bb', () => post({ type: 'refresh' }), 'mini icon', 'Read the records again')));
+  // No button row here: the view's own title bar has Map, Timeline, Board, Refresh and Help, and names the project.
   if (d.project.others) {
     app.appendChild(h('p', { class: 'muted small which' }, 'Showing ', h('b', {}, d.project.folder), ', one of ' + (d.project.others + 1) + ' ATRIO projects in this window. ',
       h('button', { class: 'link', onclick: () => post({ type: 'selectProject' }) }, 'Switch')));
@@ -45,46 +70,47 @@ function render() {
     app.appendChild(h('div', { class: 'banner' }, 'This folder is not trusted. The panel shows the board records only: no git history, no transcripts, no delivery to a terminal or a model.'));
   }
 
-  // Needs you
-  const needs = h('section', {}, h('h2', {}, 'Needs you', h('span', { class: 'count' + (d.needs.length ? ' hot' : '') }, String(d.needs.length))));
+  // Needs you: the sidebar is the essence, the first few; the CEO page holds them all.
+  // Each decision is one line (its feature and effect) until opened, so a long list stays calm to read.
+  const needs = h('section', {}, sectionHead('Needs you', TOP, d.needsTotal ?? d.needs.length, 'ceo', d.needs.length ? ' hot' : ''));
+  const top = d.needs.slice(0, TOP);
   if (!d.needs.length) {
     needs.appendChild(h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
   }
-  for (const n of d.needs.slice(0, 6)) {
-    const open = !!ui.open['need:' + n.id];
-    needs.appendChild(h('div', { class: 'card ask' },
-      h('div', { class: 'wrap' }, n.question),
-      n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
-      open && n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
-      h('div', { class: 'btns' },
-        btn('Answer the ' + roleName(n.askRole), () => post({ type: 'answer', needId: n.id }), 'primary mini', 'Your own words, delivered to that window; you see them before they go.'),
-        n.detail ? btn(open ? 'Less' : 'More', () => toggle('need:' + n.id), 'mini') : null,
-        srcLink(n.src))));
-  }
-  if (d.needs.length > 6) {
-    needs.appendChild(h('button', { class: 'link small', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'and ' + (d.needs.length - 6) + ' more on the CEO page'));
+  // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
+  const ids = top.map((n) => n.id);
+  for (const n of top) {
+    needs.appendChild(needCard(n, d, store, { fold: true, accordion: ids }));
   }
   app.appendChild(needs);
 
-  // Organisation
+  // Organisation: a line per role. The reset buttons show by themselves only when a role nears its line;
+  // otherwise one link opens them. With no seat file on this machine, the roles are only read, so no buttons.
   const org = h('section', {}, h('h2', {}, 'Organisation'));
+  const seated = d.roles.some((r) => r.session);
+  if (!seated) {
+    org.appendChild(h('p', { class: 'muted small' }, 'No seat file on this machine names a window, so the roles are only read here.'));
+  }
   for (const r of d.roles) {
     const subs = subAgentLine(r);
     const open = !!ui.open['role:' + r.seat];
-    org.appendChild(h('div', { class: 'role', title: r.label + ': ' + r.activity + (r.status ? '. ' + r.status : '') },
+    const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt));
+    const showBtns = near || !!ui.open['btns:' + r.seat];
+    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + r.activity + (r.status ? '. ' + r.status : '') },
       h('div', { class: 'row' },
         h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: r.activity }),
         h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),
-        h('span', { class: 'pct ' + pctClass(r) }, pctText(r))),
+        seated ? h('span', { class: 'pct ' + pctClass(r) }, pctText(r)) : h('span', { class: 'muted small' }, r.activity)),
       r.session ? gaugeBar(r) : null,
-      h('div', { class: 'small' },
-        h('span', { class: 'muted' }, r.activity), ' \u00b7 ',
+      r.session ? h('div', { class: 'small' },
+        h('span', { class: 'muted' }, r.activity), r.status ? ' \u00b7 ' : null,
         h('span', { class: 'wrap' }, r.status || ''),
-        r.model ? h('span', { class: 'muted' }, ' \u00b7 ' + r.model) : null),
+        r.model ? h('span', { class: 'muted' }, ' \u00b7 ' + r.model) : null) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
       subs ? h('div', { class: 'small' }, h('button', { class: 'link', onclick: () => toggle('role:' + r.seat) }, subs)) : null,
       open ? subAgentList(r) : null,
-      roleButtons(r, d.settings, true)));
+      !r.session ? null : showBtns ? roleButtons(r, d.settings, true) : null,
+      r.session && !near ? h('div', { class: 'small' }, h('button', { class: 'link', 'aria-expanded': String(showBtns), onclick: () => toggle('btns:' + r.seat) }, showBtns ? 'Hide reset and message' : 'Reset and message')) : null));
   }
   app.appendChild(org);
 
@@ -95,37 +121,32 @@ function render() {
   }
 
   // In flight
-  const fl = h('section', {}, h('h2', {}, 'In flight', h('span', { class: 'count' }, String(d.inFlight.length + d.inFlightMore))));
+  const flying = d.inFlight.length + d.inFlightMore;
+  const fl = h('section', {}, sectionHead('In flight', TOP, flying, 'board'));
   if (!d.inFlight.length) {
     fl.appendChild(h('p', { class: 'muted small' }, 'No brief is open.'));
   }
-  for (const b of d.inFlight) {
-    fl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
+  for (const b of d.inFlight.slice(0, TOP)) {
+    fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), ...pressable(() => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })), b.id + ': ' + b.title) },
       h('div', { class: 'grow' },
-        h('div', { class: 'ellipsis' }, h('span', { class: 'id' }, b.id.replace(/^[a-z]+-/, '')), ' \u00b7 ', b.title),
+        h('div', { class: 'ellipsis' }, h('span', { class: 'id', title: b.id }, shortId(b.id)), ' \u00b7 ', b.title),
         h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
         b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
           b.lanes.map((l) => l.name + (l.state ? ': ' + l.state : '')).join(' \u00b7 ')) : null)));
   }
-  if (d.inFlightMore) {
-    fl.appendChild(h('p', { class: 'muted small' }, 'and ' + d.inFlightMore + ' older, still open on the board'));
-  }
   app.appendChild(fl);
 
   // Backlog
-  const bl = h('section', {}, h('h2', {}, 'Backlog', d.backlogTotal ? h('span', { class: 'muted' }, d.backlog.length < d.backlogTotal ? 'top ' + d.backlog.length + ' of ' + d.backlogTotal : String(d.backlogTotal)) : null));
+  const bl = h('section', {}, sectionHead('Backlog', d.backlog.length, d.backlogTotal, 'board'));
   if (!d.backlogTotal) {
-    bl.appendChild(h('p', { class: 'muted' }, 'No open item on the backlog.'));
+    bl.appendChild(h('p', { class: 'muted small' }, 'No open item on the backlog.'));
   }
   for (const b of d.backlog) {
-    bl.appendChild(h('div', { class: 'item', title: b.title, onclick: () => post({ type: 'open', src: b.src }) },
+    bl.appendChild(h('div', { class: 'item', title: b.title + (b.key ? '\nOpens it on the Board' : ''), ...pressable(() => (b.key ? post({ type: 'openTab', tab: 'board', focus: b.key }) : post({ type: 'open', src: b.src })), (b.level ? b.level + ', ' : '') + b.num + ': ' + b.title) },
       h('span', { class: 'lvl ' + b.level }, b.level || '?'),
       h('span', { class: 'id' }, b.num),
       h('span', { class: 'grow ellipsis' }, b.title),
       h('span', { class: 'size' }, b.size)));
-  }
-  if (d.backlogAccepted) {
-    bl.appendChild(h('p', { class: 'muted small' }, d.backlogAccepted === 1 ? '1 accepted item stays on the backlog with its measured cost; it is not listed here.' : d.backlogAccepted + ' accepted items stay on the backlog with their measured cost; they are not listed here.'));
   }
   app.appendChild(bl);
 
@@ -136,12 +157,9 @@ function render() {
   }
   foot.appendChild(h('div', {}, h('button', { class: 'link', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'CEO page'), d.ceoPage ? null : h('span', {}, ' (none on record)')));
   for (const w of d.warnings) {
-    foot.appendChild(h('div', { style: { color: 'var(--warn)' } }, w));
+    foot.appendChild(h('div', { class: 'wrap' }, w));
   }
-  foot.appendChild(h('div', {}, 'Read at ' + clock(d.builtAt)));
+  foot.appendChild(h('div', {}, (d.project.version ? 'ATRIO v' + d.project.version + ' \u00b7 ' : '') + 'Read at ' + clock(d.builtAt)));
   app.appendChild(foot);
 }
 
-function roleName(kind) {
-  return { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' }[kind] || kind;
-}

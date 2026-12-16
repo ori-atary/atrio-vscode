@@ -34,6 +34,7 @@
     "workspace"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:.claude/roleopt.json",
     "workspaceContains:.claude/atrio.json",
     "workspaceContains:board/BACKLOG.md"
@@ -72,10 +73,38 @@
           "id": "atrio.sidebar",
           "name": "Organisation",
           "icon": "media/atrio.svg",
-          "when": "atrio.active || config.atrio.projectFolder"
+          "when": "atrio.state == active"
+        },
+        {
+          "id": "atrio.welcome",
+          "name": "Organisation",
+          "icon": "media/atrio.svg",
+          "when": "atrio.state != active"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "atrio.welcome",
+        "contents": "Looking for an ATRIO project in this window...",
+        "when": "!atrio.state"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "No folder is open.\nATRIO for VS Code shows an ATRIO project: the folder that holds .claude and board.\n[Open Folder](command:vscode.openFolder)\n[Help](command:atrio.help)",
+        "when": "atrio.state == noFolder"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "No ATRIO project was found in this window.\nThe panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, not a folder above it.\n[Open the project folder](command:vscode.openFolder)\n[Choose the project folder](command:atrio.chooseProjectFolder)\n[Show the log](command:atrio.showLog)\n[Help](command:atrio.help)",
+        "when": "atrio.state == none"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "The setting atrio.projectFolder names a folder that holds no ATRIO project, and no open folder holds one either.\n[Choose the project folder](command:atrio.chooseProjectFolder)\n[Open the setting](command:workbench.action.openSettings?%5B%22atrio.projectFolder%22%5D)\n[Help](command:atrio.help)",
+        "when": "atrio.state == badSetting"
+      }
+    ],
     "commands": [
       {
         "command": "atrio.openMap",
@@ -88,6 +117,23 @@
         "title": "Open the five-day timeline",
         "category": "ATRIO",
         "icon": "$(calendar)"
+      },
+      {
+        "command": "atrio.openBoard",
+        "title": "Open the board",
+        "category": "ATRIO",
+        "icon": "$(project)"
+      },
+      {
+        "command": "atrio.openDecisions",
+        "title": "Open the decisions waiting on you",
+        "category": "ATRIO"
+      },
+      {
+        "command": "atrio.help",
+        "title": "Help: questions, tips, a bug report",
+        "category": "ATRIO",
+        "icon": "$(question)"
       },
       {
         "command": "atrio.openRole",
@@ -142,6 +188,11 @@
         "category": "ATRIO"
       },
       {
+        "command": "atrio.chooseProjectFolder",
+        "title": "Choose the project folder",
+        "category": "ATRIO"
+      },
+      {
         "command": "atrio.showLog",
         "title": "Show the panel's log",
         "category": "ATRIO"
@@ -160,14 +211,24 @@
           "group": "navigation@2"
         },
         {
-          "command": "atrio.refresh",
+          "command": "atrio.openBoard",
           "when": "view == atrio.sidebar",
           "group": "navigation@3"
         },
         {
+          "command": "atrio.refresh",
+          "when": "view == atrio.sidebar",
+          "group": "navigation@4"
+        },
+        {
           "command": "atrio.selectProject",
           "when": "view == atrio.sidebar && atrio.manyProjects",
-          "group": "navigation@4"
+          "group": "navigation@5"
+        },
+        {
+          "command": "atrio.help",
+          "when": "view == atrio.sidebar || view == atrio.welcome",
+          "group": "navigation@9"
         }
       ],
       "commandPalette": [
@@ -183,7 +244,7 @@
         "atrio.projectFolder": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
+          "markdownDescription": "The ATRIO project to show, as a path. Empty: the first workspace folder, or folder one level below it, that holds `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`.",
           "scope": "machine-overridable"
         },
         "atrio.claudeConfigDir": {
@@ -245,6 +306,11 @@
           ],
           "default": "ask",
           "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send. Text with a line break, and any text in a folder you have not trusted, goes by the clipboard only."
+        },
+        "atrio.grillMe": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Add a **Grill me first** button to each decision waiting on you. It asks the role that put the question to question you on it, one hard question at a time, before you answer. It goes like any message: you see the whole text first."
         },
         "atrio.experimental.claudePanelLink": {
           "type": "boolean",

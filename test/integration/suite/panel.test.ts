@@ -103,11 +103,14 @@ suite('ATRIO for VS Code', () => {
     assert.ok(d.inFlight.some((b) => b.id === 'demo-20261215-1'));
   });
 
-  test('the map, the timeline, a role page and the CEO page each open as a tab', async () => {
+  test('the map, the timeline, a role page, the board, the CEO page and help each open as a tab', async () => {
     for (const [cmd, arg, tab] of [
       ['atrio.openMap', undefined, 'map'],
       ['atrio.openTimeline', undefined, 'timeline'],
       ['atrio.openRole', 'tl', 'role:tl'],
+      ['atrio.openBoard', undefined, 'board'],
+      ['atrio.openDecisions', undefined, 'ceo'],
+      ['atrio.help', undefined, 'help'],
     ] as const) {
       await vscode.commands.executeCommand(cmd, arg);
       await until(`the ${tab} tab`, () => api.mainTab() === tab);
@@ -115,6 +118,7 @@ suite('ATRIO for VS Code', () => {
     const d = await until('main data', () => api.mainData());
     assert.ok(d.activity.length > 0);
     assert.strictEqual(d.timeline.days.length, 5);
+    assert.ok(Array.isArray(d.board), 'the board data reaches the tab');
   });
 
   test('Prepare to reset copies the 55% notice for the CTO, only after the choice', async () => {

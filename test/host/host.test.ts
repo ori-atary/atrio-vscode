@@ -6,7 +6,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
-import { SID, cleanup, makeMachine, makeProject } from '../helpers';
+import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import type { PanelApi } from '../../src/extension';
 import { prepareText } from '../../src/actions/stepRules';
 
@@ -368,6 +368,102 @@ suite('host: activation, views and the reset buttons', () => {
     assert.match(host.clipboard, /\(board\/[^)]+:\d+\)/);
   });
 
+  test('Answer typed in the view: Copy goes straight to the whole-text confirmation, with no box at the top', async () => {
+    const need = api.snapshot()?.needs[0];
+    assert.ok(need);
+    host.buttonAnswers = ['Copy'];
+    host.clipboard = '';
+    sidebar.webview.send({ type: 'answer', needId: need.id, text: 'Yes, the CSV first.', via: 'clipboard' });
+    for (let i = 0; i < 50 && !host.clipboard; i++) {
+      await tick();
+    }
+    assert.ok(host.clipboard.startsWith('The CEO, on "'), host.clipboard);
+    assert.ok(host.clipboard.endsWith(': Yes, the CSV first.'));
+    assert.ok(!host.prompts.some((p) => p.kind === 'inputBox' || p.kind === 'quickPick'), 'no input box and no list at the top of the window');
+    assert.ok(host.prompts.some((p) => p.kind === 'info' && /Copy/.test(p.message) === false), 'a confirmation was shown');
+  });
+
+  test('Answer typed in the view: a cancelled confirmation copies nothing; an unknown way falls back to the setting', async () => {
+    const need = api.snapshot()?.needs[0];
+    host.buttonAnswers = [undefined];
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'clipboard' });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+    }
+    assert.strictEqual(host.clipboard, 'untouched');
+    host.reset();
+    host.pickAnswers = [-1];
+    sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'rm -rf' });
+    for (let i = 0; i < 20 && !host.prompts.length; i++) {
+      await tick();
+    }
+    assert.ok(host.prompts.some((p) => p.kind === 'quickPick'), 'the setting (ask) decides');
+    assert.strictEqual(host.clipboard, 'untouched');
+  });
+
+  test('Grill me first: off by default sends nothing; on, it asks the role to question the CEO, quoting the question', async () => {
+    const need = api.snapshot()?.needs.find((n) => n.id === 'brief:demo-20261215-1');
+    assert.ok(need);
+    host.reset();
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'grill', needId: need.id });
+    for (let i = 0; i < 20; i++) {
+      await tick();
+    }
+    assert.strictEqual(host.clipboard, 'untouched');
+    assert.deepStrictEqual(host.prompts, []);
+    host.config['atrio.grillMe'] = true;
+    try {
+      host.pickAnswers = [0];
+      host.buttonAnswers = ['Copy'];
+      sidebar.webview.send({ type: 'grill', needId: need.id });
+      for (let i = 0; i < 50 && host.clipboard === 'untouched'; i++) {
+        await tick();
+      }
+      assert.match(host.clipboard, /^The CEO, on "Whether the export includes the reviews, or the briefs only\." \(board\/briefs\/demo-20261215-1\.md:\d+\): before I answer, grill me/);
+    } finally {
+      delete host.config['atrio.grillMe'];
+    }
+  });
+
+  test('Help: a bug report and a question go to the extension\'s own issues; the details hold versions only', async () => {
+    host.opened = [];
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'help', what: 'bug' });
+    sidebar.webview.send({ type: 'help', what: 'support' });
+    sidebar.webview.send({ type: 'help', what: 'https://example.com' });
+    sidebar.webview.send({ type: 'help', what: 'details' });
+    for (let i = 0; i < 20 && host.clipboard === 'untouched'; i++) {
+      await tick();
+    }
+    assert.deepStrictEqual(host.opened, ['https://github.com/ori-atary/atrio-vscode/issues/new?template=bug.md', 'https://github.com/ori-atary/atrio-vscode/issues']);
+    assert.match(host.clipboard, /^ATRIO for VS Code: .+\nVS Code: 1\.94\.0-fake\nATRIO Standard: .+\nSystem: /);
+    assert.ok(!host.clipboard.includes(workspace) && !host.clipboard.includes(path.basename(workspace)), 'no project path or name');
+  });
+
+  test('the board and help open as editor tabs, by command and from the sidebar', async () => {
+    const vscode = require('vscode');
+    await vscode.commands.executeCommand('atrio.openBoard');
+    assert.strictEqual(api.mainTab(), 'board');
+    await vscode.commands.executeCommand('atrio.help');
+    assert.strictEqual(api.mainTab(), 'help');
+    sidebar.webview.send({ type: 'openTab', tab: 'board' });
+    await tick();
+    assert.strictEqual(api.mainTab(), 'board');
+    sidebar.webview.send({ type: 'openTab', tab: 'javascript:alert(1)' });
+    await tick();
+    assert.strictEqual(api.mainTab(), 'board');
+    sidebar.webview.send({ type: 'openTab', tab: 'board', focus: 'row:9' });
+    await tick();
+    assert.strictEqual(api.mainFocus(), 'row:9', 'the card to bring into view goes with the tab');
+    sidebar.webview.send({ type: 'openTab', tab: 'board', focus: 'row:"><img src=x>' });
+    await tick();
+    assert.strictEqual(api.mainFocus(), 'row:9', 'a key that is not a card key is dropped');
+    const board = api.mainData()?.board ?? [];
+    assert.ok(board.some((c) => c.column === 'progress' && c.brief === 'demo-20261215-1'));
+  });
+
   test('Answer with no words sends nothing', async () => {
     const need = api.snapshot()?.needs[0];
     host.inputAnswers = ['   '];
@@ -405,6 +501,114 @@ suite('host: activation, views and the reset buttons', () => {
     }
     assert.ok(host.log.some((l) => /rebuilt \(a file outside the folder changed/.test(l)), 'rebuilt on the quick look');
     assert.strictEqual(api.snapshot()?.roles.find((r) => r.seat === 'tl')?.gauge?.pct, 57);
+  });
+});
+
+suite('host: the sidebar icon always shows, and says why when there is no project', () => {
+  const dispose = (ctx: ReturnType<typeof context>) => {
+    for (const d of ctx.subscriptions) {
+      d.dispose();
+    }
+  };
+  setup(() => {
+    host.reset();
+    host.context.clear();
+    host.config = {};
+  });
+
+  test('the manifest: the extension starts in every window, and one of the two views always shows', () => {
+    assert.ok(pkg.activationEvents.includes('onStartupFinished'), 'activates with no project too, so the icon is not hidden');
+    const views: { id: string; when?: string }[] = pkg.contributes.views.atrio;
+    const when = Object.fromEntries(views.map((v) => [v.id, v.when]));
+    assert.strictEqual(when['atrio.sidebar'], 'atrio.state == active');
+    assert.strictEqual(when['atrio.welcome'], 'atrio.state != active');
+    const welcome: { view: string; when: string; contents: string }[] = pkg.contributes.viewsWelcome;
+    for (const w of ['!atrio.state', 'atrio.state == noFolder', 'atrio.state == none', 'atrio.state == badSetting']) {
+      assert.ok(welcome.some((e) => e.view === 'atrio.welcome' && e.when === w), `welcome text for ${w}`);
+    }
+    const ours: string[] = pkg.contributes.commands.map((c: { command: string }) => c.command);
+    for (const e of welcome) {
+      for (const m of e.contents.matchAll(/\(command:(atrio\.[\w.]+)/g)) {
+        assert.ok(ours.includes(m[1]), `${m[1]} is a declared command`);
+      }
+    }
+  });
+
+  test('no folder open: the welcome view says so and offers Open Folder', async () => {
+    host.workspaceFolders = [];
+    const ctx = context(EXT);
+    const api = await ext.activate(ctx as never);
+    assert.strictEqual(api.root, undefined);
+    assert.strictEqual(api.state, 'noFolder');
+    assert.strictEqual(host.context.get('atrio.state'), 'noFolder');
+    assert.ok(host.treeProviders.has('atrio.welcome'), 'the welcome view has a provider, so it shows its text');
+    dispose(ctx);
+  });
+
+  test('a folder with no project: state none, and Choose the project folder remembers a picked project and offers a reload', async () => {
+    const empty = tmp('empty');
+    const workspace = makeProject();
+    host.workspaceFolders = [{ uri: Uri.file(empty), name: 'empty', index: 0 }];
+    const ctx = context(EXT);
+    const api = await ext.activate(ctx as never);
+    assert.strictEqual(api.state, 'none');
+    assert.strictEqual(host.context.get('atrio.state'), 'none');
+    host.dialogAnswers = [empty];
+    await require('vscode').commands.executeCommand('atrio.chooseProjectFolder');
+    assert.ok(host.prompts.some((p) => p.kind === 'warning' && /holds no ATRIO project/.test(p.message)), 'a folder with no project is refused, in words');
+    assert.strictEqual(ctx.workspaceState.get('atrio.pickedFolder'), undefined);
+    host.reset();
+    host.dialogAnswers = [workspace];
+    host.buttonAnswers = [undefined];
+    await require('vscode').commands.executeCommand('atrio.chooseProjectFolder');
+    assert.strictEqual(ctx.workspaceState.get('atrio.pickedFolder'), workspace);
+    assert.ok(host.prompts.some((p) => p.kind === 'info' && /after a reload/.test(p.message)));
+    assert.ok(!fs.existsSync(path.join(empty, '.vscode')), 'no file is written in the folder');
+    dispose(ctx);
+    cleanup(empty, workspace);
+  });
+
+  test('an idle command offers to choose the project folder instead of a dead end', async () => {
+    const empty = tmp('empty');
+    host.workspaceFolders = [{ uri: Uri.file(empty), name: 'empty', index: 0 }];
+    const ctx = context(EXT);
+    await ext.activate(ctx as never);
+    host.buttonAnswers = [undefined];
+    await require('vscode').commands.executeCommand('atrio.openMap');
+    const p = host.prompts.find((x) => x.kind === 'info');
+    assert.match(p?.message ?? '', /No ATRIO project is open/);
+    dispose(ctx);
+    cleanup(empty);
+  });
+
+  test('a setting that names a folder with no project: state badSetting', async () => {
+    const empty = tmp('empty');
+    host.workspaceFolders = [{ uri: Uri.file(empty), name: 'empty', index: 0 }];
+    host.config = { 'atrio.projectFolder': path.join(empty, 'nowhere') };
+    const ctx = context(EXT);
+    const api = await ext.activate(ctx as never);
+    assert.strictEqual(api.state, 'badSetting');
+    dispose(ctx);
+    cleanup(empty);
+  });
+
+  test('a window opened on the folder above the repo finds the project one level below', async () => {
+    const parent = tmp('parent');
+    const workspace = makeProject();
+    const repo = path.join(parent, 'my-repo');
+    fs.renameSync(workspace, repo);
+    fs.mkdirSync(path.join(parent, 'other'));
+    fs.mkdirSync(path.join(parent, 'node_modules', 'x', 'board'), { recursive: true });
+    const machine = makeMachine({ now: Date.now() });
+    host.workspaceFolders = [{ uri: Uri.file(parent), name: 'parent', index: 0 }];
+    host.config = { 'atrio.claudeConfigDir': machine };
+    const ctx = context(EXT);
+    const api = await ext.activate(ctx as never);
+    assert.strictEqual(api.root, repo);
+    assert.strictEqual(api.state, 'active');
+    assert.strictEqual(host.context.get('atrio.state'), 'active');
+    dispose(ctx);
+    cleanup(parent, machine);
   });
 });
 

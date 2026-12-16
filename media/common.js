@@ -11,6 +11,30 @@ function post(msg) {
 }
 
 /** h('div', {class: 'x', onclick: fn, title: 't'}, 'text', child) */
+// A div or SVG group that acts as a button: reachable by Tab, and Enter or Space runs it.
+function pressable(fn, label) {
+  return { role: 'button', tabindex: '0', 'aria-label': label, onclick: fn,
+    onkeydown: (k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); fn(); } } };
+}
+
+// The first sentence, short enough for a headline. Dated or path-like file names and commit hashes are left out,
+// since the record's link already gives the source; a plain name such as CLAUDE.md stays.
+function headline(text) {
+  let t = String(text || '').replace(/`/g, '')
+    .replace(/[^\s(),]*[/\d][^\s(),]*\.(md|json|ts|js|py)\b/g, '')
+    .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, '')
+    .replace(/\(\s*(see|in|from|at)?[,;\s]*\)/gi, '')
+    .replace(/\s+([,;:)])/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+  t = t.split(/(?<=[.;!?])\s/)[0].replace(/[.;:,]$/, '');
+  return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t;
+}
+
+/** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */
+function shortId(id) {
+  return String(id).replace(/^[a-z][a-z0-9-]*?-(?=\d{8}-\d)/, '');
+}
+
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   setAttrs(el, attrs);
@@ -150,7 +174,7 @@ function roleButtons(r, settings, mini) {
   return h('div', { class: 'btns' },
     btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
     btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
-    btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
+    mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
     btn('Message', () => post({ type: 'message', seat: r.seat }), m, why || 'Your own words to this window. Shows them before they go.', noSeat));
 }
 
@@ -181,4 +205,255 @@ function stepLine(st) {
   const label = { prepare: 'Prepare to reset', save: 'Save before reset', safeReset: 'Safe reset', message: 'Message' }[st.kind] || st.kind;
   const cls = st.outcome === 'recorded' ? 'ok' : st.outcome === 'not recorded' || st.outcome === 'not sent' ? 'warn' : '';
   return h('li', { class: cls }, h('b', {}, label), ' for the ', st.role, ' (' + clock(st.sentAt) + '): ', st.note);
+}
+
+function roleName(kind) {
+  return { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' }[kind] || kind;
+}
+
+/**
+ * The CEO's answer to a question, typed right under it. (VS Code's own input box opens at the top edge of the
+ * window, far from the question.) The draft is kept in the view's state, so a redraw or a cancelled dialog loses
+ * nothing; it is cleared once the step record shows the answer went. `store` is { ui, save, render }.
+ */
+function answerBox(n, d, store) {
+  const ui = store.ui;
+  ui.answers = ui.answers || {};
+  const a = ui.answers[n.id] || (ui.answers[n.id] = { text: '' });
+  const who = roleName(n.askRole);
+  const close = () => {
+    ui.answering = null;
+    store.save();
+    store.render();
+  };
+  const ta = h('textarea', {
+    'data-key': 'answer-' + n.id,
+    rows: 3,
+    placeholder: 'Your own words to the ' + who + '. The question goes in quotes in front of them.',
+    'aria-label': 'Your answer to the ' + who,
+    oninput: (e) => { a.text = e.target.value; store.save(); },
+    onkeydown: (e) => {
+      if (e.key === 'Escape') {
+        close();
+      }
+    },
+  });
+  ta.value = a.text || '';
+  const send = (via) => {
+    const text = ta.value.trim();
+    if (!text) {
+      ta.focus();
+      return;
+    }
+    a.pending = { text, at: Date.now() };
+    store.save();
+    post({ type: 'answer', needId: n.id, text, via });
+  };
+  const ask = d.settings.delivery === 'ask';
+  return h('div', { class: 'answer' },
+    ta,
+    h('div', { class: 'btns' },
+      ask
+        ? btn('Copy', () => send('clipboard'), 'primary mini', 'Copies the question and your words, for you to paste into the ' + who + ' window. You see the whole text first.')
+        : btn('Send...', () => send(), 'primary mini', 'Delivers it as the atrio.delivery setting says. You see the whole text first.'),
+      ask && d.trusted ? btn('Type into its terminal', () => send('terminal'), 'mini', 'Types it into the terminal that runs the ' + who + ' window, without Enter. You see the whole text first.') : null,
+      btn('Cancel', close, 'mini')),
+    h('div', { class: 'note' }, 'Nothing goes until you confirm the whole text, and you press Enter in the window yourself.'));
+}
+
+/** The Answer button, or the answer box when it is open for this question. */
+function answerPart(n, d, store, label) {
+  if (store.ui.answering === n.id) {
+    return answerBox(n, d, store);
+  }
+  return btn(label, () => {
+    store.ui.answering = n.id;
+    store.ui.focusAnswer = true;
+    store.save();
+    store.render();
+  }, 'primary mini', 'Type your answer here, under the question.');
+}
+
+/** Focus a newly opened answer box. */
+function focusAnswer(app, ui, save) {
+  if (!ui.focusAnswer || !ui.answering) {
+    return;
+  }
+  ui.focusAnswer = false;
+  save();
+  const ta = app.querySelector('textarea[data-key="answer-' + ui.answering + '"]');
+  if (ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+}
+
+/** Drop the drafts of answers that the step records show were sent; a cancelled send keeps its draft. */
+function clearSentAnswers(d, ui, save) {
+  for (const id of Object.keys(ui.answers || {})) {
+    const a = ui.answers[id];
+    const p = a.pending;
+    if (!p) {
+      continue;
+    }
+    const went = (d.steps || []).some((r) => r.kind === 'message' && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent' && typeof r.text === 'string' && r.text.endsWith(': ' + p.text));
+    if (went) {
+      delete ui.answers[id];
+      if (ui.answering === id) {
+        ui.answering = null;
+      }
+      save();
+    } else if (Date.now() - p.at > 10 * 60 * 1000) {
+      delete a.pending;
+      save();
+    }
+  }
+}
+
+/**
+ * Text with the project's glossary terms marked: each term's first use, as a whole word, is underlined and carries
+ * its meaning on hover. Longest terms first, so "lane file" wins over "lane". Built from text nodes only.
+ */
+function withTerms(text, glossary) {
+  if (!text || !glossary || !glossary.length) {
+    return text;
+  }
+  const terms = glossary.filter((g) => g.term && g.term.length >= 2).slice().sort((a, b) => b.term.length - a.term.length);
+  const out = [];
+  let rest = String(text);
+  const used = new Set();
+  for (;;) {
+    let best = null;
+    for (const g of terms) {
+      if (used.has(g.term.toLowerCase())) {
+        continue;
+      }
+      const re = new RegExp('(^|[^\\w-])(' + g.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![\\w-])', 'i');
+      const m = re.exec(rest);
+      if (m && (!best || m.index + m[1].length < best.at)) {
+        best = { at: m.index + m[1].length, len: m[2].length, g };
+      }
+    }
+    if (!best) {
+      break;
+    }
+    used.add(best.g.term.toLowerCase());
+    out.push(rest.slice(0, best.at));
+    out.push(h('abbr', { class: 'term', title: best.g.term + ': ' + best.g.meaning, tabindex: 0 }, rest.slice(best.at, best.at + best.len)));
+    rest = rest.slice(best.at + best.len);
+  }
+  out.push(rest);
+  return out;
+}
+
+/**
+ * One decision waiting on the CEO, as an executive summary: the feature and its effect on top, then What, So what
+ * and Now what (the options, his own words, and Grill me first when that is on). The record's full text, the source
+ * and any caveat fold away under Details. A part cut from free words, not read from a labelled field, is marked.
+ * `store` is { ui, save, render }; `who` names the button that opens the answer box.
+ */
+/**
+ * Whether a decision shows whole. In the sidebar a decision is one line until the CEO opens it (opts.fold); the
+ * choice is kept per decision across refreshes. One being answered always shows whole.
+ */
+function needUnfolded(n, ui) {
+  return ui.answering === n.id || !!(ui.fold && ui.fold[n.id]);
+}
+
+/** Opens one decision; with a list (the sidebar), the others in it fold. */
+function openOnly(id, others, store) {
+  store.ui.fold = store.ui.fold || {};
+  for (const o of others || []) {
+    if (o !== id) {
+      delete store.ui.fold[o];
+    }
+  }
+  if (store.ui.answering && store.ui.answering !== id) {
+    store.ui.answering = null;
+  }
+  setFold([id], true, store);
+}
+
+function setFold(ids, open, store) {
+  store.ui.fold = store.ui.fold || {};
+  for (const id of ids) {
+    if (open) {
+      store.ui.fold[id] = true;
+    } else {
+      delete store.ui.fold[id];
+    }
+  }
+  store.save();
+  store.render();
+}
+
+function needCard(n, d, store, opts) {
+  const ui = store.ui;
+  const fold = !!(opts && opts.fold);
+  const sm = n.summary || { what: n.question, options: [], derived: ['what'] };
+  const derived = (part) => (sm.derived || []).indexOf(part) >= 0;
+  const mark = (part) => (derived(part) ? h('span', { class: 'derived', title: 'Cut from the record\'s own words: the record has no labelled field for this.' }, ' *') : null);
+  const g = d.glossary || [];
+  const open = !!(ui.open && ui.open['need:' + n.id]);
+  const answering = ui.answering === n.id;
+  const startAnswer = (prefill) => {
+    ui.answers = ui.answers || {};
+    const a = ui.answers[n.id] || (ui.answers[n.id] = { text: '' });
+    if (prefill !== undefined && !a.text.trim()) {
+      a.text = prefill;
+    }
+    ui.answering = n.id;
+    ui.focusAnswer = true;
+    store.save();
+    store.render();
+  };
+  const toggle = () => {
+    ui.open = ui.open || {};
+    ui.open['need:' + n.id] = !open;
+    store.save();
+    store.render();
+  };
+  const row = (label, body) => h('div', { class: 'xrow' }, h('div', { class: 'xlabel' }, label), h('div', { class: 'xbody wrap' }, body));
+
+  const head = sm.feature
+    ? h('div', { class: 'xhead' },
+      h('div', { class: 'xfeature' }, withTerms(sm.feature.name, g), mark('feature')),
+      sm.feature.impact ? h('div', { class: 'ximpact' }, withTerms(sm.feature.impact, g)) : null)
+    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, withTerms(headline(sm.what) || 'A decision', g),
+      h('span', { class: 'tag src', title: n.inferred ? 'Read from the CTO\'s state file; no feature is named' : 'No feature is named in the record' }, n.inferred ? 'inferred' : 'no feature named')));
+
+  const options = (sm.options || []).map((o) =>
+    btn(o.label + (o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
+  const nowWhat = h('div', {},
+    sm.recommendation && !(sm.options || []).some((o) => o.recommended) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(sm.recommendation, g)) : null,
+    answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
+      options,
+      btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
+      d.settings.grillMe ? btn('Grill me first', () => post({ type: 'grill', needId: n.id }), 'mini', 'Asks the ' + roleName(n.askRole) + ' to question you on this decision, one hard question at a time, before you answer. You see the whole text first.') : null),
+  );
+
+  const line = sm.feature ? sm.feature.name + (sm.feature.impact ? ' \u00b7 ' + sm.feature.impact : '') : sm.what;
+  if (fold && !needUnfolded(n, ui)) {
+    return h('div', { class: 'card ask exec folded', 'data-need': n.id },
+      h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => openOnly(n.id, opts && opts.accordion, store) },
+        h('span', { class: 'chev' }, '\u25b8'),
+        h('span', { class: 'grow ellipsis' },
+          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(sm.what) || sm.what),
+          sm.feature && sm.feature.impact ? h('span', { class: 'muted' }, ' \u00b7 ' + sm.feature.impact) : null)));
+  }
+  return h('div', { class: 'card ask exec', 'data-need': n.id },
+    fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
+      h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
+    row('What', [withTerms(sm.what, g), mark('what')]),
+    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')]) : null,
+    row('Now what', nowWhat),
+    h('div', { class: 'btns' },
+      h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),
+      srcLink(n.src)),
+    open ? h('div', { class: 'xdetails' },
+      h('div', { class: 'note wrap' }, n.question),
+      n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
+      sm.feature ? h('div', { class: 'note' }, 'Feature and effect: brief ' + sm.feature.briefId + ', ', srcLink(sm.feature.src)) : null,
+      n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
+      (sm.derived || []).length ? h('div', { class: 'note' }, 'Parts marked * are cut from the record\'s own words: ATRIO 2.6 has no labelled field for them.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);
 }

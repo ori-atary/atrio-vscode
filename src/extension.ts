@@ -6,7 +6,8 @@ import * as vscode from 'vscode';
 import { Deliverer, DeliveryUi } from './actions/deliver';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Controller } from './controller';
-import { isProject } from './data/project';
+import { pickHelp } from './actions/help';
+import { isProject, MARKERS, projectsBelow } from './data/project';
 import { Snapshot } from './data/types';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
@@ -16,14 +17,25 @@ import { StatusBar } from './views/statusBar';
 import { ViewData } from './views/viewModel';
 
 const ROOT_KEY = 'atrio.chosenRoot';
+/** A project folder the CEO picked with "Choose the project folder", kept for this window (no file is written). */
+const PICKED_KEY = 'atrio.pickedFolder';
+
+/** What the sidebar shows: the panel, or why there is nothing to show (the context key `atrio.state`). */
+export type PanelState = 'active' | 'noFolder' | 'none' | 'badSetting';
 
 export interface PanelApi {
   root: string | undefined;
+  /** What the sidebar shows; the context key `atrio.state`. */
+  state: PanelState;
   refresh(): Promise<Snapshot | undefined>;
   snapshot(): Snapshot | undefined;
   sidebarData(): ViewData | undefined;
   mainData(): ViewData | undefined;
   mainTab(): string | undefined;
+  /** The last Board card the main panel was asked to bring into view. */
+  mainFocus(): string | undefined;
+  /** Opens a main tab as the sidebar does, with a Board card to bring into view (for the screenshots). */
+  openTab(tab: string, focus?: string): void;
   statusText(): string | undefined;
   setDeliveryUi(ui: DeliveryUi): void;
   steps(): ResetSteps | undefined;
@@ -37,51 +49,131 @@ export function canonicalPath(p: string, platform: NodeJS.Platform = process.pla
   return platform === 'win32' ? p.replace(/^[a-z]:/, (d) => d.toUpperCase()) : p;
 }
 
-/** Every folder in the window that holds an ATRIO project, the setting's choice first. */
-export async function findRoots(): Promise<string[]> {
+/**
+ * Every folder that holds an ATRIO project, in the order the panel prefers them: the setting's choice, a folder
+ * picked with "Choose the project folder", each open folder that is a project, then projects one level below an open
+ * folder that is not one itself (a window opened on the folder above the repo).
+ */
+export async function findRoots(picked?: string): Promise<string[]> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const out: string[] = [];
+  const add = (p: string) => {
+    const c = canonicalPath(p);
+    if (!out.includes(c)) {
+      out.push(c);
+    }
+  };
   const set = readSettings().projectFolder;
   if (set) {
     const abs = path.isAbsolute(set) ? set : folders[0] ? path.join(folders[0].uri.fsPath, set) : undefined;
     if (abs && (await isProject(abs))) {
-      out.push(canonicalPath(abs));
+      add(abs);
     }
   }
-  for (const f of folders) {
-    const p = canonicalPath(f.uri.fsPath);
-    if (f.uri.scheme === 'file' && !out.includes(p) && (await isProject(p))) {
-      out.push(p);
+  if (picked && path.isAbsolute(picked) && (await isProject(picked))) {
+    add(picked);
+  }
+  const files = folders.filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+  const above: string[] = [];
+  for (const f of files) {
+    if (await isProject(f)) {
+      add(f);
+    } else {
+      above.push(f);
+    }
+  }
+  for (const f of above) {
+    for (const p of await projectsBelow(f)) {
+      add(p);
     }
   }
   return out;
 }
 
+/** Why no project is shown, for the welcome view. */
+export function idleState(): PanelState {
+  if (readSettings().projectFolder) {
+    return 'badSetting';
+  }
+  return (vscode.workspace.workspaceFolders ?? []).length ? 'none' : 'noFolder';
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<PanelApi> {
   const log = vscode.window.createOutputChannel('ATRIO');
   context.subscriptions.push(log);
-  const roots = await findRoots();
+  const welcome: vscode.TreeDataProvider<never> = { getChildren: () => [], getTreeItem: (e) => e };
+  context.subscriptions.push(vscode.window.registerTreeDataProvider('atrio.welcome', welcome));
+  const roots = await findRoots(context.workspaceState.get<string>(PICKED_KEY));
   const remembered = context.workspaceState.get<string>(ROOT_KEY);
   const root = roots.includes(remembered ?? '') ? remembered : roots[0];
 
   const api: PanelApi = {
     root,
+    state: 'none',
     refresh: async () => undefined,
     snapshot: () => undefined,
     sidebarData: () => undefined,
     mainData: () => undefined,
     mainTab: () => undefined,
+    mainFocus: () => undefined,
+    openTab: () => undefined,
     statusText: () => undefined,
     setDeliveryUi: () => undefined,
     steps: () => undefined,
   };
 
+  const reload = async (message: string) => {
+    const now = 'Reload the window';
+    if ((await vscode.window.showInformationMessage(message, now)) === now) {
+      void vscode.commands.executeCommand('workbench.action.reloadWindow');
+    }
+  };
+
+  /** Pick a folder; if it is an ATRIO project, show it (open it when no folder is open, else remember it here). */
+  const chooseProjectFolder = async (): Promise<void> => {
+    const got = await vscode.window.showOpenDialog({
+      canSelectFolders: true,
+      canSelectFiles: false,
+      canSelectMany: false,
+      openLabel: 'Show this project',
+      title: 'Choose the ATRIO project folder: the one that holds .claude and board',
+    });
+    const dir = got?.[0]?.fsPath;
+    if (!dir) {
+      return;
+    }
+    if (!(await isProject(dir))) {
+      const below = await projectsBelow(dir);
+      if (below.length !== 1) {
+        void vscode.window.showWarningMessage(
+          `${path.basename(dir)} holds no ATRIO project: none of ${MARKERS.join(', ')} is in it${below.length ? `, and ${below.length} folders below it do` : ''}. Choose the folder that holds .claude and board.`,
+        );
+        return;
+      }
+      return pickFolder(below[0]);
+    }
+    return pickFolder(dir);
+  };
+  const pickFolder = async (dir: string): Promise<void> => {
+    log.appendLine(`[panel] project folder chosen: ${dir}`);
+    if (!(vscode.workspace.workspaceFolders ?? []).length) {
+      await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dir));
+      return;
+    }
+    await context.workspaceState.update(PICKED_KEY, canonicalPath(dir));
+    await context.workspaceState.update(ROOT_KEY, canonicalPath(dir));
+    if (canonicalPath(dir) !== root) {
+      await reload(`The panel shows ${path.basename(dir)} after a reload.`);
+    }
+  };
+
   context.subscriptions.push(
     vscode.commands.registerCommand('atrio.showLog', () => log.show()),
+    vscode.commands.registerCommand('atrio.chooseProjectFolder', () => chooseProjectFolder()),
     vscode.commands.registerCommand('atrio.selectProject', async () => {
-      const all = await findRoots();
+      const all = await findRoots(context.workspaceState.get<string>(PICKED_KEY));
       if (!all.length) {
-        void vscode.window.showInformationMessage('No folder in this window holds an ATRIO project (.claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md).');
+        await chooseProjectFolder();
         return;
       }
       const got = await vscode.window.showQuickPick(
@@ -90,31 +182,50 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
       );
       if (got && got.root !== root) {
         await context.workspaceState.update(ROOT_KEY, got.root);
-        const reload = 'Reload the window';
-        if ((await vscode.window.showInformationMessage(`The panel shows ${got.label} after a reload.`, reload)) === reload) {
-          void vscode.commands.executeCommand('workbench.action.reloadWindow');
-        }
+        await reload(`The panel shows ${got.label} after a reload.`);
       }
     }),
   );
 
   if (!root) {
-    log.appendLine('[panel] no ATRIO project in this window; the panel stays idle.');
+    const state = idleState();
+    api.state = state;
+    log.appendLine(`[panel] no ATRIO project in this window (${state}); the sidebar says so and offers to open or choose one.`);
     void vscode.commands.executeCommand('setContext', 'atrio.active', false);
-    const idle = () => void vscode.window.showInformationMessage('No folder in this window holds an ATRIO project, so the ATRIO panel has nothing to show.');
-    for (const c of ['openMap', 'openTimeline', 'openRole', 'openCeoPage', 'refresh', 'prepareReset', 'saveBeforeReset', 'safeReset', 'messageRole', 'chooseWindow', 'forgetWindows']) {
+    void vscode.commands.executeCommand('setContext', 'atrio.state', state);
+    const idle = async () => {
+      const choose = 'Choose the project folder';
+      if ((await vscode.window.showInformationMessage('No ATRIO project is open in this window, so the panel has nothing to show.', choose)) === choose) {
+        await chooseProjectFolder();
+      }
+    };
+    context.subscriptions.push(vscode.commands.registerCommand('atrio.help', () => pickHelp(String(context.extension?.packageJSON?.version ?? 'unknown'), log)));
+    for (const c of ['openMap', 'openTimeline', 'openBoard', 'openRole', 'openCeoPage', 'openDecisions', 'refresh', 'prepareReset', 'saveBeforeReset', 'safeReset', 'messageRole', 'chooseWindow', 'forgetWindows']) {
       context.subscriptions.push(vscode.commands.registerCommand(`atrio.${c}`, idle));
     }
+    // A folder added to the window later may be the project: offer to show it.
+    context.subscriptions.push(
+      vscode.workspace.onDidChangeWorkspaceFolders(async () => {
+        const now = await findRoots(context.workspaceState.get<string>(PICKED_KEY));
+        void vscode.commands.executeCommand('setContext', 'atrio.state', now.length ? 'none' : idleState());
+        if (now.length) {
+          await reload(`${path.basename(now[0])} is an ATRIO project. The panel shows it after a reload.`);
+        }
+      }),
+    );
     return api;
   }
 
   log.appendLine(`[panel] showing ${root}${roots.length > 1 ? ` (one of ${roots.length} projects; "Select project" switches)` : ''}`);
+  api.state = 'active';
   void vscode.commands.executeCommand('setContext', 'atrio.active', true);
+  void vscode.commands.executeCommand('setContext', 'atrio.state', 'active');
   const model = new PanelModel({ root, log, projects: roots.length });
   void vscode.commands.executeCommand('setContext', 'atrio.manyProjects', roots.length > 1);
   const deliverer = new Deliverer(context.workspaceState, log);
   const steps = new ResetSteps(model, deliverer, log);
   const controller = new Controller(model, steps, deliverer, log);
+  controller.extVersion = String(context.extension?.packageJSON?.version ?? 'unknown');
   const sidebar = new SidebarProvider(context.extensionUri, model, steps, controller);
   const main = new MainPanel(context.extensionUri, model, steps, controller);
   const status = new StatusBar(model);
@@ -147,6 +258,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   context.subscriptions.push(
     vscode.commands.registerCommand('atrio.openMap', () => main.show('map')),
     vscode.commands.registerCommand('atrio.openTimeline', () => main.show('timeline')),
+    vscode.commands.registerCommand('atrio.openBoard', () => main.show('board')),
+    vscode.commands.registerCommand('atrio.openDecisions', () => main.show('ceo')),
+    vscode.commands.registerCommand('atrio.help', () => main.show('help')),
     vscode.commands.registerCommand('atrio.openRole', async (seat?: unknown) => {
       const s = await pickSeat('Open which role?', seat);
       if (s) {
@@ -192,6 +306,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   api.sidebarData = () => sidebar.lastPosted;
   api.mainData = () => main.lastPosted;
   api.mainTab = () => (main.isOpen ? main.currentTab : undefined);
+  api.mainFocus = () => main.lastFocus;
+  api.openTab = (tab, focus) => main.show(tab, focus);
   api.statusText = () => status.item.text;
   api.setDeliveryUi = (ui) => {
     deliverer.ui = ui;

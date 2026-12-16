@@ -3,10 +3,11 @@
 
 import * as path from 'path';
 import { readActivity } from './activity';
-import { readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile } from './board';
+import { readBacklog, readBriefs, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { isRecord, readJson, readText } from './fsutil';
 import { MachinePaths, newestForRole, readGauge } from './gauge';
 import { worktrees } from './git';
+import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
 import { readSeats, Seat } from './seats';
@@ -52,6 +53,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
+  const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
 
@@ -79,6 +81,9 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     activityNote = 'This folder is not trusted, so the panel runs no git command and the activity map is empty. Trust the folder to see it.';
   }
 
+  const dates = opts.trusted ? await safe(() => readBoardDates(opts.root), undefined, warnings, 'board dates') : undefined;
+  const board = buildBoard(briefs, backlog.rows ?? [], now, dates);
+
   const states = roles.map((r) => ({ role: r.label, state: r.state }));
   let timeline = fromBoard(now, briefs, needs, states);
   if (opts.roadmapFile) {
@@ -105,10 +110,12 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     trusted: opts.trusted,
     roles,
     needs,
+    glossary,
     briefs,
     backlog: backlog.items.slice(0, opts.backlogTop),
     backlogTotal: backlog.total,
     backlogAccepted: backlog.accepted,
+    board,
     activity,
     activityNote,
     timeline,

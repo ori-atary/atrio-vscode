@@ -5,7 +5,8 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BriefView, NeedItem, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
+import { summarise } from './summary';
 
 const MAX_BRIEFS = 400;
 
@@ -68,6 +69,34 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   const dec = decisionsForCeo(text);
   if (dec) {
     brief.decisionsForCeo = dec;
+    const items = decisionItems(text);
+    if (items.length > 1) {
+      brief.decisionItems = items;
+    }
+  }
+  const short = labelled(text, /The short version/i);
+  if (short && !/^<.*>$/.test(short.raw.trim())) {
+    brief.short = plain(short.raw, 600);
+    brief.shortSrc = { file: rel(root, file), line: short.line };
+  }
+  const defs = labelled(text, /Definitions/i);
+  if (defs && !/^<.*>$/.test(defs.raw.trim())) {
+    brief.definitions = definitionsOf(defs);
+  }
+  const items = briefItems(head?.text ?? '', fm.fields);
+  if (items.length) {
+    brief.items = items;
+  }
+  const budget = briefBudget(text, fm.fields);
+  if (budget) {
+    brief.budget = budget;
+  }
+  if (accepted) {
+    const on = acceptance(text);
+    if (on) {
+      brief.acceptedOn = on.date;
+      brief.acceptSrc = { file: rel(root, file), line: on.line };
+    }
   }
   const laneFile = path.join(path.dirname(file), id, 'lanes.md');
   const lanesText = await readText(laneFile);
@@ -107,13 +136,21 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const items = state ? bullets(state.body) : [];
     const latest = items[items.length - 1];
     const merged = all.some((x) => /^Merged\b/i.test(x.heading) || /^Report\b/i.test(x.heading));
+    const rep = all.find((x) => /^Report\b/i.test(x.heading));
+    if (rep) {
+      const costLine = rep.body.find((l) => /^\s*[-*]?\s*\*\*Cost:?\*\*:?/i.test(l.text));
+      const cost = costLine ? plain(costLine.text.replace(/^\s*[-*]?\s*\*\*Cost:?\*\*:?\s*/i, ''), 160) : undefined;
+      brief.report = { cost: cost && !/^<.*>$/.test(cost) ? cost : undefined, src: { file: lf, line: rep.line } };
+    }
     // A state bullet labelled with a lane ("**I:** merged ...", "Lane I: ...") names that lane too.
     // Also "R1 sums: merged": a short lane code with a digit, then up to three words naming it.
     const LABEL = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
     const NAMED = /^\*{0,2}(?:Lane\s+)?([A-Z]{1,3}\d{1,3})(?:\s+[a-z][\w-]*){1,3}\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+    // A dated bullet ("2026-12-15: **C1:** merged") is labelled after its date.
     const labelMatch = (t: string) => {
-      const m = LABEL.exec(t) ?? NAMED.exec(t);
-      return m && !/^\d{3,}/.test(m[1]) ? m : undefined;
+      const u = stripDate(t);
+      const m = LABEL.exec(u) ?? NAMED.exec(u);
+      return m && !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? m : undefined;
     };
     const labelOf = (t: string) => labelMatch(t)?.[1];
     for (const b of items) {
@@ -130,7 +167,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const useHead = head && (!mine || head.line > mine.line);
       brief.lanes.push({
         name,
-        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? mine.text.slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
+        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
@@ -144,8 +181,104 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   return brief;
 }
 
+/** The brief's budget: a grant in its frontmatter, or the sentence of "Status and authority" that names one. */
+export function briefBudget(text: string, fields: Record<string, string>): string | undefined {
+  for (const k of ['budget', 'grant', 'grant_tokens']) {
+    if (fields[k] && !/^<.*>$/.test(fields[k])) {
+      return plain(fields[k], 120) + (k === 'grant_tokens' && /^\d[\d.,]*[kKmM]?$/.test(fields[k].trim()) ? ' tokens' : '');
+    }
+  }
+  const s = labelled(text, /Status and authority/i);
+  if (!s || /^<.*>$/.test(s.raw.trim())) {
+    return undefined;
+  }
+  const hit = sentencesOf(plain(s.raw, 2000)).find((x) => /\b(budget|grant(ed)?)\b/i.test(x) && !/Not authorised/i.test(x));
+  return hit ? plain(hit, 200) : undefined;
+}
+
+/** The date of the CTO's acceptance: on the acceptance heading or on the line that says accepted. */
+export function acceptance(text: string): { date: string; line: number } | undefined {
+  const DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
+  const sec = sections(text).find((s) => /^(product acceptance|accepted|acceptance)\b/i.test(s.heading));
+  if (sec) {
+    const m = DATE.exec(sec.heading);
+    if (m) {
+      return { date: m[1], line: sec.line };
+    }
+    for (const l of sec.body) {
+      const d = DATE.exec(l.text);
+      if (d) {
+        return { date: d[1], line: l.line };
+      }
+    }
+  }
+  for (const l of lines(text)) {
+    if (/\*\*accepted\b/i.test(l.text)) {
+      const d = DATE.exec(l.text);
+      if (d) {
+        return { date: d[1], line: l.line };
+      }
+    }
+  }
+  return undefined;
+}
+
 function stripDate(t: string): string {
   return t.replace(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?(?:,?\s*\w+)?\s*:\s*/, '');
+}
+
+/** A bold-labelled paragraph ("**The short version.** ..."), with its continuation lines. */
+export function labelled(text: string, label: RegExp): { raw: string; line: number; lines: { text: string; line: number }[] } | undefined {
+  const ls = lines(text);
+  const re = new RegExp('^\\*\\*(?:' + label.source + ')\\.?\\*\\*\\.?\\s*(.*)$', 'i');
+  for (let i = 0; i < ls.length; i++) {
+    const m = re.exec(ls[i].text);
+    if (!m) {
+      continue;
+    }
+    const out = [{ text: m[1], line: ls[i].line }];
+    for (let j = i + 1; j < ls.length && ls[j].text.trim() !== '' && !/^\*\*[^*]+\*\*/.test(ls[j].text) && !/^#/.test(ls[j].text); j++) {
+      out.push({ text: ls[j].text, line: ls[j].line });
+    }
+    return { raw: out.map((l) => l.text.trim()).join(' ').trim(), line: ls[i].line, lines: out };
+  }
+  return undefined;
+}
+
+/** "Decisions for the CEO" written as a list: one item per decision. */
+export function decisionItems(text: string, label: RegExp = /Decisions for the CEO/i): { text: string; line: number }[] {
+  const l = labelled(text, label);
+  if (!l) {
+    return [];
+  }
+  const out: { text: string; line: number }[] = [];
+  for (const x of l.lines) {
+    const m = /^\s*(?:[-*]|\d+[.)])\s+(.*)$/.exec(x.text);
+    if (m) {
+      out.push({ text: m[1], line: x.line });
+    } else if (out.length && x.text.trim()) {
+      out[out.length - 1].text += ' ' + x.text.trim();
+    }
+  }
+  return out.map((o) => ({ text: plain(o.text, 600), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
+}
+
+/** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
+function definitionsOf(l: { raw: string; lines: { text: string; line: number }[] }): { term: string; meaning: string; line: number }[] {
+  const out: { term: string; meaning: string; line: number }[] = [];
+  const take = (s: string, line: number) => {
+    const m = /^\s*(?:[-*]\s+)?\**([^:*]{1,60}?)\**\s*(?::|\s[-–—]\s)\s*(.{3,})$/.exec(s);
+    if (m) {
+      out.push({ term: plain(m[1], 60), meaning: plain(m[2], 300), line });
+    }
+  };
+  const lineOf = (s: string) => (l.lines.find((x) => x.text.includes(s.trim().slice(0, 20))) ?? l.lines[0]).line;
+  const items = decisionItems('**Definitions.**\n' + l.lines.map((x) => x.text).join('\n'), /Definitions/i);
+  const chunks = items.length ? items.map((i) => i.text) : l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/);
+  for (const c of chunks) {
+    take(c, lineOf(c));
+  }
+  return out.slice(0, 40);
 }
 
 export function decisionsForCeo(text: string): { text: string; line: number } | undefined {
@@ -175,6 +308,8 @@ export interface Backlog {
   total: number;
   /** Rows the CTO marked accepted (a measured cost written beside the estimate), which stay on the backlog. */
   accepted?: number;
+  /** Every ranked row, accepted ones included, with the template's fields, for the Board. */
+  rows?: BacklogRow[];
 }
 
 /** The backlog's ranked rows, in the order the CTO wrote them (STANDARD §13: the file is in rank order). */
@@ -200,6 +335,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
     return level;
   };
   const items: BacklogItem[] = [];
+  const rows: BacklogRow[] = [];
   let accepted = 0;
   for (const t of tables(text)) {
     const h = t.header.map((x) => plain(x).toLowerCase());
@@ -209,6 +345,11 @@ export async function readBacklog(root: string): Promise<Backlog> {
     const iSize = h.findIndex((x) => x === 'size');
     // ATRIO's backlog keeps an accepted item with its measured cost beside the estimate (STANDARD §10).
     const iMeasured = h.findIndex((x) => /^measured\b/.test(x));
+    const iClass = h.findIndex((x) => x === 'class');
+    const iBrief = h.findIndex((x) => x === 'brief');
+    const iCentral = h.findIndex((x) => /^estimate\b.*central|^central\b/.test(x));
+    const iBuffered = h.findIndex((x) => /^estimate\b.*buffer|^buffered\b/.test(x));
+    const iEstimate = iCentral < 0 ? h.findIndex((x) => /^estimate\b/.test(x)) : -1;
     if (iItem < 0 || isUnranked(t.line)) {
       continue;
     }
@@ -219,11 +360,28 @@ export async function readBacklog(root: string): Promise<Backlog> {
         continue;
       }
       const measured = plain(cell(iMeasured), 40);
-      if ((measured && !/^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(measured)) || /^\s*~~.*~~\s*$/.test(raw)) {
+      const empty = (v: string) => !v || /^[-\u2013\u2014]$|^<.*>$|^n\/?a$/i.test(v);
+      const bold = /\*\*([^*]+)\*\*/.exec(raw);
+      const isAcc = !empty(measured) || /^\s*~~.*~~\s*$/.test(raw);
+      const cited = ownBrief(raw, iBrief >= 0 ? cell(iBrief) : '');
+      const central = plain(cell(iCentral >= 0 ? iCentral : iEstimate), 40);
+      const buffered = plain(cell(iBuffered), 40);
+      rows.push({
+        num: plain(cell(iNum), 20),
+        level: (plain(cell(iP), 8) || levelAt(t.line)).toUpperCase(),
+        title: (bold ? plain(bold[1], 160) : firstSentence(raw.replace(/~~/g, ''), 160)).replace(/[:.]\s*$/, ''),
+        size: plain(cell(iSize), 12),
+        cls: empty(plain(cell(iClass), 30)) ? undefined : plain(cell(iClass), 30),
+        estimate: empty(central) && empty(buffered) ? undefined : { central: empty(central) ? undefined : central, buffered: empty(buffered) ? undefined : buffered },
+        measured: empty(measured) ? undefined : measured,
+        briefId: cited ? cited[1] : undefined,
+        accepted: isAcc,
+        src: { file: f, line: r.line },
+      });
+      if (isAcc) {
         accepted++;
         continue;
       }
-      const bold = /\*\*([^*]+)\*\*/.exec(raw);
       items.push({
         num: plain(cell(iNum), 20),
         level: (plain(cell(iP), 8) || levelAt(t.line)).toUpperCase(),
@@ -233,7 +391,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
       });
     }
   }
-  return { items, total: items.length, accepted, inFlight: inFlightList(text) };
+  return { items, total: items.length, accepted, inFlight: inFlightList(text), rows };
 }
 
 /** The brief ids listed under "**In flight:**", up to the next bold label or heading. */
@@ -326,7 +484,8 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       if (/^<.*>$/.test(b.text.trim())) {
         continue;
       }
-      add({ id: `board:${b.line}`, question: plain(b.text, 300), askRole: 'cto', src: { file: rel(root, boardFile), line: b.line } });
+      const q = plain(b.text, 600);
+      add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs }) });
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -334,11 +493,15 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
       asked.push(b.id);
-      add({
-        id: `brief:${b.id}`,
-        question: `Brief ${b.id}: ${b.decisionsForCeo.text}`,
-        askRole: 'cto',
-        src: { file: b.src.file, line: b.decisionsForCeo.line },
+      const items = b.decisionItems ?? [b.decisionsForCeo];
+      items.forEach((d, i) => {
+        add({
+          id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
+          question: `Brief ${b.id}: ${d.text}`,
+          askRole: 'cto',
+          src: { file: b.src.file, line: d.line },
+          summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+        });
       });
     }
   }
@@ -352,7 +515,8 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         // A sentence about a brief whose question is listed from the brief itself says the same thing again.
         const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
         if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
-          add({ id: `cto:${item.line}:${n}`, question: asQuestion(plain(sentence, 280)), detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line } });
+          const q = asQuestion(plain(sentence, 280));
+          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs }) });
           n++;
         }
       }
@@ -438,4 +602,94 @@ export function briefOrder(a: BriefView, b: BriefView): number {
   const na = Number(/-(\d+)$/.exec(a.id)?.[1] ?? 0);
   const nb = Number(/-(\d+)$/.exec(b.id)?.[1] ?? 0);
   return na - nb || a.id.localeCompare(b.id);
+}
+
+/**
+ * The project's glossary: board/GLOSSARY.md where the project keeps one ("**Term**: meaning" items, or a table of
+ * term and meaning), then the Definitions of the briefs in flight. ATRIO 2.6 has no glossary file of its own; the
+ * file is the one a request to the CTO proposes, and the panel reads it the day it exists.
+ */
+export async function readGlossary(root: string, briefs: BriefView[]): Promise<GlossaryTerm[]> {
+  const out: GlossaryTerm[] = [];
+  const seen = new Set<string>();
+  const add = (term: string, meaning: string, src: { file: string; line?: number }) => {
+    const k = term.toLowerCase();
+    if (term && meaning && !seen.has(k) && out.length < 200) {
+      seen.add(k);
+      out.push({ term, meaning: meaning.charAt(0).toUpperCase() + meaning.slice(1), src });
+    }
+  };
+  for (const name of ['board/GLOSSARY.md', 'docs/glossary.md', 'GLOSSARY.md']) {
+    const file = path.join(root, ...name.split('/'));
+    const text = await readText(file, 256 * 1024);
+    if (text === null) {
+      continue;
+    }
+    const r = rel(root, file);
+    for (const tb of tables(text)) {
+      for (const row of tb.rows) {
+        if (row.cells.length >= 2 && !/^term$/i.test(row.cells[0].trim())) {
+          add(plain(row.cells[0], 60), plain(row.cells[1], 400), { file: r, line: row.line });
+        }
+      }
+    }
+    for (const l of lines(text)) {
+      const m = /^\s*[-*]\s+\*\*([^*]{1,60})\*\*\s*[:.\-–—]?\s*(.{3,})$/.exec(l.text) ?? /^\s*[-*]\s+([^:]{1,60}):\s+(.{3,})$/.exec(l.text);
+      if (m && !/^<.*>$/.test(m[2].trim())) {
+        add(plain(m[1], 60), plain(m[2], 400), { file: r, line: l.line });
+      }
+    }
+    break;
+  }
+  for (const b of briefs.filter(inFlight)) {
+    for (const d of b.definitions ?? []) {
+      add(d.term, d.meaning, { file: b.src.file, line: d.line });
+    }
+  }
+  return out;
+}
+
+
+const BRIEF_ID = '[a-z][a-z0-9]*-\\d{8}-\\d+';
+
+/**
+ * The brief a backlog row says does it: a Brief column, "(brief <id>)" or "(brief <id>, accepted)", or the id alone in
+ * brackets at the end of the item. Any other id in the row is a reference, such as the brief a finding came from.
+ */
+export function ownBrief(item: string, briefCell: string): RegExpExecArray | null {
+  const col = new RegExp('^`?(' + BRIEF_ID + ')`?$').exec(plain(briefCell, 80));
+  if (col) {
+    return col;
+  }
+  return (
+    new RegExp('\\(brief\\s+`?(' + BRIEF_ID + ')`?(?:\\s*,\\s*(?:accepted|in flight|in review|merged|held|blocked|done|reported))?\\s*\\)', 'i').exec(item) ??
+    new RegExp('\\(`?(' + BRIEF_ID + ')`?\\)\\s*\\**\\s*$').exec(item.trim())
+  );
+}
+
+/**
+ * The backlog items a brief says it does. Only the brief's own claim counts: a frontmatter list (`backlog: [1, 1b]`,
+ * `item: 33`, `items: 3, 4`) or "backlog item(s) N" in its title. An id named in a backlog row is often only where a
+ * finding came from, so the row's mention alone does not tie it to the brief.
+ */
+export function briefItems(heading: string, fields: Record<string, string>): string[] {
+  const out: string[] = [];
+  const add = (v: string) => {
+    for (const m of v.matchAll(/(?:^|[\s\[,(#])#?([A-Za-z]{0,6}-?\d{1,5}[a-z]?)(?=$|[\s\],).;:])/g)) {
+      if (!out.includes(m[1])) {
+        out.push(m[1]);
+      }
+    }
+  };
+  for (const k of ['backlog', 'item', 'items', 'backlog_item', 'backlog_items']) {
+    if (fields[k]) {
+      add(' ' + fields[k].replace(/[\[\]]/g, ' '));
+    }
+  }
+  const t = /\bbacklog items?\s+((?:#?[A-Za-z]{0,6}-?\d{1,5}[a-z]?(?:\s*(?:,|and|&)\s*)?)+)/i.exec(heading);
+  if (t) {
+    add(' ' + t[1].replace(/\band\b|&/g, ','));
+  }
+  // "(backlog item 74, P0)": the level beside the number is not an item.
+  return out.filter((x) => !/^p\d$/i.test(x)).slice(0, 20);
 }

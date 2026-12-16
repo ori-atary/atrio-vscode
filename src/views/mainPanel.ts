@@ -16,6 +16,10 @@ export class MainPanel implements vscode.Disposable {
   private readonly subs: vscode.Disposable[] = [];
   private panelSubs: vscode.Disposable[] = [];
   private tab = 'map';
+  /** A Board card to bring into view, sent with the tab until the page says it has shown it. */
+  private focus: string | undefined;
+  /** The last card asked to be brought into view (for the tests). */
+  lastFocus: string | undefined;
   lastPosted: ViewData | undefined;
 
   constructor(
@@ -29,7 +33,7 @@ export class MainPanel implements vscode.Disposable {
       steps.onDidChange(() => this.post()),
       controller.onDidExplain((x) => void this.panel?.webview.postMessage({ type: 'explanation', data: x })),
     );
-    controller.openTab = (tab) => this.show(tab);
+    controller.openTab = (tab, focus) => this.show(tab, focus);
   }
 
   get isOpen(): boolean {
@@ -40,8 +44,9 @@ export class MainPanel implements vscode.Disposable {
     return this.tab;
   }
 
-  show(tab: string): void {
+  show(tab: string, focus?: string): void {
     this.tab = tab;
+    this.focus = focus;
     if (!this.panel) {
       const panel = vscode.window.createWebviewPanel(MainPanel.viewType, 'ATRIO', vscode.ViewColumn.Active, this.options());
       this.attach(panel);
@@ -79,6 +84,7 @@ export class MainPanel implements vscode.Disposable {
       panel.webview.onDidReceiveMessage((m) => {
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'tabShown' && typeof (m as { tab?: unknown }).tab === 'string') {
           this.tab = (m as { tab: string }).tab;
+          this.focus = undefined;
           return;
         }
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'ready') {
@@ -121,7 +127,10 @@ export class MainPanel implements vscode.Disposable {
       return;
     }
     this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects);
-    void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab } : { type: 'data', data: this.lastPosted });
+    void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab, focus: this.focus } : { type: 'data', data: this.lastPosted });
+    if (withTab && this.focus) {
+      this.lastFocus = this.focus;
+    }
   }
 
   dispose(): void {

@@ -31,16 +31,38 @@ async function runOn(version: string, executable?: string): Promise<void> {
   }
 }
 
+/** A window whose folder holds no ATRIO project: the extension must still start and say so. */
+async function runIdle(version: string, executable?: string): Promise<void> {
+  const workspace = tmp('empty');
+  const userData = tmp('userdata');
+  try {
+    await runTests({
+      ...(executable ? { vscodeExecutablePath: executable } : { version }),
+      extensionDevelopmentPath: path.resolve(__dirname, '..', '..', '..'),
+      extensionTestsPath: path.resolve(__dirname, 'suite', 'index'),
+      launchArgs: [workspace, '--disable-extensions', '--disable-workspace-trust', '--user-data-dir', userData, '--skip-welcome', '--skip-release-notes', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
+      extensionTestsEnv: { ATRIO_VSCODE_TEST_SUITE: 'idle' },
+    });
+  } finally {
+    cleanup(workspace, userData);
+  }
+}
+
+async function both(version: string, executable?: string): Promise<void> {
+  await runOn(version, executable);
+  await runIdle(version, executable);
+}
+
 async function main(): Promise<void> {
   const installed = process.env.VSCODE_EXECUTABLE_PATH;
   if (installed) {
-    await runOn('installed', installed);
+    await both('installed', installed);
     return;
   }
   const first = process.env.VSCODE_TEST_VERSION ?? '1.94.0';
-  await runOn(first);
+  await both(first);
   if (process.env.ATRIO_VSCODE_TEST_BOTH === '1' && first !== 'stable') {
-    await runOn('stable');
+    await both('stable');
   }
 }
 

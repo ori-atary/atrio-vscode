@@ -2,12 +2,76 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### A shorter sidebar and a denser Board
+
+- One decision open at a time in the sidebar: opening one folds the others, and folded ones are plain rows.
+- The Organisation block shows a role's reset buttons only when it nears its notice line or has handed over;
+  otherwise one link opens them. Safe reset hides in the sidebar while its setting is off. With no seat file on the
+  machine, the roles are one line each.
+- The sidebar no longer repeats the view's own Map, Board, refresh and help buttons; the ATRIO version moves to its
+  footer.
+- Board cards are two lines while closed, with the dates in the details; brief ids drop the project prefix.
+
+### The Board reads ATRIO's own board; the sidebar opens it; a calmer Needs you
+
+- A backlog row is tied to a brief only when the record says that brief does it (a Brief column, `(brief <id>)`, or
+  the brief naming the item in its frontmatter or title). Before, any brief id in a row moved it, so on ATRIO's own
+  board a row that cited the brief a finding came from was shown as done, and a brief cited by several rows showed
+  more than once. Now each row is one card, keeps its own id and title, and names its brief in its details.
+- An empty Backlog column says why, and the panel's log lists how the board was read.
+- Clicking a Backlog or In flight item in the sidebar opens the Board on its card, opened and marked, instead of
+  the backlog file's line. A redraw keeps where each column was scrolled.
+- In the sidebar each decision waiting on you is one line until you open it, with Expand all and Collapse all; the
+  panel remembers which you opened. The count and the card edge use the theme's own accent, not the warning colour.
+- The editor tabs no longer start with a hexagon.
+- After a design review: a decision with no feature named takes its headline from its first sentence, with an
+  "inferred" tag, not a note about where it came from; an empty "So what" is left out.
+- The Board opens in rank order, the same order as the sidebar; one ring marks the card a click opened.
+- Sidebar rows, timeline rows and map nodes work from the keyboard (Tab, then Enter or Space), with labels for
+  screen readers.
+- Calmer colours: priority and stage text stays in the normal text colour, with the colour on the border; footnote
+  marks are muted.
+
+### Board, Help, and a shorter sidebar
+
+- A Board tab in the middle of the window: Backlog, In progress (with its stage in the work cycle) and Done, each
+  scrolling on its own, newest first or by rank, with a filter. A row shows the task's id; opened, it shows what the
+  task was given and what it took, in tokens, and its calendar days from brief to acceptance, with links to the brief,
+  the lane file, the report and the backlog line. It only reads. Dates ATRIO 2.6 does not record are taken from git
+  and marked as such.
+- A Help tab (the `?` button): common questions, tips, and buttons to report a bug or ask for help in this
+  extension's GitHub issues, plus one that copies the versions and the system for a report.
+- The sidebar is the short version: each list shows its first four items with a count such as "4 of 6"; the sidebar's Backlog counts the same items as the Board's, and the count
+  opens the full tab. New commands open the Board, the decisions waiting on you, and Help.
+
 ### One logo
 
 - The extension uses ATRIO's three-people logo: the full logo as the Marketplace icon, and a one-colour cut of it
   (the lead and arc over the trio) in the activity bar, the sidebar view and the panel's tab. The placeholder
   hexagon is gone.
 - Publisher is `atriostandard`, so the extension's ID is `atriostandard.atrio-vscode`.
+
+### Decisions as an executive summary
+
+- Each decision waiting on you shows the feature and its effect on top, then What, So what and Now what, with the
+  options as buttons and the recommended one marked; the record's full text folds away under Details. Where ATRIO
+  2.6 has no labelled field for a part, it is cut from the record's words and marked with `*`.
+- You answer right under the question, in the sidebar and on the CEO page: pick an option or type your own words.
+  The confirmation that shows the whole text opens in the middle of the window, not at its top edge.
+- A brief that lists several decisions shows each one on its own.
+- A project glossary (`board/GLOSSARY.md` or `docs/glossary.md`, and the in-flight briefs' Definitions) is read, never
+  written: its terms are underlined in decisions with their meaning on hover, and listed on the CEO page.
+- `atrio.grillMe` (off by default) adds Grill me first: the role that asked questions you on the decision before you
+  answer, through the same confirmation as any message.
+
+### The ATRIO icon always shows
+
+- The extension starts in every window, so its icon is in the activity bar even when no ATRIO project is open (it
+  was hidden then, which looked like a failed install).
+- With no project, the sidebar says why, with buttons to open the project folder, choose it, or show the log. A
+  chosen folder is remembered for the window; no settings file is written.
+- A window opened on the folder above the repo finds the project one level below it.
+- The integration suite also runs in a window with no project, on Windows and Linux.
 
 ### Second live run: a pseudo organisation
 

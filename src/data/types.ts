@@ -114,6 +114,29 @@ export interface NeedItem {
   src: Source;
   /** Read out of a state file's prose, not a record of a decision; the view says so. */
   inferred?: boolean;
+  /** The CEO's executive summary of it (feature and effect; What, So what, Now what). */
+  summary?: NeedSummary;
+}
+
+export interface NeedSummary {
+  /** The brief the decision belongs to: its one-line outcome as the feature's name, its short version as the effect. */
+  feature?: { name: string; impact?: string; briefId: string; src: Source };
+  /** What: the question itself. */
+  what: string;
+  /** So what: why it matters, in the record's own words. */
+  soWhat?: string;
+  /** Now what: the options, the recommended one marked. Empty for an open question. */
+  options: { label: string; recommended: boolean }[];
+  /** The record's default or recommendation, as written. */
+  recommendation?: string;
+  /** The parts cut from free words rather than read from a labelled field; the view marks them. */
+  derived: ('feature' | 'what' | 'soWhat' | 'options')[];
+}
+
+export interface GlossaryTerm {
+  term: string;
+  meaning: string;
+  src: Source;
 }
 
 export interface LaneItem {
@@ -137,9 +160,72 @@ export interface BriefView {
   /** Latest dated line of the lane file's state section. */
   latest?: { text: string; line: number };
   decisionsForCeo?: { text: string; line: number };
+  /** Each decision in "Decisions for the CEO", when the brief lists more than one. */
+  decisionItems?: { text: string; line: number }[];
+  /** "The short version": what the CEO gets and why now. */
+  short?: string;
+  shortSrc?: Source;
+  /** The full form's "Definitions": each word the brief uses in a fixed sense. */
+  definitions?: { term: string; meaning: string; line: number }[];
   /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
   listed?: boolean;
+  /** The budget as the brief states it: its grant in frontmatter, or the sentence of "Status and authority" naming it. */
+  budget?: string;
+  /** The backlog items the brief says it does: its frontmatter's backlog or item(s) list, or "(backlog item N)" in its title. */
+  items?: string[];
+  /** The date of the CTO's acceptance, as the acceptance part writes it. */
+  acceptedOn?: string;
+  acceptSrc?: Source;
+  /** The TL's report in the lane file (engineering acceptance), with its "Cost:" line where it has one. */
+  report?: { cost?: string; src: Source };
   src: Source;
+}
+
+/** One row of the backlog, accepted rows included, with the fields ATRIO 2.6's backlog template names. */
+export interface BacklogRow {
+  num: string;
+  level: string;
+  title: string;
+  size: string;
+  cls?: string;
+  estimate?: { central?: string; buffered?: string };
+  measured?: string;
+  /** The brief that does the row, when the row says so: a Brief column, "(brief <id>)", or the id alone in brackets at its end. */
+  briefId?: string;
+  accepted: boolean;
+  src: Source;
+}
+
+export type BoardColumn = 'backlog' | 'progress' | 'done';
+
+/** One card on the Board: a backlog row (with the brief that does it, when one says so), or a brief no row names. */
+export interface BoardCard {
+  /** The brief that does this item, when the record names one. */
+  brief?: string;
+  key: string;
+  /** The backlog row's id, or the brief id for a brief no row names. */
+  id: string;
+  title: string;
+  column: BoardColumn;
+  /** Where it stands in ATRIO's work cycle (STANDARD §14): ranked, briefed, in flight, blocked, held, merged, reported, accepted. */
+  stage: string;
+  level?: string;
+  size?: string;
+  cls?: string;
+  /** What it was given: the backlog's estimate (central, buffered), or the brief's budget. */
+  budget?: string;
+  /** What it took: the measured cost the backlog or the report records. */
+  measured?: string;
+  /** When it entered: the brief's date, or the day the backlog line was written (from git). */
+  opened?: string;
+  openedFrom?: 'record' | 'git';
+  /** When the CTO accepted it. */
+  closed?: string;
+  closedFrom?: 'record' | 'git';
+  /** Calendar days from opened to closed, or to today while it is open. */
+  days?: number;
+  src: Source;
+  links: { label: string; src: Source }[];
 }
 
 export interface BacklogItem {
@@ -215,11 +301,15 @@ export interface Snapshot {
   trusted: boolean;
   roles: RoleView[];
   needs: NeedItem[];
+  /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
+  glossary: GlossaryTerm[];
   briefs: BriefView[];
   backlog: BacklogItem[];
   backlogTotal: number;
   /** Accepted rows the backlog keeps for their measured cost; not listed. */
   backlogAccepted?: number;
+  /** The Board: every backlog row and brief, by column. */
+  board: BoardCard[];
   activity: ActivityEvent[];
   activityNote?: string;
   timeline: TimelineView;
