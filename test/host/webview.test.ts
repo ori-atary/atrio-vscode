@@ -58,6 +58,14 @@ function page(script: 'sidebar.js' | 'main.js', state?: unknown): Page {
   };
 }
 
+/** Opens a decision in the sidebar, the first one or the one named. */
+function openNeed(p: Page, id?: string): void {
+  const sel = id ? '.card.exec.folded[data-need="' + id + '"] .xfold' : '.card.exec.folded .xfold';
+  const b = p.dom.window.document.querySelector(sel);
+  assert.ok(b, 'a folded decision ' + (id ?? ''));
+  (b as HTMLElement).click();
+}
+
 function button(p: Page, label: string): HTMLElement {
   const b = [...p.dom.window.document.querySelectorAll('button')].find((x) => x.textContent?.trim() === label);
   assert.ok(b, `a button '${label}'`);
@@ -157,17 +165,26 @@ suite('webview pages', () => {
   test('sidebar buttons post asks only: a role\'s reset buttons and the tab links', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    // The CTO at 42% is below its notice line: its buttons wait behind one link. The TL at 57% shows them.
+    const role = (label: string) => [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === label) as HTMLElement;
+    assert.strictEqual(role('CTO').querySelectorAll('.btns .btn').length, 0, 'no buttons below the line');
+    assert.ok(role('Team Lead').querySelectorAll('.btns .btn').length > 0, 'buttons near the line');
+    assert.ok(![...doc.querySelectorAll('button')].some((b) => b.textContent === 'Safe reset'), 'Safe reset hides while its setting is off');
+    assert.strictEqual(doc.querySelector('.head'), null, 'no button row repeating the view\'s toolbar');
     p.posted.length = 0;
-    button(p, 'Prepare to reset').click();
-    button(p, 'Map').click();
-    assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'cto' }, { type: 'openTab', tab: 'map' }]);
+    (role('CTO').querySelector('[aria-expanded]') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [], 'showing the buttons asks for nothing');
+    (role('CTO').querySelector('.btns .btn') as HTMLElement).click();
+    (role('CTO').querySelector('.row .link') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'cto' }, { type: 'openTab', tab: 'role:cto' }]);
   });
 
   test('a decision reads as an executive summary: feature and effect on top, then What, So what, Now what', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
-    button(p, 'Expand all').click();
+    openNeed(p, 'brief:demo-20261215-1');
     const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
     assert.ok(card, 'the brief\'s decision is a summary card');
     assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The export command');
@@ -204,7 +221,7 @@ suite('webview pages', () => {
     on.settings.grillMe = true;
     const p = page('sidebar.js');
     p.send({ type: 'data', data: on });
-    button(p, 'Expand all').click();
+    openNeed(p, 'brief:demo-20261215-1');
     p.posted.length = 0;
     button(p, 'Grill me first').click();
     assert.strictEqual((p.posted[0] as { type: string }).type, 'grill');
@@ -224,8 +241,8 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
-    button(p, 'Expand all').click();
-    const card = doc.querySelector('.card.ask') as HTMLElement;
+    openNeed(p);
+    const card = doc.querySelector('.card.ask:not(.folded)') as HTMLElement;
     assert.ok(card, 'a question in Needs you');
     const answerBtn = [...card.querySelectorAll('button')].find((b) => /^(Answer the |Other answer)/.test(b.textContent ?? ''));
     assert.ok(answerBtn);
@@ -333,7 +350,15 @@ suite('webview pages', () => {
     button(p, 'By rank').click();
     const backlog = () => [...doc.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent);
     // The parked brief with a markup title (this suite's own) has no rank, so it comes last, as text.
-    assert.deepStrictEqual(backlog(), ['#12', '#7', '#3', '#21', 'demo-20261215-7']);
+    assert.deepStrictEqual(backlog(), ['#12', '#7', '#3', '#21', '20261215-7'], 'a brief id without its project prefix');
+    // Two lines while closed: no "ranked" chip on every Backlog card, no date line.
+    const closed = ([...doc.querySelectorAll('.bcol[data-col="backlog"] .bcard:not(.open)')] as HTMLElement[]).filter((c) => (c.dataset.key ?? '').startsWith('row:'));
+    assert.ok(closed.length > 0);
+    for (const c of closed) {
+      assert.strictEqual(c.querySelector('.stage'), null, 'the column\'s usual stage is not repeated');
+      assert.strictEqual(c.querySelector('.bsum')?.children.length, 2, 'two lines');
+      assert.match(c.querySelector('.bsum')?.getAttribute('title') ?? '', /added \d{4}-/, 'the date is in the tooltip');
+    }
     assert.strictEqual(doc.querySelectorAll('#app img').length, 0);
     const f = doc.querySelector('input.filter') as HTMLInputElement;
     f.value = 'docs';
@@ -372,12 +397,10 @@ suite('webview pages', () => {
     p.posted.length = 0;
     button(p, '4 of ' + many.needs.length).click();
     button(p, 'all on the CEO page').click();
-    button(p, 'Board').click();
-    button(p, '?').click();
-    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'board' }, { type: 'openTab', tab: 'help' }]);
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'ceo' }, { type: 'openTab', tab: 'ceo' }]);
   });
 
-  test('sidebar: each decision is one line until opened; Expand all and Collapse all; the choice survives a refresh', () => {
+  test('sidebar: each decision is one line until opened; opening one folds the others; the choice survives a refresh', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
@@ -394,10 +417,12 @@ suite('webview pages', () => {
     const again = page('sidebar.js', p.state());
     again.send({ type: 'data', data: sideData });
     assert.ok(!(again.dom.window.document.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement).classList.contains('folded'), 'and so does a reload');
-    button(p, 'Collapse all').click();
-    assert.strictEqual(doc.querySelectorAll('.card.exec:not(.folded)').length, 0);
-    button(p, 'Expand all').click();
-    assert.strictEqual(doc.querySelectorAll('.card.exec.folded').length, 0);
+    const other = doc.querySelector('.card.exec.folded') as HTMLElement;
+    const otherId = other.dataset.need as string;
+    openNeed(p, otherId);
+    assert.deepStrictEqual([...doc.querySelectorAll('.card.exec:not(.folded)')].map((c) => (c as HTMLElement).dataset.need), [otherId], 'one open at a time');
+    (doc.querySelector('.card.exec:not(.folded) .xfold') as HTMLElement).click();
+    assert.strictEqual(doc.querySelectorAll('.card.exec:not(.folded)').length, 0, 'and it folds again');
     assert.strictEqual(doc.querySelectorAll('.count.hot').length, 1);
     assert.deepStrictEqual(p.posted.filter((m) => (m as { type: string }).type !== 'ready'), [], 'folding asks the host for nothing');
     assert.deepStrictEqual(p.errors, []);

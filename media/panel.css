@@ -59,6 +59,8 @@ section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.0
 /* Roles */
 .role { padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
 .role:last-child { border-bottom: 0; }
+.role.compact { padding: 2px 0; border-bottom: 0; }
+.role .btns .btn.mini, .item { min-height: 22px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--muted); }
 .dot.working { background: var(--ok); box-shadow: 0 0 0 2px rgba(78, 201, 160, 0.25); }
 .dot.idle { background: var(--acc); }
@@ -231,7 +233,10 @@ section > h2 .more { text-transform: none; letter-spacing: 0; font-weight: 400; 
 .xfold:hover .xfeature { text-decoration: underline; }
 .xfold:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); }
 .xfold .chev { color: var(--muted); width: 0.9em; flex: none; }
-.card.exec.folded { padding: 4px 8px; }
+.card.exec.folded { border: 0; border-left: 0; background: none; border-radius: 0; padding: 0 4px; margin: 0; min-height: 22px; display: flex; align-items: center; }
+.card.exec.folded:hover { background: var(--hover); }
+.card.exec.folded .xfold { align-items: center; min-height: 22px; }
+.card.exec.folded .xfeature { font-weight: 400; }
 .foldall { margin: -2px 0 4px; color: var(--muted); }
 .foldall .link[disabled] { color: var(--muted); cursor: default; }
 .bcard.focus { border-color: var(--vscode-focusBorder, var(--acc)); box-shadow: 0 0 0 1px var(--vscode-focusBorder, var(--acc)); }

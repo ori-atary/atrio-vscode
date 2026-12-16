@@ -2,6 +2,16 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### A shorter sidebar and a denser Board
+
+- One decision open at a time in the sidebar: opening one folds the others, and folded ones are plain rows.
+- The Organisation block shows a role's reset buttons only when it nears its notice line or has handed over;
+  otherwise one link opens them. Safe reset hides in the sidebar while its setting is off. With no seat file on the
+  machine, the roles are one line each.
+- The sidebar no longer repeats the view's own Map, Board, refresh and help buttons; the ATRIO version moves to its
+  footer.
+- Board cards are two lines while closed, with the dates in the details; brief ids drop the project prefix.
+
 ### The Board reads ATRIO's own board; the sidebar opens it; a calmer Needs you
 
 - A backlog row is tied to a brief only when the record says that brief does it (a Brief column, `(brief <id>)`, or

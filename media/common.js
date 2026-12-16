@@ -30,6 +30,11 @@ function headline(text) {
   return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t;
 }
 
+/** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */
+function shortId(id) {
+  return String(id).replace(/^[a-z][a-z0-9-]*?-(?=\d{8}-\d)/, '');
+}
+
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   setAttrs(el, attrs);
@@ -169,7 +174,7 @@ function roleButtons(r, settings, mini) {
   return h('div', { class: 'btns' },
     btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
     btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
-    btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
+    mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
     btn('Message', () => post({ type: 'message', seat: r.seat }), m, why || 'Your own words to this window. Shows them before they go.', noSeat));
 }
 
@@ -355,6 +360,20 @@ function needUnfolded(n, ui) {
   return ui.answering === n.id || !!(ui.fold && ui.fold[n.id]);
 }
 
+/** Opens one decision; with a list (the sidebar), the others in it fold. */
+function openOnly(id, others, store) {
+  store.ui.fold = store.ui.fold || {};
+  for (const o of others || []) {
+    if (o !== id) {
+      delete store.ui.fold[o];
+    }
+  }
+  if (store.ui.answering && store.ui.answering !== id) {
+    store.ui.answering = null;
+  }
+  setFold([id], true, store);
+}
+
 function setFold(ids, open, store) {
   store.ui.fold = store.ui.fold || {};
   for (const id of ids) {
@@ -416,7 +435,7 @@ function needCard(n, d, store, opts) {
   const line = sm.feature ? sm.feature.name + (sm.feature.impact ? ' \u00b7 ' + sm.feature.impact : '') : sm.what;
   if (fold && !needUnfolded(n, ui)) {
     return h('div', { class: 'card ask exec folded', 'data-need': n.id },
-      h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => setFold([n.id], true, store) },
+      h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => openOnly(n.id, opts && opts.accordion, store) },
         h('span', { class: 'chev' }, '\u25b8'),
         h('span', { class: 'grow ellipsis' },
           sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(sm.what) || sm.what),

@@ -30,14 +30,17 @@ refresh button and **?** for help.
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
   carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
   question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
-  In the sidebar each decision is one line, its feature and effect, until you open it; **Expand all** and
-  **Collapse all** open or fold them together, and the panel remembers which you opened.
+  In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
+  opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
 - **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
   the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
   the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
+  In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
+  one link, **Reset and message**, opens them. With no seat file on this machine the roles are one line each, with no
+  buttons.
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
@@ -59,8 +62,9 @@ refresh button and **?** for help.
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
 - **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, by
-  rank (the sidebar's order) or newest first, with a filter by id or words. Each row shows the task's id, its level, its size and its stage in the work
-  cycle (ranked, briefed, in flight, in review, blocked, held, reported, accepted). Open a row for its details:
+  rank (the sidebar's order) or newest first, with a filter by id or words. A closed card is two lines: the task's
+  id, its level, its size and its stage in the work cycle (ranked, briefed, in flight, in review, blocked, held,
+  reported, accepted; the column's usual stage is left off), then its title. Open a card for its dates and details:
   **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or
   the unit the installation profile names), never hours, and the calendar days from the brief to its acceptance, or
   to today while it is open. ATRIO 2.6 records no date on a backlog line, so a date the panel took from git is

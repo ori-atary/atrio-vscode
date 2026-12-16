@@ -67,7 +67,7 @@ export async function run(): Promise<void> {
     await sleep(2500);
     await snap('board-focus');
   }
-  // SHOTS_CLICK: x,y of a point in the sidebar to click (Expand all), then one more photograph.
+  // SHOTS_CLICK: x,y of a point in the sidebar to click (a decision, to open it), then one more photograph.
   if (process.env.SHOTS_CLICK) {
     await vscode.commands.executeCommand('workbench.view.extension.atrio');
     await sleep(1500);

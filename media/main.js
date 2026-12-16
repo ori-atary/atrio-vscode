@@ -658,15 +658,18 @@ function boardCard(c) {
     ? (c.closed ? 'accepted ' + c.closed : 'accepted') + (c.days !== undefined ? ', ' + plural(c.days, 'day') : '')
     : c.opened ? (c.column === 'progress' ? 'since ' : 'added ') + c.opened + (c.days !== undefined && c.column === 'progress' ? ', ' + plural(c.days, 'day') : '') : '';
   const box = h('div', { class: 'bcard' + (open ? ' open' : '') + (ui.boardFocus === c.key ? ' focus' : ''), 'data-key': c.key });
-  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), onclick: () => { ui.boardOpen[c.key] = !open; if (ui.boardFocus !== c.key) { ui.boardFocus = null; } save(); render(); } },
+  // Two lines while closed: the id row, then the title. The column's usual stage (ranked in Backlog, accepted in
+  // Done) is not repeated on every card, and the dates move into the details.
+  const usual = (c.column === 'backlog' && c.stage === 'ranked') || (c.column === 'done' && c.stage === 'accepted');
+  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), title: open ? '' : c.title + (when ? '\n' + when : ''), onclick: () => { ui.boardOpen[c.key] = !open; if (ui.boardFocus !== c.key) { ui.boardFocus = null; } save(); render(); } },
     h('div', { class: 'row' },
-      h('span', { class: 'id mono' }, c.id),
+      h('span', { class: 'id mono' }, shortId(c.id)),
       c.level ? h('span', { class: 'lvl ' + c.level }, c.level) : null,
       c.size ? h('span', { class: 'size' }, c.size) : null,
       h('span', { class: 'grow' }),
-      h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage)),
-    h('div', { class: 'btitle' }, c.title),
-    when ? h('div', { class: 'small muted' }, when) : null));
+      usual ? null : h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage)),
+    h('div', { class: 'btitle' + (open ? '' : ' ellipsis') }, c.title),
+    open && when ? h('div', { class: 'small muted' }, when) : null));
   if (open) {
     const kv = h('div', { class: 'kv small' });
     const row = (k, v) => { if (v) { kv.appendChild(h('span', { class: 'k' }, k)); kv.appendChild(h('span', {}, v)); } };
