@@ -33,7 +33,7 @@ repository with no markers (see "Step 2").
 
 ## The ask
 
-Two buttons on the "no project" welcome view, beside **Choose the project folder**, one per step. They stay two
+Two buttons on the "no project" welcome view, beside **Choose the project folder**, one per step (Step 1 also on the "no folder open" view). They stay two
 steps because they are different in kind: Step 1 is once per machine, Step 2 is once per project and is the CEO's own
 act.
 
@@ -96,8 +96,10 @@ Why not "behind the scenes", as asked: three things in ATRIO itself rule it out.
 So the button removes the typing, not the decisions: one click opens the right window in the right folder with
 `/atrio` ready, and the CEO answers its questions there.
 
-3. **Afterwards:** when `/atrio` finishes, the project has its markers, the extension's existing file watch finds
-   it, and the welcome view gives way to the panel (today after a reload). `/atrio` ends with the three launch
+3. **Afterwards:** when `/atrio` finishes, the project has its markers. With no project shown, the extension today
+   looks again only when the window's folders change, so it would not notice. The request asks it to watch for the
+   three markers in the folder it opened the window in, and then offer the reload it already offers ("... is an ATRIO
+   project. The panel shows it after a reload."). `/atrio` ends with the three launch
    commands; the extension does not launch the roles in this request.
 
 ## Rules it keeps
