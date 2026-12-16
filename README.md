@@ -120,9 +120,10 @@ clipboard only, because a terminal takes a line break as Enter.
 
 ## Install
 
-Tested on Windows and Linux: CI runs the full suite there in a real VS Code, 1.94 and the current stable, and it
-has been run by hand on Linux against ATRIO's own board. macOS is untested. The Safe reset, the terminal typing into
-a live role window and the Claude Code tab link have not yet been tried against a live role.
+CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
+run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac with a signed-in Claude Code
+session. The Safe reset, the terminal typing into a live role window and the Claude Code tab link have not yet been
+tried against a live role.
 
 1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.1.0.vsix`.
 2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
@@ -176,7 +177,7 @@ npm run package          # builds the .vsix
 
 The unit tests read fixtures that copy the real board formats. The host tests run the extension against a stand-in
 for VS Code's API and its webviews in a DOM, so they run anywhere. The integration suite runs the same steps in a
-real VS Code; CI runs it on Linux and Windows, against VS Code 1.94 and the current stable.
+real VS Code; CI runs it on Linux, Windows and macOS, against VS Code 1.94 and the current stable.
 
 `demo/pseudo_org.py` sets up a small made-up project on ATRIO's own board and gauge and plays a work cycle into it,
 and `test/integration/live/` watches that in a real VS Code and takes screenshots (Linux, under `xvfb-run`). Neither

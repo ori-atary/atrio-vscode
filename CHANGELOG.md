@@ -2,6 +2,10 @@
 
 ## 0.1.0 (unreleased, experimental)
 
+### CI on macOS
+
+- CI runs the tests and the real-VS-Code suite on macOS too, beside Linux and Windows.
+
 ### A shorter sidebar and a denser Board
 
 - One decision open at a time in the sidebar: opening one folds the others, and folded ones are plain rows.
