@@ -3,6 +3,7 @@ import { SAFE_RESET_TEXT, prepareText, refusal, saveText, warnings } from '../..
 import { addedLines, fromNewRecord, summaryPrompt } from '../../src/actions/explain';
 import { roleCard, toView } from '../../src/views/viewModel';
 import { shortTokens, tokensText } from '../../src/views/gaugeLines';
+import { tokenCount } from '../../src/data/workboard';
 import { RoleView, Snapshot } from '../../src/data/types';
 
 const role = (over: Partial<RoleView> = {}): RoleView =>
@@ -104,6 +105,16 @@ suite('view data', () => {
     assert.strictEqual(roleCard(role({ handOffAt: 65 }), 0).heavyAt, undefined);
     assert.deepStrictEqual(roleCard(role({ handOffAt: 65 }), 0).marks.map((m) => m.kind), ['soon', 'line']);
     assert.doesNotMatch(roleCard(role(), 0).marks[0].label, /high-volume/);
+  });
+
+  test('a Board card\'s estimate and cost as numbers, only when the text gives one plainly', () => {
+    assert.strictEqual(tokenCount('120k central, 180k buffered'), 120_000);
+    assert.strictEqual(tokenCount('20M central, 30M ceiling'), 20_000_000);
+    assert.strictEqual(tokenCount('1.5M'), 1_500_000);
+    assert.strictEqual(tokenCount('120,000'), 120_000);
+    assert.strictEqual(tokenCount('about 90,000 tokens'), 90_000);
+    assert.strictEqual(tokenCount('P1 level, granted on 2026-12-15'), undefined);
+    assert.strictEqual(tokenCount(undefined), undefined);
   });
 
   test('tokens on hover: short numbers, and no guessed window', () => {

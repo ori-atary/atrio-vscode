@@ -67,8 +67,11 @@ refresh button and **?** for help.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
-- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, by
-  rank (the sidebar's order) or newest first, with a filter by id or words. A closed card is two lines: the task's
+- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, with a filter by
+  id or words. Each column has its own order, kept when you come back: **Priority** (the sidebar's order, the
+  default), **Newest created**, **Latest finished** (Done only), **Largest estimate** and **Most tokens used**. The
+  two by tokens show only when that column's records carry an estimate or a measured cost as a plain number; ATRIO's
+  backlog template has those columns, and a backlog without them offers neither. A closed card is two lines: the task's
   id, its level, its size and its stage in the work cycle (ranked, briefed, in flight, in review, blocked, held,
   reported, accepted; the column's usual stage is left off), then its title. Open a card for its dates and details:
   **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or

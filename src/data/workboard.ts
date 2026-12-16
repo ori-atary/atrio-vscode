@@ -64,6 +64,8 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     }
   }
   for (const c of cards) {
+    c.budgetN = tokenCount(c.budget);
+    c.measuredN = tokenCount(c.measured);
     if (c.opened) {
       const end = c.column === 'done' ? c.closed : today;
       if (end) {
@@ -172,6 +174,33 @@ export function stageOf(b: BriefView): string {
     return 'in review';
   }
   return 'in flight';
+}
+
+/**
+ * The first plain count in an estimate or a cost: a number with k or M ("120k", "1.5M", "20M central"), or a number
+ * followed by "tokens", or a cell that is only a number ("120,000"). Anything else, a sentence with dates or a level
+ * such as P1 in it, gives none rather than a wrong number.
+ */
+export function tokenCount(text: string | undefined): number | undefined {
+  if (!text) {
+    return undefined;
+  }
+  const t = text.replace(/\*\*/g, '').trim();
+  const scaled = /(?<![\w.])(\d+(?:[.,]\d+)*)\s*([kKmM])(?![a-zA-Z])/.exec(t);
+  const tokens = /(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)\s*tokens\b/i.exec(t);
+  const whole = /^~?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.exec(t);
+  const at = (m: RegExpExecArray | null) => (m ? m.index : Infinity);
+  const first = [scaled, tokens].filter(Boolean).sort((a, b) => at(a) - at(b))[0];
+  if (first === scaled && scaled) {
+    const n = Number(scaled[1].replace(/,/g, ''));
+    return Number.isFinite(n) ? Math.round(n * (/m/i.test(scaled[2]) ? 1_000_000 : 1000)) : undefined;
+  }
+  const m = first ?? whole;
+  if (!m) {
+    return undefined;
+  }
+  const n = Number(m[1].replace(/,/g, ''));
+  return Number.isFinite(n) ? n : undefined;
 }
 
 function estimateText(e: { central?: string; buffered?: string }): string {

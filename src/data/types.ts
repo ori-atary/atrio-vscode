@@ -221,6 +221,10 @@ export interface BoardCard {
   budget?: string;
   /** What it took: the measured cost the backlog or the report records. */
   measured?: string;
+  /** The estimate (central) or budget as a number, when its text gives one plainly ("120k", "20M", "120,000"); for ordering. */
+  budgetN?: number;
+  /** The measured cost as a number, on the same terms; for ordering. */
+  measuredN?: number;
   /** When it entered: the brief's date, or the day the backlog line was written (from git). */
   opened?: string;
   openedFrom?: 'record' | 'git';

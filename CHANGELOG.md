@@ -15,6 +15,10 @@ notes below cover everything since the first build.
 - A third line on each gauge, your own: from it, start no high-volume task in that window. It is the setting
   `atrio.heavyWorkAt` (55 by default, `0` turns it off), not a key in ATRIO's `roleopt.json`, because the gauge does
   not know it and sends nothing there. When it falls at or past the gauge's notice, the notice mark carries it.
+- Each Board column has its own order, remembered: Priority (the default), Newest created, Latest finished (Done
+  only), Largest estimate and Most tokens used. The two by tokens are offered only when that column's records carry
+  the number (the backlog template's estimate and measured columns, a brief's grant, a report's cost), so no order
+  is shown that would sort nothing.
 - Each mark names its line on hover, and once the reading passes a line, a line under the bar says what it asks. The
   status bar marks a role past your line too.
 

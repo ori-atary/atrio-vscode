@@ -346,8 +346,13 @@ suite('webview pages', () => {
     p.posted.length = 0;
     ([...open.querySelectorAll('button.link')].find((b) => b.textContent === 'lane file') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/briefs/demo-20261215-1/lanes.md' } }]);
-    // The backlog in rank order, then by date.
-    button(p, 'By rank').click();
+    // Each list has its own order, Priority first; the token orders only where its records carry the number.
+    const order = (col: string) => doc.querySelector(`.bcol[data-col="${col}"] select.order`) as HTMLSelectElement;
+    assert.strictEqual(order('backlog').value, 'rank');
+    assert.deepStrictEqual([...order('backlog').options].map((o) => o.textContent), ['Priority', 'Newest created']);
+    assert.deepStrictEqual([...order('progress').options].map((o) => o.textContent), ['Priority', 'Newest created', 'Largest estimate'], 'the brief grants 20M');
+    assert.ok(!/Latest finished/.test(order('backlog').textContent ?? ''), 'finish time is for Done only');
+    assert.match(order('backlog').getAttribute('title') ?? '', /show only when this list's records carry an estimate or a measured cost/);
     const backlog = () => [...doc.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent);
     // The parked brief with a markup title (this suite's own) has no rank, so it comes last, as text.
     assert.deepStrictEqual(backlog(), ['#12', '#7', '#3', '#21', '20261215-7'], 'a brief id without its project prefix');
@@ -360,6 +365,14 @@ suite('webview pages', () => {
       assert.match(c.querySelector('.bsum')?.getAttribute('title') ?? '', /added \d{4}-/, 'the date is in the tooltip');
     }
     assert.strictEqual(doc.querySelectorAll('#app img').length, 0);
+    // Picking an order changes that list only, and is kept.
+    order('backlog').value = 'created';
+    order('backlog').dispatchEvent(new p.dom.window.Event('change'));
+    assert.strictEqual(order('backlog').value, 'created');
+    assert.strictEqual(order('progress').value, 'rank');
+    assert.deepStrictEqual((p.state() as { boardOrder: Record<string, string> }).boardOrder, { backlog: 'created' });
+    order('backlog').value = 'rank';
+    order('backlog').dispatchEvent(new p.dom.window.Event('change'));
     const f = doc.querySelector('input.filter') as HTMLInputElement;
     f.value = 'docs';
     f.dispatchEvent(new p.dom.window.Event('input'));
@@ -551,8 +564,7 @@ suite('webview pages', () => {
     const m = page('main.js');
     m.send({ type: 'data', data: mainData, tab: 'board' });
     const md = m.dom.window.document;
-    assert.strictEqual(button(m, 'By rank').getAttribute('aria-pressed'), 'true', 'rank order by default, as in the sidebar');
-    assert.strictEqual(button(m, 'Newest first').getAttribute('aria-pressed'), 'false');
+    assert.ok([...m.dom.window.document.querySelectorAll('select.order')].every((x) => (x as HTMLSelectElement).value === 'rank'), 'Priority order by default, as in the sidebar');
     assert.deepStrictEqual([...md.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent).slice(0, 2), ['#12', '#7']);
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });

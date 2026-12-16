@@ -49,6 +49,7 @@ a:hover, .link:hover { text-decoration: underline; }
 section { margin-top: 10px; }
 section > h2 { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .count { background: var(--badge-bg); color: var(--badge-fg); border-radius: 9px; padding: 0 6px; font-size: 0.95em; letter-spacing: 0; }
+select.order { margin-left: 6px; font-size: 0.85em; font-weight: normal; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); border-radius: 3px; }
 .count.hot { background: var(--vscode-activityBarBadge-background, var(--acc)); color: var(--vscode-activityBarBadge-foreground, #fff); }
 .card { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin-bottom: 6px; background: var(--card); }
 .card.ask { border-left: 3px solid var(--acc); }
