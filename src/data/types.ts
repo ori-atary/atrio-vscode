@@ -125,6 +125,11 @@ export interface NeedSummary {
   what: string;
   /** So what: why it matters, in the record's own words. */
   soWhat?: string;
+  /**
+   * The record asks the CEO something and gives no reason why: the view shows So what as "Not given" rather than
+   * leaving the row out. False for a line read from a state file that asks nothing, which may be a status note.
+   */
+  soWhatMissing?: boolean;
   /** Now what: the options, the recommended one marked. Empty for an open question. */
   options: { label: string; recommended: boolean }[];
   /** The record's default or recommendation, as written. */

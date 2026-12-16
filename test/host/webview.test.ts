@@ -465,7 +465,26 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
-  test('review fixes: no source note as a headline, no empty So what, rows work from the keyboard, the Board in rank order', () => {
+  test('an ask with no reason shows So what as "Not given", styled as missing', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const need = d.needs[0];
+    need.summary.soWhat = undefined;
+    need.summary.soWhatMissing = true;
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const doc = p.dom.window.document;
+    const folded = doc.querySelector('.card.exec.folded .xfold') as HTMLElement | null;
+    folded?.click();
+    const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
+    const missing = card.querySelector('.xrow .missing') as HTMLElement;
+    assert.strictEqual(missing.textContent, 'Not given');
+    assert.match(missing.getAttribute('title') ?? '', /without saying why it reached you/);
+    assert.strictEqual(card.querySelector('.xrow .derived'), null, 'a missing reason is not marked as cut from the words');
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('review fixes: no source note as a headline, no So what row for a status note, rows work from the keyboard, the Board in rank order', () => {
     const d = JSON.parse(JSON.stringify(sideData));
     const need = d.needs[0];
     need.inferred = true;
@@ -482,7 +501,7 @@ suite('webview pages', () => {
     const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
     assert.ok(/^Pick the release order/.test(card.querySelector('.xfeature')?.textContent ?? ''));
     assert.strictEqual(card.querySelector('.tag.src')?.textContent, 'inferred');
-    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'Now what'], 'no So what when the record gives none');
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'Now what'], 'no So what row for a state line that asks nothing');
     const item = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Backlog'))?.querySelector('.item') as HTMLElement;
     assert.strictEqual(item.getAttribute('role'), 'button');
     assert.strictEqual(item.getAttribute('tabindex'), '0');

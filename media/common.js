@@ -445,7 +445,9 @@ function needCard(n, d, store, opts) {
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
     row('What', [withTerms(sm.what, g), mark('what')]),
-    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')]) : null,
+    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')])
+      : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
+      : null,
     row('Now what', nowWhat),
     h('div', { class: 'btns' },
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),

@@ -516,7 +516,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
         if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
           const q = asQuestion(plain(sentence, 280));
-          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs }) });
+          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs, inferred: true }) });
           n++;
         }
       }

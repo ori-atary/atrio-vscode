@@ -3,7 +3,8 @@
 // ATRIO 2.6 has no named fields for these. A brief's "Decisions for the CEO" holds, per the template, the question,
 // the options, "Default:" and why; the CEO's page holds free bullets "with recommendations"; the CTO's state holds
 // prose. So the summary is read where the record has the shape, and derived from the words where it has not, and the
-// view says which (`derived`). Nothing here invents a fact: every part is cut from the record's own words.
+// view says which (`derived`). Nothing here invents a fact: every part is cut from the record's own words. When a
+// record asks the CEO something and gives no reason, the summary says so (`soWhatMissing`) instead of filling it in.
 
 import { BriefView, NeedSummary } from './types';
 import { plain } from './markdown';
@@ -82,7 +83,7 @@ const BRIEF_ID = /\b[a-z][a-z0-9]*-\d{8}-\d+\b/gi;
 
 export function summarise(
   question: string,
-  opts: { briefs: BriefView[]; briefId?: string; shaped?: boolean },
+  opts: { briefs: BriefView[]; briefId?: string; shaped?: boolean; inferred?: boolean },
 ): NeedSummary {
   const text = question.replace(/^Brief\s+\S+:\s*/i, '').replace(/^(?:Open|Waiting) for the CEO\s*:\s*/i, '').trim();
   const parts = sentences(text);
@@ -143,11 +144,17 @@ export function summarise(
   if (feature && !opts.briefId) {
     derived.push('feature');
   }
+  // A missing reason is shown, so the CEO sees the gap. The one exception is a sentence read from a state file's
+  // prose that asks nothing and offers nothing: it may be a status note, not an ask, so the panel cannot tell
+  // whether a reason was owed.
+  const asks = what.endsWith('?') || options.length > 0 || !!def;
+  const soWhatMissing = !soWhat && (!opts.inferred || asks);
 
   return {
     feature,
     what,
     soWhat: soWhat ? cap(cut(plain(soWhat, 600), 320)) : undefined,
+    soWhatMissing,
     options,
     recommendation,
     derived,

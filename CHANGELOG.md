@@ -5,6 +5,15 @@
 Version 0.2.0 so a build from here on can be told apart from the earlier 0.1.0 builds handed out by hand. The
 notes below cover everything since the first build.
 
+### A missing reason shows
+
+- A decision that asks you something without saying why shows **So what: Not given**, in muted italics, instead of
+  leaving the row out, so a missing reason stands out. Its hover text says you can ask the role for the reason
+  before you answer. This replaces the earlier rule that an empty "So what" is left out.
+- The one exception is a sentence read from the CTO's state file that asks no question and offers no options. It may
+  be a status note rather than an ask, so the panel cannot tell whether a reason was owed, and the row stays out.
+- Nothing is filled in: the panel never writes a reason the record does not give.
+
 ### CI on macOS
 
 - CI runs the tests and the real-VS-Code suite on macOS too, beside Linux and Windows.

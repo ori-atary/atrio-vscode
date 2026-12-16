@@ -28,7 +28,8 @@ refresh button and **?** for help.
   state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
   brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
-  carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
+  carries a `*`; when a decision gives no reason, **So what** reads *Not given* rather than being left out. The
+  record's full text is under **Details**. Pick an option or type your own words under the
   question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
   In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
   opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
