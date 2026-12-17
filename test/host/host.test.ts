@@ -29,7 +29,7 @@ suite('host: activation, views and the reset buttons', () => {
   let sidebar: FakeView;
 
   suiteSetup(async () => {
-    workspace = makeProject();
+    workspace = makeProject({ now: Date.now() });
     machine = makeMachine({ now: Date.now() });
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
     host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };

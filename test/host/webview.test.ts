@@ -81,7 +81,7 @@ suite('webview pages', () => {
   const hostile = '<img src=x onerror="window.__owned=1">';
 
   suiteSetup(async () => {
-    workspace = makeProject();
+    workspace = makeProject({ now: Date.now() });
     machine = makeMachine({ now: Date.now() });
     // A record whose title is markup: it must show as text.
     fs.writeFileSync(

@@ -40,8 +40,16 @@ function git(cwd: string, args: string[], when?: string): string {
   return execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8' });
 }
 
-/** The sample project with eight commits between 06:00 and 09:40 UTC on 2026-12-15, one of each kind of move. */
-export function makeProject(): string {
+/**
+ * The sample project with eight commits between 06:00 and 09:40 UTC on 2026-12-15, one of each kind of move.
+ * With `now` (a suite that runs on the real clock), the commits move forward by whole days so the last one is within
+ * the day before `now`: the activity window counts back from the real clock, so fixed dates would fall out of it
+ * two days after they were written. The times of day and the order stay the same.
+ */
+export function makeProject(opts: { now?: number } = {}): string {
+  const last = Date.parse('2026-12-15T09:40:00Z');
+  const shiftMs = opts.now === undefined ? 0 : Math.max(0, Math.floor((opts.now - last) / 86_400_000)) * 86_400_000;
+  const at = (when: string) => (shiftMs ? new Date(Date.parse(when) + shiftMs).toISOString() : when);
   const root = tmp('project');
   const all = tmp('src');
   copyDir(path.join(FIXTURES, 'project'), all);
@@ -63,7 +71,7 @@ export function makeProject(): string {
   }
   const commit = (when: string, subject: string) => {
     git(root, ['add', '-A']);
-    git(root, ['commit', '-q', '-m', subject], when);
+    git(root, ['commit', '-q', '-m', subject], at(when));
   };
   commit('2026-12-15T06:00:00Z', 'Brief demo-20261215-1: the export command');
   move('board/decisions/2026-12-15-go-export-grant.md');
@@ -79,7 +87,7 @@ export function makeProject(): string {
   fs.writeFileSync(path.join(root, 'tools', 'export.py'), 'print("export")\n');
   commit('2026-12-15T09:10:00Z', 'Add the export command');
   git(root, ['checkout', '-q', 'main']);
-  git(root, ['merge', '-q', '--no-ff', '-m', 'Merge issue/demo-20261215-1-export (lane E1)', 'issue/demo-20261215-1-export'], '2026-12-15T09:20:00Z');
+  git(root, ['merge', '-q', '--no-ff', '-m', 'Merge issue/demo-20261215-1-export (lane E1)', 'issue/demo-20261215-1-export'], at('2026-12-15T09:20:00Z'));
   fs.appendFileSync(path.join(root, 'board/briefs/demo-20261214-5.md'), '\nThe tag follows the export.\n');
   commit('2026-12-15T09:30:00Z', 'Accept brief demo-20261214-5: numbered releases');
   fs.appendFileSync(path.join(root, 'board/state/tl.md'), '\n');
