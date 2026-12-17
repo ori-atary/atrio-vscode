@@ -29,7 +29,7 @@ suite('host: activation, views and the reset buttons', () => {
   let sidebar: FakeView;
 
   suiteSetup(async () => {
-    workspace = makeProject();
+    workspace = makeProject({ now: Date.now() });
     machine = makeMachine({ now: Date.now() });
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
     host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };
@@ -198,15 +198,25 @@ suite('host: activation, views and the reset buttons', () => {
     const vscode = require('vscode');
     const t = vscode.window.createTerminal('tl window');
     vscode.window.createTerminal('another shell');
-    host.buttonAnswers = ['Go on'];
-    // The ways offered: Copy, Choose the terminal. Then the terminal list: 'tl window' first.
+    host.buttonAnswers = ['Go on', 'Send'];
+    // The ways offered: Copy, Choose the terminal. Then the terminal list: 'tl window' first. Then the are-you-sure box.
     host.pickAnswers = [1, 0];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     assert.deepStrictEqual(t.typed, [{ text: '/atrio-tl-oldtonew', enter: false }]);
     assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
+    const sure = host.prompts.find((p) => p.kind === 'info' && /^Save before reset: the Team Lead window\?$/.test(p.message));
+    assert.ok(sure, 'a modal box asks before anything is typed');
+    assert.deepStrictEqual(sure?.items, ['Send']);
 
     host.reset();
-    host.buttonAnswers = ['Go on'];
+    host.buttonAnswers = ['Go on', undefined];
+    host.pickAnswers = [1];
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
+    assert.strictEqual(t.typed.length, 1, 'Cancel on the are-you-sure box types nothing');
+    assert.strictEqual(api.steps()?.history[0].outcome, 'not sent');
+
+    host.reset();
+    host.buttonAnswers = ['Go on', 'Send'];
     host.pickAnswers = [1];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
@@ -343,6 +353,13 @@ suite('host: activation, views and the reset buttons', () => {
       assert.ok(i >= 0);
       host.reset();
       host.pickAnswers = [i];
+      host.buttonAnswers = [undefined];
+      host.opened = [];
+      await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
+      assert.deepStrictEqual(host.opened, [], 'Cancel on the are-you-sure box opens nothing');
+      host.reset();
+      host.pickAnswers = [i];
+      host.buttonAnswers = ['Send'];
       host.opened = [];
       await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const url = host.opened.pop() ?? '';

@@ -10,7 +10,7 @@ import { runTests } from '@vscode/test-electron';
 import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
 
 async function runOn(version: string, executable?: string): Promise<void> {
-  const workspace = makeProject();
+  const workspace = makeProject({ now: Date.now() });
   const machine = makeMachine({ now: Date.now() });
   const userData = tmp('userdata');
   fs.mkdirSync(path.join(workspace, '.vscode'), { recursive: true });

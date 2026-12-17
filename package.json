@@ -2,7 +2,7 @@
   "name": "atrio-vscode",
   "displayName": "ATRIO for VS Code",
   "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the recent activity and the next five days. It writes no file and sends nothing for you.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "atriostandard",
   "license": "Apache-2.0",
   "repository": {
@@ -306,6 +306,13 @@
           ],
           "default": "ask",
           "description": "How text from the panel reaches a role window. The panel never sends it for you: you press Enter or Send. Text with a line break, and any text in a folder you have not trusted, goes by the clipboard only."
+        },
+        "atrio.heavyWorkAt": {
+          "type": "number",
+          "default": 55,
+          "minimum": 0,
+          "maximum": 95,
+          "markdownDescription": "Your line on each role's context gauge, in percent: from here, start no high-volume task in that window (a broad search, a large parallel read, a long run of sub-agents). The panel draws it as a third mark before the gauge's own notice and says so once the reading passes it. The gauge itself does not know this line and sends nothing at it. When it falls at or after the notice (for example 55 with a hand-over line of 60), the notice mark carries it instead. `0` turns it off."
         },
         "atrio.grillMe": {
           "type": "boolean",

@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.2.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.2.1.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -28,7 +28,8 @@ refresh button and **?** for help.
   state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
   brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
-  carries a `*`; the record's full text is under **Details**. Pick an option or type your own words under the
+  carries a `*`; when a decision gives no reason, **So what** reads *Not given* rather than being left out. The
+  record's full text is under **Details**. Pick an option or type your own words under the
   question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
   In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
   opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
@@ -39,8 +40,13 @@ refresh button and **?** for help.
   line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
   In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
-  one link, **Reset and message**, opens them. With no seat file on this machine the roles are one line each, with no
-  buttons.
+  one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing. With no seat file on
+  this machine the roles are one line each, with no buttons.
+  Each gauge has a mark at every line, named on hover: your own line for high-volume work (`atrio.heavyWorkAt`,
+  55 % by default), the gauge's notice and its hand-over line. Hover over the percentage for the tokens in use out of
+  the window the gauge measures against (for example *520k of 967k tokens in use*), from the gauge's own reading;
+  when the reading gives no window size, the panel says so rather than guess one. Once the reading passes a line, a
+  line under the bar says what it asks, such as *Past 55%: start no high-volume task*.
   Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
@@ -61,8 +67,11 @@ refresh button and **?** for help.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
-- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, by
-  rank (the sidebar's order) or newest first, with a filter by id or words. A closed card is two lines: the task's
+- **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, with a filter by
+  id or words. Each column has its own order, kept when you come back: **Priority** (the sidebar's order, the
+  default), **Newest created**, **Latest finished** (Done only), **Largest estimate** and **Most tokens used**. The
+  two by tokens show only when that column's records carry an estimate or a measured cost as a plain number; ATRIO's
+  backlog template has those columns, and a backlog without them offers neither. A closed card is two lines: the task's
   id, its level, its size and its stage in the work cycle (ranked, briefed, in flight, in review, blocked, held,
   reported, accepted; the column's usual stage is left off), then its title. Open a card for its dates and details:
   **Given** is the backlog's estimate and **Took** the measured cost the CTO wrote at acceptance, both in tokens (or
@@ -118,6 +127,10 @@ You choose, each time or once in the settings (`atrio.delivery`):
 Text with a line break or another control character, and any text in a folder you have not trusted, goes by the
 clipboard only, because a terminal takes a line break as Enter.
 
+Before the panel types into a terminal or opens a Claude Code tab, a modal box shows the whole text and where it
+goes, with **Send** and **Cancel**; Cancel sends nothing. A plain copy needs no box, because nothing reaches a window
+until you paste it. The panel never presses Enter.
+
 ## Install
 
 CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
@@ -125,7 +138,7 @@ run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac 
 session. The Safe reset, the terminal typing into a live role window and the Claude Code tab link have not yet been
 tried against a live role.
 
-1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.0.vsix`.
+1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.1.vsix`.
 2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
    activity bar in every window. The panel shows the first open folder, or folder one level below it, that holds
    `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`, or the folder `atrio.projectFolder` names.
@@ -148,6 +161,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
+| `atrio.heavyWorkAt` | 55 | Your line on each gauge, in percent: from here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |

@@ -40,10 +40,25 @@ suite('the CEO summary of a decision', () => {
   });
 
   test('a state line with no question: What is its sentence, marked, and never repeated as So what', () => {
-    const s = summarise('Open for the CEO: the website line.', { briefs: [] });
+    const s = summarise('Open for the CEO: the website line.', { briefs: [], inferred: true });
     assert.strictEqual(s.what, 'The website line.');
     assert.strictEqual(s.soWhat, undefined);
     assert.ok(s.derived.includes('what'));
+    assert.strictEqual(s.soWhatMissing, false, 'a state line that asks nothing may be a status note: no "Not given"');
+  });
+
+  test('an ask with no reason says so: So what is marked missing, never filled in', () => {
+    const recorded = summarise('Which export ships first? Options: CSV first; PDF first.', { briefs: [] });
+    assert.strictEqual(recorded.soWhat, undefined);
+    assert.strictEqual(recorded.soWhatMissing, true, 'a recorded decision with no reason');
+    assert.ok(!recorded.derived.includes('soWhat'), 'nothing was cut from the words, so nothing is marked as cut');
+    const fromState = summarise('Open for the CEO: keep the old flag?', { briefs: [], inferred: true });
+    assert.strictEqual(fromState.soWhatMissing, true, 'a state line that asks a question');
+    const bare = summarise('Open for the CEO: the website line.', { briefs: [] });
+    assert.strictEqual(bare.soWhatMissing, true, 'a line on the CEO\'s page or in a brief is an ask by where it stands');
+    const given = summarise('Ship the CSV export first? It is half the work.', { briefs: [] });
+    assert.strictEqual(given.soWhat, 'It is half the work.');
+    assert.strictEqual(given.soWhatMissing, false);
   });
 
   test('a list under "Decisions for the CEO" is one decision per item', () => {
@@ -71,6 +86,7 @@ suite('the summary and glossary on a project', () => {
     assert.strictEqual(s.what, 'Whether the export includes the reviews, or the briefs only.');
     assert.deepStrictEqual(s.options, [{ label: 'With the reviews', recommended: false }, { label: 'The briefs only', recommended: true }]);
     assert.match(s.soWhat ?? '', /^The reviews name people/);
+    assert.strictEqual(s.soWhatMissing, false);
     assert.deepStrictEqual(s.derived, []);
   });
 

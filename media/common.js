@@ -140,16 +140,33 @@ function pctClass(r) {
   if (r.alarm || r.pct >= r.lineAt) {
     return 'over';
   }
-  return r.pct >= r.soonAt ? 'soon' : '';
+  if (r.pct >= r.soonAt) {
+    return 'soon';
+  }
+  return r.heavyAt !== undefined && r.pct >= r.heavyAt ? 'heavy' : '';
 }
 
-/** The gauge bar with marks at the 55% and 60% lines (or the role's own lines). */
+/** The words for a hover on the percentage or the bar: tokens in use, the line passed, then every line. */
+function gaugeTitle(r) {
+  const head = r.pct === null || r.pct === undefined
+    ? 'No reading since the last compaction'
+    : r.pct + '% of the context window in use' + (r.tokens ? ' (' + r.tokens + ')' : '');
+  const lines = (r.marks || []).map((m) => m.label);
+  return [head, r.past || null, r.windowSize ? 'Window: ' + r.windowSize : null, '', 'Lines:'].concat(lines).filter((x) => x !== null).join('\n');
+}
+
+/** The gauge bar with a mark at each line, each with its words on hover. */
 function gaugeBar(r) {
   const pct = r.pct === null || r.pct === undefined ? 0 : r.pct;
-  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), title: (r.pct === null ? 'No reading since the last compaction' : r.pct + '% of the context window in use') + '; notice at ' + r.soonAt + '%, hand-over at ' + r.lineAt + '%' },
+  const marks = r.marks && r.marks.length ? r.marks : [{ at: r.soonAt, kind: 'soon', label: r.soonAt + '%' }, { at: r.lineAt, kind: 'line', label: r.lineAt + '%' }];
+  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-valuetext': pct + '%' + (r.past ? ', ' + r.past : ''), title: gaugeTitle(r) },
     h('div', { class: 'fill ' + pctClass(r), style: { width: pct + '%' } }),
-    h('div', { class: 'mark', style: { left: r.soonAt + '%' } }),
-    h('div', { class: 'mark line', style: { left: r.lineAt + '%' } }));
+    marks.map((m) => h('div', { class: 'mark ' + m.kind, style: { left: m.at + '%' }, title: m.label })));
+}
+
+/** One line under the bar once the reading passes a line: what that line asks. */
+function pastLine(r) {
+  return r.session && r.past ? h('div', { class: 'small past ' + pctClass(r) }, r.past) : null;
 }
 
 function pctText(r) {
@@ -160,6 +177,11 @@ function pctText(r) {
     return r.handedOff ? 'handed over' : 'no reading';
   }
   return r.pct + '%';
+}
+
+/** The percentage, with tokens in use and the lines on hover. */
+function pctSpan(r) {
+  return h('span', { class: 'pct ' + pctClass(r), title: r.session ? gaugeTitle(r) : null }, pctText(r));
 }
 
 /** The three reset buttons and the message button, the same in the sidebar and on a role's page. */
@@ -445,7 +467,9 @@ function needCard(n, d, store, opts) {
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
     row('What', [withTerms(sm.what, g), mark('what')]),
-    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')]) : null,
+    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')])
+      : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
+      : null,
     row('Now what', nowWhat),
     h('div', { class: 'btns' },
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),

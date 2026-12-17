@@ -125,6 +125,11 @@ export interface NeedSummary {
   what: string;
   /** So what: why it matters, in the record's own words. */
   soWhat?: string;
+  /**
+   * The record asks the CEO something and gives no reason why: the view shows So what as "Not given" rather than
+   * leaving the row out. False for a line read from a state file that asks nothing, which may be a status note.
+   */
+  soWhatMissing?: boolean;
   /** Now what: the options, the recommended one marked. Empty for an open question. */
   options: { label: string; recommended: boolean }[];
   /** The record's default or recommendation, as written. */
@@ -216,6 +221,10 @@ export interface BoardCard {
   budget?: string;
   /** What it took: the measured cost the backlog or the report records. */
   measured?: string;
+  /** The estimate (central) or budget as a number, when its text gives one plainly ("120k", "20M", "120,000"); for ordering. */
+  budgetN?: number;
+  /** The measured cost as a number, on the same terms; for ordering. */
+  measuredN?: number;
   /** When it entered: the brief's date, or the day the backlog line was written (from git). */
   opened?: string;
   openedFrom?: 'record' | 'git';

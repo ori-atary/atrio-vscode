@@ -81,7 +81,7 @@ suite('webview pages', () => {
   const hostile = '<img src=x onerror="window.__owned=1">';
 
   suiteSetup(async () => {
-    workspace = makeProject();
+    workspace = makeProject({ now: Date.now() });
     machine = makeMachine({ now: Date.now() });
     // A record whose title is markup: it must show as text.
     fs.writeFileSync(
@@ -346,8 +346,13 @@ suite('webview pages', () => {
     p.posted.length = 0;
     ([...open.querySelectorAll('button.link')].find((b) => b.textContent === 'lane file') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/briefs/demo-20261215-1/lanes.md' } }]);
-    // The backlog in rank order, then by date.
-    button(p, 'By rank').click();
+    // Each list has its own order, Priority first; the token orders only where its records carry the number.
+    const order = (col: string) => doc.querySelector(`.bcol[data-col="${col}"] select.order`) as HTMLSelectElement;
+    assert.strictEqual(order('backlog').value, 'rank');
+    assert.deepStrictEqual([...order('backlog').options].map((o) => o.textContent), ['Priority', 'Newest created']);
+    assert.deepStrictEqual([...order('progress').options].map((o) => o.textContent), ['Priority', 'Newest created', 'Largest estimate'], 'the brief grants 20M');
+    assert.ok(!/Latest finished/.test(order('backlog').textContent ?? ''), 'finish time is for Done only');
+    assert.match(order('backlog').getAttribute('title') ?? '', /show only when this list's records carry an estimate or a measured cost/);
     const backlog = () => [...doc.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent);
     // The parked brief with a markup title (this suite's own) has no rank, so it comes last, as text.
     assert.deepStrictEqual(backlog(), ['#12', '#7', '#3', '#21', '20261215-7'], 'a brief id without its project prefix');
@@ -360,6 +365,14 @@ suite('webview pages', () => {
       assert.match(c.querySelector('.bsum')?.getAttribute('title') ?? '', /added \d{4}-/, 'the date is in the tooltip');
     }
     assert.strictEqual(doc.querySelectorAll('#app img').length, 0);
+    // Picking an order changes that list only, and is kept.
+    order('backlog').value = 'created';
+    order('backlog').dispatchEvent(new p.dom.window.Event('change'));
+    assert.strictEqual(order('backlog').value, 'created');
+    assert.strictEqual(order('progress').value, 'rank');
+    assert.deepStrictEqual((p.state() as { boardOrder: Record<string, string> }).boardOrder, { backlog: 'created' });
+    order('backlog').value = 'rank';
+    order('backlog').dispatchEvent(new p.dom.window.Event('change'));
     const f = doc.querySelector('input.filter') as HTMLInputElement;
     f.value = 'docs';
     f.dispatchEvent(new p.dom.window.Event('input'));
@@ -465,7 +478,63 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
-  test('review fixes: no source note as a headline, no empty So what, rows work from the keyboard, the Board in rank order', () => {
+  test('the gauge: tokens on hover over the percentage, every line named, and the line passed said under the bar', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const tl = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    const pct = tl.querySelector('.pct') as HTMLElement;
+    assert.strictEqual(pct.textContent, '57%');
+    assert.match(pct.getAttribute('title') ?? '', /^57% of the context window in use \(228k of 400k tokens in use\)/);
+    assert.match(pct.getAttribute('title') ?? '', /55%: the gauge tells the role to start no long step and no high-volume task/);
+    assert.match(pct.getAttribute('title') ?? '', /60%: hand over now \(\/atrio-tl-oldtonew\)/);
+    assert.deepStrictEqual([...tl.querySelectorAll('.gauge .mark')].map((m) => m.className), ['mark soon', 'mark line'], 'a 60% hand-over line: the 55% line rides on the notice mark');
+    assert.ok([...tl.querySelectorAll('.gauge .mark')].every((m) => (m.getAttribute('title') ?? '').length > 4), 'each mark has its words');
+    assert.strictEqual(tl.querySelector('.past')?.textContent, 'Past 55%: start no long step and no high-volume task');
+    const cto = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'CTO') as HTMLElement;
+    assert.strictEqual(cto.querySelector('.past'), null, 'nothing under the bar below every line');
+
+    // A project whose hand-over line is 65: three marks, the first the CEO's own line.
+    const d = JSON.parse(JSON.stringify(sideData));
+    const r = d.roles.find((x: { seat: string }) => x.seat === 'tl');
+    Object.assign(r, {
+      soonAt: 60, lineAt: 65, heavyAt: 55, past: 'Past 55%: start no high-volume task',
+      marks: [
+        { at: 55, kind: 'heavy', label: '55%: start no high-volume task from here', past: 'Past 55%: start no high-volume task' },
+        { at: 60, kind: 'soon', label: '60%: the gauge tells the role to start no long step', past: 'Past 60%: start no long step' },
+        { at: 65, kind: 'line', label: '65%: hand over now', past: 'Past 65%: hand over now' },
+      ],
+    });
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: d });
+    const tl2 = [...q.dom.window.document.querySelectorAll('.role')].find((x) => x.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    assert.deepStrictEqual([...tl2.querySelectorAll('.gauge .mark')].map((m) => (m as HTMLElement).style.left), ['55%', '60%', '65%']);
+    assert.strictEqual(tl2.querySelector('.gauge .mark.heavy')?.getAttribute('title'), '55%: start no high-volume task from here');
+    assert.ok(tl2.querySelector('.pct')?.classList.contains('heavy'));
+    assert.strictEqual(tl2.querySelector('.past')?.textContent, 'Past 55%: start no high-volume task');
+    assert.deepStrictEqual([...p.errors, ...q.errors], []);
+  });
+
+  test('an ask with no reason shows So what as "Not given", styled as missing', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const need = d.needs[0];
+    need.summary.soWhat = undefined;
+    need.summary.soWhatMissing = true;
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const doc = p.dom.window.document;
+    const folded = doc.querySelector('.card.exec.folded .xfold') as HTMLElement | null;
+    folded?.click();
+    const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
+    const missing = card.querySelector('.xrow .missing') as HTMLElement;
+    assert.strictEqual(missing.textContent, 'Not given');
+    assert.match(missing.getAttribute('title') ?? '', /without saying why it reached you/);
+    assert.strictEqual(card.querySelector('.xrow .derived'), null, 'a missing reason is not marked as cut from the words');
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('review fixes: no source note as a headline, no So what row for a status note, rows work from the keyboard, the Board in rank order', () => {
     const d = JSON.parse(JSON.stringify(sideData));
     const need = d.needs[0];
     need.inferred = true;
@@ -482,7 +551,7 @@ suite('webview pages', () => {
     const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
     assert.ok(/^Pick the release order/.test(card.querySelector('.xfeature')?.textContent ?? ''));
     assert.strictEqual(card.querySelector('.tag.src')?.textContent, 'inferred');
-    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'Now what'], 'no So what when the record gives none');
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'Now what'], 'no So what row for a state line that asks nothing');
     const item = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('Backlog'))?.querySelector('.item') as HTMLElement;
     assert.strictEqual(item.getAttribute('role'), 'button');
     assert.strictEqual(item.getAttribute('tabindex'), '0');
@@ -495,8 +564,7 @@ suite('webview pages', () => {
     const m = page('main.js');
     m.send({ type: 'data', data: mainData, tab: 'board' });
     const md = m.dom.window.document;
-    assert.strictEqual(button(m, 'By rank').getAttribute('aria-pressed'), 'true', 'rank order by default, as in the sidebar');
-    assert.strictEqual(button(m, 'Newest first').getAttribute('aria-pressed'), 'false');
+    assert.ok([...m.dom.window.document.querySelectorAll('select.order')].every((x) => (x as HTMLSelectElement).value === 'rank'), 'Priority order by default, as in the sidebar');
     assert.deepStrictEqual([...md.querySelectorAll('.bcol[data-col="backlog"] .bcard .id')].map((x) => x.textContent).slice(0, 2), ['#12', '#7']);
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });

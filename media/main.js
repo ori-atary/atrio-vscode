@@ -468,9 +468,13 @@ function rolePage(page, seat) {
   page.appendChild(h('div', { class: 'row' },
     h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || '') }),
     h('h1', { class: 'grow' }, r.label),
-    h('span', { class: 'pct ' + pctClass(r) }, pctText(r))));
+    pctSpan(r)));
   if (r.session) {
     page.appendChild(gaugeBar(r));
+    const past = pastLine(r);
+    if (past) {
+      page.appendChild(past);
+    }
   }
   page.appendChild(h('p', {}, h('span', { class: 'muted' }, r.activity + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
   page.appendChild(roleButtons(r, data.settings, false));
@@ -595,40 +599,62 @@ const COLUMNS = [
 ];
 const LEVEL_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
-function pressed(el, on) {
-  el.setAttribute('aria-pressed', String(on));
-  return el;
+/** The orders a list offers. The two by tokens show only when some card in that list carries the number. */
+const ORDERS = [
+  { id: 'rank', label: 'Priority', title: 'P0 first, then newest created; the same order as the sidebar' },
+  { id: 'created', label: 'Newest created', title: 'By the day each card entered (the brief\'s date, or the day git wrote the backlog line)' },
+  { id: 'finished', label: 'Latest finished', title: 'By the day the CTO accepted it', only: (col) => col === 'done' },
+  { id: 'estimate', label: 'Largest estimate', title: 'By the estimate (central) or the brief\'s budget, in the installation\'s unit', has: 'budgetN' },
+  { id: 'used', label: 'Most tokens used', title: 'By the measured cost the backlog or the report records', has: 'measuredN' },
+];
+
+function ordersFor(col, cards) {
+  return ORDERS.filter((o) => (!o.only || o.only(col)) && (!o.has || cards.some((c) => typeof c[o.has] === 'number')));
 }
 
 function boardSort(cards, by) {
-  const date = (c) => (c.column === 'done' ? c.closed || c.opened : c.opened) || '';
+  const rank = (a, b) => (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9);
+  // Highest (or newest) first; a card without the value keeps the record's own order, after those with it.
+  const desc = (f) => (a, b) => {
+    const x = f(a);
+    const y = f(b);
+    const none = (v) => v === undefined || v === null || v === '';
+    return none(x) && none(y) ? 0 : none(x) ? 1 : none(y) ? -1 : x < y ? 1 : x > y ? -1 : 0;
+  };
+  const opened = desc((c) => c.opened);
   const out = cards.slice();
-  if (by === 'rank') {
-    out.sort((a, b) => (LEVEL_RANK[a.level] ?? 9) - (LEVEL_RANK[b.level] ?? 9) || (date(b) < date(a) ? -1 : date(b) > date(a) ? 1 : 0));
+  if (by === 'created') {
+    out.sort(opened);
+  } else if (by === 'finished') {
+    out.sort((a, b) => desc((c) => c.closed)(a, b) || opened(a, b));
+  } else if (by === 'estimate') {
+    out.sort((a, b) => desc((c) => c.budgetN)(a, b) || rank(a, b));
+  } else if (by === 'used') {
+    out.sort((a, b) => desc((c) => c.measuredN)(a, b) || rank(a, b));
   } else {
-    // Newest first; an undated card keeps the record's own order, after the dated ones.
-    out.sort((a, b) => (date(a) === date(b) ? 0 : !date(a) ? 1 : !date(b) ? -1 : date(a) < date(b) ? 1 : -1));
+    out.sort((a, b) => rank(a, b) || opened(a, b));
   }
   return out;
 }
 
 function boardPage(page) {
   const cards = data.board || [];
-  ui.boardSort = ui.boardSort || 'rank';
+  // Each list keeps its own order, Priority until the CEO picks another.
+  ui.boardOrder = ui.boardOrder || {};
   ui.boardOpen = ui.boardOpen || {};
   const filter = (ui.boardFilter || '').trim().toLowerCase();
   const search = h('input', { type: 'search', class: 'filter', 'data-key': 'board-filter', placeholder: 'Filter by id or words', 'aria-label': 'Filter the board', value: ui.boardFilter || '',
     oninput: (e) => { ui.boardFilter = e.target.value; save(); render(); } });
   page.appendChild(h('div', { class: 'row board-head' },
     h('h1', { class: 'grow' }, 'Board'),
-    search,
-    h('span', { class: 'seg', role: 'group', 'aria-label': 'Order' },
-      pressed(btn('By rank', () => { ui.boardSort = 'rank'; save(); render(); }, 'mini' + (ui.boardSort === 'rank' ? ' primary' : ''), 'P0 first, then by date, the same order as the sidebar'), ui.boardSort === 'rank'),
-      pressed(btn('Newest first', () => { ui.boardSort = 'date'; save(); render(); }, 'mini' + (ui.boardSort === 'date' ? ' primary' : ''), 'By the date each card entered, or for Done, was accepted'), ui.boardSort === 'date'))));
+    search));
   const shown = filter ? cards.filter((c) => (c.id + ' ' + c.title + ' ' + c.stage).toLowerCase().includes(filter)) : cards;
   const grid = h('div', { class: 'board' });
   for (const col of COLUMNS) {
-    const mine = boardSort(shown.filter((c) => c.column === col.id), ui.boardSort);
+    const all = cards.filter((c) => c.column === col.id);
+    const orders = ordersFor(col.id, all);
+    const by = orders.some((o) => o.id === ui.boardOrder[col.id]) ? ui.boardOrder[col.id] : 'rank';
+    const mine = boardSort(shown.filter((c) => c.column === col.id), by);
     const list = h('div', { class: 'blist', tabindex: '0', 'aria-label': col.label });
     if (!mine.length) {
       list.appendChild(h('p', { class: 'muted small' }, filter ? 'Nothing matches.' : col.id === 'progress' ? 'No brief is in flight.' : col.id === 'done' ? 'Nothing accepted on record.' : emptyBacklog()));
@@ -637,7 +663,10 @@ function boardPage(page) {
       list.appendChild(boardCard(c));
     }
     grid.appendChild(h('div', { class: 'bcol', 'data-col': col.id },
-      h('h3', {}, col.label, h('span', { class: 'count' }, String(mine.length))), list));
+      h('h3', {}, col.label, h('span', { class: 'count' }, String(mine.length)),
+        h('select', { class: 'order', 'aria-label': 'Order the ' + col.label + ' list', title: (orders.find((o) => o.id === by) || ORDERS[0]).title + (orders.length < ordersFor(col.id, [{ budgetN: 1, measuredN: 1 }]).length ? '. The orders by tokens show only when this list\'s records carry an estimate or a measured cost.' : ''),
+          onchange: (e) => { ui.boardOrder[col.id] = e.target.value; save(); render(); } },
+          orders.map((o) => h('option', { value: o.id, selected: o.id === by }, o.label)))), list));
   }
   page.appendChild(grid);
   page.appendChild(h('p', { class: 'note' }, 'Read from board/BACKLOG.md and the briefs; the panel never writes them. ATRIO gives work a budget in tokens (or the unit the installation profile names), not in hours, so "Given" and "Took" are in that unit. Days are calendar days from a card\'s date to its acceptance, or to today while it is open. A date marked "git" is the day git recorded, because the record itself holds none.'));

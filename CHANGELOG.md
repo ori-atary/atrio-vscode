@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.1 (unreleased, experimental)
+
+Version 0.2.1 so this build can be told apart from 0.2.0, which was also handed out as a `.vsix`.
+
+### A box before anything is typed, and a gauge that names its lines
+
+- Every way that types into a terminal or opens a Claude Code tab now shows a modal box first, with the whole text,
+  where it goes, and **Send** or **Cancel**. Before, in the default "ask each time" mode, a short text went once you
+  picked the way, with no box. A plain copy still needs no box. The panel still never presses Enter.
+- Hover over a role's percentage for the tokens in use out of the window the gauge measures against, from the gauge's
+  own reading (for example *551k of 967k tokens in use*). When the reading has no window size, the panel says so.
+- A third line on each gauge, your own: from it, start no high-volume task in that window. It is the setting
+  `atrio.heavyWorkAt` (55 by default, `0` turns it off), not a key in ATRIO's `roleopt.json`, because the gauge does
+  not know it and sends nothing there. When it falls at or past the gauge's notice, the notice mark carries it.
+- Each Board column has its own order, remembered: Priority (the default), Newest created, Latest finished (Done
+  only), Largest estimate and Most tokens used. The two by tokens are offered only when that column's records carry
+  the number (the backlog template's estimate and measured columns, a brief's grant, a report's cost), so no order
+  is shown that would sort nothing.
+- Each mark names its line on hover, and once the reading passes a line, a line under the bar says what it asks. The
+  status bar marks a role past your line too.
+
+### A missing reason shows
+
+- A decision that asks you something without saying why shows **So what: Not given**, in muted italics, instead of
+  leaving the row out, so a missing reason stands out. Its hover text says you can ask the role for the reason
+  before you answer. This replaces the earlier rule that an empty "So what" is left out.
+- The one exception is a sentence read from the CTO's state file that asks no question and offers no options. It may
+  be a status note rather than an ask, so the panel cannot tell whether a reason was owed, and the row stays out.
+- Nothing is filled in: the panel never writes a reason the record does not give.
+
 ## 0.2.0 (unreleased, experimental)
 
 Version 0.2.0 so a build from here on can be told apart from the earlier 0.1.0 builds handed out by hand. The
