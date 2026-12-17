@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.2.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.2.1.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -138,7 +138,7 @@ run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac 
 session. The Safe reset, the terminal typing into a live role window and the Claude Code tab link have not yet been
 tried against a live role.
 
-1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.0.vsix`.
+1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.1.vsix`.
 2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
    activity bar in every window. The panel shows the first open folder, or folder one level below it, that holds
    `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`, or the folder `atrio.projectFolder` names.

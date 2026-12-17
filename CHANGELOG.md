@@ -1,9 +1,8 @@
 # Changelog
 
-## 0.2.0 (unreleased, experimental)
+## 0.2.1 (unreleased, experimental)
 
-Version 0.2.0 so a build from here on can be told apart from the earlier 0.1.0 builds handed out by hand. The
-notes below cover everything since the first build.
+Version 0.2.1 so this build can be told apart from 0.2.0, which was also handed out as a `.vsix`.
 
 ### A box before anything is typed, and a gauge that names its lines
 
@@ -30,6 +29,11 @@ notes below cover everything since the first build.
 - The one exception is a sentence read from the CTO's state file that asks no question and offers no options. It may
   be a status note rather than an ask, so the panel cannot tell whether a reason was owed, and the row stays out.
 - Nothing is filled in: the panel never writes a reason the record does not give.
+
+## 0.2.0 (unreleased, experimental)
+
+Version 0.2.0 so a build from here on can be told apart from the earlier 0.1.0 builds handed out by hand. The
+notes below cover everything since the first build.
 
 ### CI on macOS
 
