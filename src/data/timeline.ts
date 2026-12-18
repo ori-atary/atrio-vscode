@@ -49,7 +49,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
     return { days, rows: [], source: 'roadmap', note: 'The roadmap plan has no timeline, so it has no five-day form.' };
   }
   if (str(axis.mode) !== 'dates') {
-    return { days, rows: [], source: 'roadmap', order: inOrder(tl, axis, data, file), note: 'The roadmap plan counts hours of running work, not dates, so its steps are listed in order below the days, with no date on any. The days show what the board itself dates.' };
+    return { days, rows: [], source: 'roadmap', order: inOrder(tl, axis, data, file), note: 'The roadmap plan counts hours of running work, not dates, so its steps are listed in order below the days, with no date on any.' };
   }
   const rows: TimelineRow[] = [];
   const lanes = Array.isArray(tl.lanes) ? tl.lanes : [];
@@ -167,6 +167,26 @@ export function datesIn(text: string, now: number): number[] {
   return out;
 }
 
+/**
+ * What the days drawn from the board hold, said of the rows actually drawn: a note under an empty grid must not say
+ * the days show anything.
+ */
+export function daysNote(rows: TimelineRow[]): string {
+  if (!rows.length) {
+    return 'No row is drawn on the days: nothing on the board is dated.';
+  }
+  const parts: string[] = [];
+  if (rows.some((r) => r.kind === 'you')) {
+    parts.push('the decisions waiting on you are drawn on today');
+  }
+  if (rows.some((r) => r.id.startsWith('brief:'))) {
+    parts.push('briefs in flight are drawn on today only, because their records give no end date');
+  }
+  parts.push(rows.some((r) => r.milestone) ? 'later days show only what a state file dates' : 'no state file dates a later day');
+  const s = parts.join('; ');
+  return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+}
+
 export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], states: { role: string; state?: StateFileSummary }[]): TimelineView {
   const days = dayLabels(now);
   const rows: TimelineRow[] = [];
@@ -216,11 +236,12 @@ export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], s
       }
     }
   }
+  const drawn = rows.slice(0, 24);
   return {
     days,
-    rows: rows.slice(0, 24),
+    rows: drawn,
     source: 'board',
-    note: 'No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json. Briefs in flight are drawn on today only, because their records give no end date; later days show only what a state file dates.',
+    note: `No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json. ${daysNote(drawn)}`,
   };
 }
 

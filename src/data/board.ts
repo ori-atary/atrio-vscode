@@ -26,6 +26,21 @@ export async function readBriefs(root: string): Promise<BriefView[]> {
     }
     out.push(await parseBrief(root, file, text));
   }
+  // The backlog's own lists: where it keeps an In flight list, that list alone says which briefs are in flight (a
+  // brief it parks or does not name is not), and its Accepted list names briefs the CTO accepted.
+  const backlog = await readText(path.join(root, 'board', 'BACKLOG.md'));
+  if (backlog !== null) {
+    const listed = inFlightList(backlog);
+    const accepted = acceptedList(backlog);
+    for (const b of out) {
+      if (listed) {
+        b.listed = listed.ids.includes(b.id);
+      }
+      if (accepted.includes(b.id)) {
+        b.accepted = true;
+      }
+    }
+  }
   return out.sort(briefOrder);
 }
 
@@ -561,6 +576,51 @@ export function inFlightList(text: string): { ids: string[]; line: number } | un
   return { ids, line: ls[at].line };
 }
 
+/**
+ * The brief ids the backlog's "**Accepted:**" paragraph names: the id that opens each of its entries (the paragraph
+ * up to the next blank line or bold label such as "**Done:**", entries split at a "; " outside brackets). An id named
+ * inside an entry is a reference.
+ */
+export function acceptedList(text: string): string[] {
+  const ls = lines(text);
+  const at = ls.findIndex((l) => /^\*\*Accepted:?\*\*:?/i.test(l.text));
+  if (at < 0) {
+    return [];
+  }
+  let para = ls[at].text.replace(/^\*\*Accepted:?\*\*:?\s*/i, '');
+  for (let i = at + 1; i < ls.length; i++) {
+    const t = ls[i].text;
+    // A line that opens with bold words ("**released as v2.6**, ...") goes on; a bold label ("**Done:**") ends it.
+    if (!t.trim() || /^\*\*[^*]+:\*\*|^\*\*[^*]+\*\*:/.test(t) || /^#/.test(t) || /^\|/.test(t) || /^[-*]\s/.test(t)) {
+      break;
+    }
+    para += '\n' + t;
+  }
+  const ids: string[] = [];
+  const entries: string[] = [];
+  let depth = 0;
+  let from = 0;
+  // A bracket counts to the end of its line, so one left unclosed cannot hide the entries after it: a line that opens
+  // with an id after a ";" is a new entry, whatever the line before left open.
+  for (let i = 0; i < para.length; i++) {
+    const c = para[i];
+    depth = c === '\n' ? 0 : Math.max(0, depth + (c === '(' || c === '[' ? 1 : c === ')' || c === ']' ? -1 : 0));
+    const nextLineOpensWithId = para[i + 1] === '\n' && /^\s*`[A-Za-z0-9]/.test(para.slice(i + 2, i + 40));
+    if (c === ';' && (depth <= 0 || nextLineOpensWithId) && /\s/.test(para[i + 1] ?? '')) {
+      entries.push(para.slice(from, i));
+      from = i + 1;
+    }
+  }
+  entries.push(para.slice(from));
+  for (const entry of entries) {
+    const m = /^\s*`([A-Za-z0-9][\w.-]*)`/.exec(entry);
+    if (m && safeId(m[1])) {
+      ids.push(m[1]);
+    }
+  }
+  return ids;
+}
+
 export async function readStateFile(root: string, seat: string): Promise<StateFileSummary | undefined> {
   if (!/^[a-z][a-z0-9-]{0,30}$/.test(seat)) {
     return undefined;
@@ -854,16 +914,17 @@ function escapeRe(s: string): string {
 }
 
 /**
- * The CTO records acceptance in a few shapes across the board's history: a
- * "Product acceptance" or "Accepted" or "Acceptance" section, a bold
- * "**accepted**" in the text, or a ruling marked "(ruling, acceptance)".
- * "Held open at acceptance" does not count.
+ * The CTO records a brief's acceptance in a few shapes across the board's history: its own "Product acceptance" or
+ * "Accepted" or "Acceptance" section, or a ruling marked "(ruling, acceptance)" (a consult's). The backlog's Accepted
+ * list is read beside the briefs (readBriefs). A bold "**Accepted**" elsewhere in the text is not the brief's
+ * acceptance: a lane's bullet says "**Accepted, the TL's five points:**" of a scope. "Held open at acceptance" and
+ * "Lane T accepted" do not count.
  */
 export function isAccepted(text: string): boolean {
   if (sections(text).some((s) => /^(product acceptance|accepted|acceptance)\b/i.test(s.heading))) {
     return true;
   }
-  return /\*\*accepted\b/i.test(text) || /\(ruling, acceptance\)/i.test(text);
+  return /\(ruling, acceptance\)/i.test(text);
 }
 
 async function consultAnswer(root: string, id: string): Promise<string | undefined> {
