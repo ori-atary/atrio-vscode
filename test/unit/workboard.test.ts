@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readBacklog, readBriefs } from '../../src/data/board';
-import { buildBoard, stageOf } from '../../src/data/workboard';
+import { buildBoard, laneFor, stageOf } from '../../src/data/workboard';
 import { BriefView } from '../../src/data/types';
 import { cleanup, makeProject, tmp } from '../helpers';
 import { toView } from '../../src/views/viewModel';
@@ -126,6 +126,27 @@ suite('the Board', () => {
     assert.strictEqual(stageOf(b(['merged', 'held for the CEO'])), 'held');
     assert.strictEqual(stageOf(b(['merged', 'merged'])), 'merged');
     assert.strictEqual(stageOf(b(['merged'], true)), 'reported, waiting on the CTO\'s acceptance');
+  });
+
+  test('a lane runs a backlog item only when it says so: a lane numbered for a brief is not item N\'s', async () => {
+    const root = tmp('lane-for-');
+    try {
+      const put = (p: string, text: string) => {
+        fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true });
+        fs.writeFileSync(path.join(root, p), text);
+      };
+      put('board/briefs/x-20261214-1.md', '---\nid: x-20261214-1\n---\n# Brief x-20261214-1: the joint plan\n');
+      put('board/briefs/x-20261214-1/lanes.md', '# Lanes\n\n## The plan\n- **Lane 1** (brief -1, high-assurance): the check.\n- **Lane 2** (brief -2, standard): the release road.\n- **Lane 3** (brief -3, standard): a new skill.\n- **Lane 83**: backlog item 83, the guard\'s scanner.\n');
+      const [b] = await readBriefs(root);
+      assert.deepStrictEqual(b.lanes.map((l) => [l.name, l.item]), [['1', undefined], ['2', undefined], ['3', undefined], ['83', '83']]);
+      assert.strictEqual(laneFor('2', [b]), undefined, 'Lane 2 is brief -2\'s lane, not backlog item 2\'s');
+      assert.strictEqual(laneFor('#83', [b])?.brief.id, 'x-20261214-1');
+      const named = { ...b, lanes: [{ name: 'item 9', state: 's', src: { file: 'f' } }] };
+      assert.strictEqual(laneFor('9', [named])?.brief.id, 'x-20261214-1', '"item 9\'s lane" in prose');
+      assert.strictEqual(laneFor('83', [{ ...b, itemsListed: true }]), undefined, 'a brief that lists its items has said what it carries');
+    } finally {
+      cleanup(root);
+    }
   });
 
   test('the stage: a path is not a state, but two states joined by a slash are', () => {

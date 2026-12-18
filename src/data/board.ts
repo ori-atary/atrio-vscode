@@ -108,6 +108,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     // "## Lanes" is a plan; the file's own title ("# Lanes of brief <id>") is not, or every bold word in it would be a lane.
     const plan = findSection(lanesText, /^(The plan|Plan|Order)\b/i) ?? findSection(lanesText, /^Lanes?\s*:?\s*$/i);
     const all = sections(lanesText);
+    const lineText = new Map(lines(lanesText).map((l) => [l.line, l.text] as const));
     const names = new Map<string, number>();
     const note = (name: string, line: number) => {
       if (!names.has(name) && !/^(state|states|plan)$/i.test(name)) {
@@ -194,8 +195,12 @@ export async function parseBrief(root: string, file: string, text: string): Prom
           ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
           : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
         : undefined;
+      // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83").
+      const own = lineText.get(line) ?? '';
+      const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?\\s*backlog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
       brief.lanes.push({
         name,
+        ...(item ? { item } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });

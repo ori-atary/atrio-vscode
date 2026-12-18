@@ -122,8 +122,11 @@ export function laneFor(num: string, running: BriefView[]): { brief: BriefView; 
   if (!key) {
     return undefined;
   }
-  // "item 83's lane" in prose, or a lane the lane file lists under the item's number ("**Lane 83**: backlog item 83").
-  const b = running.find((x) => x.lanes.some((l) => l.name.toLowerCase() === 'item ' + key || l.name === key));
+  // "item 83's lane" in prose, or a lane whose own line names the item ("**Lane 83**: backlog item 83"). A lane named
+  // only by a number ("**Lane 2** (brief -2)") is not item 2's. A brief that lists its items has said what it carries.
+  const b = running
+    .filter((x) => !x.itemsListed)
+    .find((x) => x.lanes.some((l) => l.name.toLowerCase() === 'item ' + key || (l.item !== undefined && itemKey(l.item) === key)));
   return b ? { brief: b, label: /\bv\d+\.\d+(?:\.\d+)?\b/.exec(b.title)?.[0] ?? b.id } : undefined;
 }
 

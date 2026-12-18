@@ -152,6 +152,8 @@ export interface GlossaryTerm {
 
 export interface LaneItem {
   name: string;
+  /** The backlog item the lane's own line in the lane file names ("**Lane 83**: backlog item 83"), when it names one. */
+  item?: string;
   state: string;
   src: Source;
 }
