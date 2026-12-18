@@ -195,9 +195,10 @@ export async function parseBrief(root: string, file: string, text: string): Prom
           ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
           : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
         : undefined;
-      // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83").
+      // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83", or after a short run of
+      // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
       const own = lineText.get(line) ?? '';
-      const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?\\s*backlog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
+      const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?[^.;\\n]{0,60}?\\bbacklog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
       brief.lanes.push({
         name,
         ...(item ? { item } : {}),

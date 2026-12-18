@@ -136,9 +136,10 @@ suite('the Board', () => {
         fs.writeFileSync(path.join(root, p), text);
       };
       put('board/briefs/x-20261214-1.md', '---\nid: x-20261214-1\n---\n# Brief x-20261214-1: the joint plan\n');
-      put('board/briefs/x-20261214-1/lanes.md', '# Lanes\n\n## The plan\n- **Lane 1** (brief -1, high-assurance): the check.\n- **Lane 2** (brief -2, standard): the release road.\n- **Lane 3** (brief -3, standard): a new skill.\n- **Lane 83**: backlog item 83, the guard\'s scanner.\n');
+      put('board/briefs/x-20261214-1/lanes.md', '# Lanes\n\n## The plan\n- **Lane 1** (brief -1, high-assurance): the check.\n- **Lane 2** (brief -2, standard): the release road.\n- **Lane 3** (brief -3, standard): a new skill.\n- **Lane 83**: backlog item 83, the guard\'s scanner.\n- **Lane 84**: `issue/ll-5-84`, backlog item 84, the scanner.\n');
       const [b] = await readBriefs(root);
-      assert.deepStrictEqual(b.lanes.map((l) => [l.name, l.item]), [['1', undefined], ['2', undefined], ['3', undefined], ['83', '83']]);
+      assert.deepStrictEqual(b.lanes.map((l) => [l.name, l.item]), [['1', undefined], ['2', undefined], ['3', undefined], ['83', '83'], ['84', '84']]);
+      assert.strictEqual(laneFor('84', [b])?.brief.id, 'x-20261214-1', 'ATRIO\'s own form: the branch, then the item');
       assert.strictEqual(laneFor('2', [b]), undefined, 'Lane 2 is brief -2\'s lane, not backlog item 2\'s');
       assert.strictEqual(laneFor('#83', [b])?.brief.id, 'x-20261214-1');
       const named = { ...b, lanes: [{ name: 'item 9', state: 's', src: { file: 'f' } }] };
