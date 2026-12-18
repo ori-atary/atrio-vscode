@@ -57,3 +57,26 @@ bounded (300 commits, a time-out) and a candidate for a cache keyed on `HEAD` if
 
 The fixes above were checked by their tests and by reading the real board, not by a third reviewer. The CTO may want
 one before any of this reaches `main`.
+
+# Reviews of 0.3.0
+
+## The Board and Timeline readers (`design/board-lanes-and-plan`, head 0ff81db): PASS-WITH-MINORS
+
+A fresh reviewer read the branch against `main`, ran the suites (`64 passing`, `1 pending` in the host suite;
+`100 passing` in the unit suite) and ran the branch's readers against ATRIO's own board, with LF and CRLF line ends:
+eleven lanes of brief `atrio-20261216-2`, each with its latest line; three "Next for the CEO" lines at BOARD.md 12 to
+14; twenty plan steps in hours.
+
+**Must fix:** none.
+
+| Should fix | Outcome |
+|---|---|
+| A lane named by a number ("Lane 2", standing for a brief) pulled backlog row #2 into In progress as *carried*. | To the data lane of 0.3.0. |
+| In a lane file with no "## Lanes" list, another brief's lane named in passing ("Lane P (brief 2) rebases onto it") became a lane of this brief. | To the data lane of 0.3.0. |
+| `docs/data-sources.md` and the README did not name the new sources. | `docs/data-sources.md` updated; the README in the 0.3.0 pass. |
+
+**Nice to have, taken:** a state of "blocked/held" no longer stripped as a path (data lane); the sidebar's "Next for
+you" line gets its link style (views lane). **Filed, not taken:** the plan list's cap of 40 steps and its note when a
+plan has no steps; a plan outside the folder linked with `../`; a lane state cut from prose not marked *inferred*.
+
+**Not checked by the reviewer:** a real VS Code window and the integration suite; both run on the merged 0.3.0.
