@@ -90,6 +90,15 @@ suite('board records', () => {
       assert.deepStrictEqual(read.filter(inFlight).map((b) => b.id), ['demo-20261216-2']);
       assert.deepStrictEqual(read.filter((b) => b.accepted).map((b) => b.id), ['demo-20261211-4'], 'accepted by the backlog\'s list, by the id that opens an entry');
       assert.deepStrictEqual(acceptedList(fs.readFileSync(path.join(dir, 'board', 'BACKLOG.md'), 'utf8')), ['demo-20261211-4', 'demo-20261211-9']);
+      // The backlog's real shapes: a "; " inside brackets is not a new entry, and a line may open with bold words.
+      const para = [
+        '**Accepted:** `demo-20261214-1`, the guard (merged 5ee8642; `demo-20261214-7` had the baseline; accepted 2026-12-14); `demo-20261214-2`,',
+        'numbered releases (merged 8d247d8); `demo-20261214-11`, the standard v2.6 (merged a5a127c;',
+        '**released as v2.6**, tagged on a5a127c); `demo-20261213-4`, faster merges.',
+        '',
+        '**Done:** `demo-20261214-6`, the adoption guide.',
+      ].join('\n');
+      assert.deepStrictEqual(acceptedList(para), ['demo-20261214-1', 'demo-20261214-2', 'demo-20261214-11', 'demo-20261213-4']);
     } finally {
       cleanup(dir);
     }

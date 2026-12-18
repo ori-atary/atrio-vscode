@@ -578,7 +578,8 @@ export function inFlightList(text: string): { ids: string[]; line: number } | un
 
 /**
  * The brief ids the backlog's "**Accepted:**" paragraph names: the id that opens each of its entries (the paragraph
- * up to the next blank line or bold label, entries split at "; "). An id named inside an entry is a reference.
+ * up to the next blank line or bold label such as "**Done:**", entries split at a "; " outside brackets). An id named
+ * inside an entry is a reference.
  */
 export function acceptedList(text: string): string[] {
   const ls = lines(text);
@@ -589,13 +590,26 @@ export function acceptedList(text: string): string[] {
   let para = ls[at].text.replace(/^\*\*Accepted:?\*\*:?\s*/i, '');
   for (let i = at + 1; i < ls.length; i++) {
     const t = ls[i].text;
-    if (!t.trim() || /^\*\*[^*]+\*\*/.test(t) || /^#/.test(t) || /^\|/.test(t) || /^[-*]\s/.test(t)) {
+    // A line that opens with bold words ("**released as v2.6**, ...") goes on; a bold label ("**Done:**") ends it.
+    if (!t.trim() || /^\*\*[^*]+:\*\*|^\*\*[^*]+\*\*:/.test(t) || /^#/.test(t) || /^\|/.test(t) || /^[-*]\s/.test(t)) {
       break;
     }
     para += ' ' + t;
   }
   const ids: string[] = [];
-  for (const entry of para.split(/;\s+/)) {
+  const entries: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < para.length; i++) {
+    const c = para[i];
+    depth += c === '(' || c === '[' ? 1 : c === ')' || c === ']' ? -1 : 0;
+    if (c === ';' && depth <= 0 && /\s/.test(para[i + 1] ?? '')) {
+      entries.push(para.slice(from, i));
+      from = i + 1;
+    }
+  }
+  entries.push(para.slice(from));
+  for (const entry of entries) {
     const m = /^\s*`([A-Za-z0-9][\w.-]*)`/.exec(entry);
     if (m && safeId(m[1])) {
       ids.push(m[1]);
