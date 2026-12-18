@@ -682,7 +682,16 @@ suite('webview pages', () => {
     // The guard: a dot and two words; the sentence, with the file, only on hover.
     const guard = doc.querySelector('.foot .guard') as HTMLElement;
     assert.ok(guard.querySelector('.dot.guard-part'), 'a part-set dot');
-    assert.strictEqual(guard.textContent?.trim(), 'Role guard');
+    assert.strictEqual(guard.textContent?.trim(), 'Role guard partly set', 'the state in a word, not only a colour');
+    assert.strictEqual(guard.getAttribute('tabindex'), '0', 'reachable by the keyboard');
+    assert.strictEqual(guard.getAttribute('aria-label'), guard.getAttribute('title'));
+    for (const [g, want] of [[{ hookInSettings: true, interpreterSet: true }, 'on'], [{ hookInSettings: false, interpreterSet: false }, 'off']] as const) {
+      const v2 = JSON.parse(JSON.stringify(view));
+      v2.guard = { ...g, src: { file: '.claude/settings.json' } };
+      const q = page('sidebar.js');
+      q.send({ type: 'data', data: v2 });
+      assert.strictEqual(q.dom.window.document.querySelector('.foot .guard')?.textContent?.trim(), 'Role guard ' + want);
+    }
     assert.strictEqual(guard.getAttribute('title'), 'Role guard: the hook is set in .claude/settings.json, but ATRIO_PY is not set in the local settings.');
     assert.ok(!(doc.querySelector('.foot')?.textContent ?? '').includes('settings.json'), 'no file name on the line');
     // The model only on hover.

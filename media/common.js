@@ -163,8 +163,10 @@ function guardDot(g) {
   const sentence = !g.hookInSettings
     ? 'Role guard: no hook is set in the project settings.'
     : 'Role guard: the hook is set in ' + g.src.file + (g.interpreterSet ? '.' : ', but ATRIO_PY is not set in the local settings.');
-  return h('span', { class: 'guard', title: sentence },
-    h('span', { class: 'dot guard-' + state, role: 'img', 'aria-label': sentence }), ' Role guard');
+  // The state is in a word too, not only in the dot's colour or the hover; the span takes focus for the keyboard.
+  const word = { on: 'on', part: 'partly set', off: 'off' }[state];
+  return h('span', { class: 'guard', title: sentence, tabindex: '0', 'aria-label': sentence },
+    h('span', { class: 'dot guard-' + state, 'aria-hidden': 'true' }), ' Role guard ', h('span', { class: 'muted' }, word));
 }
 
 function pctClass(r) {

@@ -282,3 +282,5 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .rec-list { margin: 2px 0 2px 1.2em; padding: 0; }
 .rec-list li { margin: 1px 0; }
 .rec-para { margin: 4px 0 0; }
+.guard:focus { outline: none; }
+.guard:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 2px; border-radius: 2px; }
