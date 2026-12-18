@@ -54,6 +54,13 @@ function sectionHead(title, shown, total, tab, hot) {
     total > n ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab }) }, tab === 'ceo' ? 'all on the CEO page' : 'all on the board') : null);
 }
 
+/** A group's title in Needs you with its count; "4 of 11" and a link to the CEO page when the sidebar shows a part. */
+function groupHead(title, shown, total) {
+  return h('h3', { class: 'group' }, title,
+    h('button', { class: 'count link-count', title: 'Open the CEO page', 'aria-label': (total > shown ? shown + ' of ' + total : total) + ' ' + title.toLowerCase() + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, total > shown ? shown + ' of ' + total : String(total)),
+    total > shown ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'all on the CEO page') : null);
+}
+
 function draw(d) {
   clear(app);
   // No button row here: the view's own title bar has Map, Timeline, Board, Refresh and Help, and names the project.
@@ -72,19 +79,25 @@ function draw(d) {
 
   // Needs you: the sidebar is the essence, the first few; the CEO page holds them all.
   // Each decision is one line (its feature and effect) until opened, so a long list stays calm to read.
-  const needs = h('section', {}, sectionHead('Needs you', TOP, d.needsTotal ?? d.needs.length, 'ceo', d.needs.length ? ' hot' : ''));
-  const top = d.needs.slice(0, TOP);
-  if (!d.needs.length) {
-    const next = d.ceoNext || [];
-    needs.appendChild(next.length
-      ? h('p', Object.assign({ class: 'muted small link-line', title: 'Open the CEO page' }, pressable(() => post({ type: 'openTab', tab: 'ceo' }), 'Open the CEO page')),
-        'Nothing waits on your answer. Next for you: ' + next[0].text + (next.length > 1 ? ' (+' + (next.length - 1) + ' more)' : ''))
-      : h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
+  // Two groups, each counted: Decisions (with an answer box) and Your next steps (nothing asked yet, no box).
+  const c = needsCounts(d);
+  const needs = h('section', {}, h('h2', {}, 'Needs you',
+    c.headline ? h('button', { class: 'count link-count headline' + (c.decisions ? ' hot' : ''), title: 'Open the CEO page', 'aria-label': c.headline + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, c.headline) : null));
+  if (!c.headline) {
+    needs.appendChild(h('p', { class: 'muted small' }, NOTHING_WAITING));
   }
-  // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
-  const ids = top.map((n) => n.id);
-  for (const n of top) {
-    needs.appendChild(needCard(n, d, store, { fold: true, accordion: ids }));
+  if (c.decisions) {
+    needs.appendChild(groupHead('Decisions', Math.min(TOP, d.needs.length), c.decisions));
+    const top = d.needs.slice(0, TOP);
+    // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
+    const ids = top.map((n) => n.id);
+    for (const n of top) {
+      needs.appendChild(needCard(n, d, store, { fold: true, accordion: ids }));
+    }
+  }
+  if (c.next) {
+    needs.appendChild(groupHead('Your next steps', Math.min(TOP, d.ceoNext.length), c.next));
+    needs.appendChild(nextStepsList(d.ceoNext.slice(0, TOP), 'small'));
   }
   app.appendChild(needs);
 
@@ -100,17 +113,17 @@ function draw(d) {
     const open = !!ui.open['role:' + r.seat];
     const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt));
     const showBtns = near || !!ui.open['btns:' + r.seat];
-    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + r.activity + (r.status ? '. ' + r.status : '') },
+    // The model goes in the hover: it is how the role runs, not what it is doing.
+    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.model ? '\nModel: ' + r.model : '') },
       h('div', { class: 'row' },
-        h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: r.activity }),
+        h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
         h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),
-        seated ? pctSpan(r) : h('span', { class: 'muted small' }, r.activity)),
+        seated ? pctSpan(r) : h('span', { class: 'muted small' }, activityWord(r))),
       r.session ? gaugeBar(r) : null,
       pastLine(r),
       r.session ? h('div', { class: 'small' },
-        h('span', { class: 'muted' }, r.activity), r.status ? ' \u00b7 ' : null,
-        h('span', { class: 'wrap' }, r.status || ''),
-        r.model ? h('span', { class: 'muted' }, ' \u00b7 ' + r.model) : null) : null,
+        h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
+        h('span', { class: 'wrap' }, r.status || '')) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
       subs ? h('div', { class: 'small' }, h('button', { class: 'link', onclick: () => toggle('role:' + r.seat) }, subs)) : null,
       open ? subAgentList(r) : null,
@@ -134,10 +147,11 @@ function draw(d) {
   for (const b of d.inFlight.slice(0, TOP)) {
     fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), ...pressable(() => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })), b.id + ': ' + b.title) },
       h('div', { class: 'grow' },
-        h('div', { class: 'ellipsis' }, h('span', { class: 'id', title: b.id }, shortId(b.id)), ' \u00b7 ', b.title),
-        h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
-        b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
-          b.lanes.map((l) => l.name + (l.state ? ': ' + l.state : '')).join(' \u00b7 ')) : null)));
+        // The brief's title first, its id muted after; lane lines without worktree or machine paths.
+        h('div', { class: 'ellipsis' }, b.title, ' ', h('span', { class: 'id muted', title: b.id }, shortId(b.id))),
+        h('div', { class: 'small muted ellipsis', title: b.state }, noPaths(b.state)),
+        b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis lanes-line', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
+          b.lanes.map((l) => l.name + (l.state ? ': ' + noPaths(l.state) : '')).join(' \u00b7 ')) : null)));
   }
   app.appendChild(fl);
 
@@ -158,7 +172,7 @@ function draw(d) {
   // Footer
   const foot = h('div', { class: 'foot' });
   if (d.guard) {
-    foot.appendChild(h('div', {}, d.guard.hookInSettings ? 'Role guard: hook set in ' + d.guard.src.file + (d.guard.interpreterSet ? '' : ' (ATRIO_PY not set locally)') : 'Role guard: no hook in the project settings'));
+    foot.appendChild(h('div', {}, guardDot(d.guard)));
   }
   foot.appendChild(h('div', {}, h('button', { class: 'link', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'CEO page'), d.ceoPage ? null : h('span', {}, ' (none on record)')));
   for (const w of d.warnings) {

@@ -227,14 +227,15 @@ function nodeState(id) {
     if (!r) {
       return { cls: '', sub: '' };
     }
-    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (r.pct !== null && r.pct !== undefined ? r.pct + '% \u00b7 ' : '') + r.activity, role: r };
+    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (r.pct !== null && r.pct !== undefined ? r.pct + '% \u00b7 ' : '') + activityWord(r), role: r };
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
     const live = data.roles.filter((r) => r.kind === 'tl').flatMap((r) => r.subAgents.filter((a) => a.kind === kind));
     return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' : 'none running', live };
   }
-  return { cls: data.needs.length ? 'handed' : '', sub: data.needs.length ? data.needs.length + ' for you' : '' };
+  const c = needsCounts(data);
+  return { cls: c.decisions ? 'handed' : '', sub: c.decisions ? countOf(c.decisions, 'decision') : '' };
 }
 
 function curve(a, b, offset) {
@@ -433,11 +434,14 @@ function timeline(page) {
   if (t.note) {
     page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' && !t.order ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
   }
-  const grid = h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
-  grid.appendChild(h('div', { class: 'hd' }, 'Work'));
-  t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
+  // Nothing dated: one sentence, not an empty grid of days.
   if (!t.rows.length) {
-    grid.appendChild(h('div', { class: 'lbl muted', style: { 'grid-column': '1 / -1' } }, 'Nothing is dated in the next ' + t.days.length + ' days.'));
+    page.appendChild(h('p', { class: 'muted tl-empty' }, 'Nothing on record is dated in the next ' + t.days.length + ' days.'));
+  }
+  const grid = !t.rows.length ? null : h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
+  if (grid) {
+    grid.appendChild(h('div', { class: 'hd' }, 'Work'));
+    t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
   }
   for (const r of t.rows) {
     grid.appendChild(h('div', { class: 'lbl', title: r.label, ...(r.src ? pressable(() => post({ type: 'open', src: r.src }), 'Open ' + r.label) : {}) },
@@ -447,7 +451,9 @@ function timeline(page) {
     row.appendChild(bar);
     grid.appendChild(row);
   }
-  page.appendChild(grid);
+  if (grid) {
+    page.appendChild(grid);
+  }
   // A plan that counts hours of running work: its steps in order, each at its hour, and no date on any of them.
   if (t.order && t.order.steps.length) {
     const hrs = (n) => (n === undefined ? '' : String(Math.round(n * 10) / 10));
@@ -459,6 +465,9 @@ function timeline(page) {
         ' ', h('span', { class: 'swatch bar ' + st.kind + (st.milestone ? ' milestone' : ''), style: { margin: '0 4px' } }),
         h('span', { class: st.key ? 'strong' : '' }, st.label), ' ',
         h('span', { class: 'muted' }, st.who + (st.text ? ' \u00b7 ' + st.text : ''))))));
+  }
+  if (!grid && !(t.order && t.order.steps.length)) {
+    return;
   }
   page.appendChild(h('div', { class: 'legend' },
     h('span', {}, h('span', { class: 'swatch bar run', style: { margin: 0 } }), 'running'),
@@ -478,7 +487,7 @@ function rolePage(page, seat) {
     return;
   }
   page.appendChild(h('div', { class: 'row' },
-    h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || '') }),
+    h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
     h('h1', { class: 'grow' }, r.label),
     pctSpan(r)));
   if (r.session) {
@@ -488,7 +497,7 @@ function rolePage(page, seat) {
       page.appendChild(past);
     }
   }
-  page.appendChild(h('p', {}, h('span', { class: 'muted' }, r.activity + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
+  page.appendChild(h('p', {}, h('span', { class: 'muted' }, activityWord(r) + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
   page.appendChild(roleButtons(r, data.settings, false));
   page.appendChild(h('div', { class: 'btns' },
     btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
@@ -516,7 +525,8 @@ function rolePage(page, seat) {
   left.appendChild(msgs);
   const ta = h('textarea', { 'data-key': 'draft-' + r.seat, placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
   ta.value = ui.drafts[r.seat] || '';
-  left.appendChild(h('div', { class: 'compose' }, ta,
+  // A role with no window on this machine cannot take a message: no box, one sentence saying why.
+  left.appendChild(!r.session ? h('p', { class: 'note no-compose' }, 'No seat file on this machine names a window for the ' + r.label + ', so there is nowhere to send a message from here.') : h('div', { class: 'compose' }, ta,
     btn('Send...', () => {
       const text = ta.value.trim();
       if (text) {
@@ -580,18 +590,25 @@ function ceoPage(page) {
   } else {
     page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
   }
-  page.appendChild(h('h3', {}, 'Waiting on you (' + (data.needsTotal ?? data.needs.length) + ')'));
-  const next = data.ceoNext || [];
-  if (!data.needs.length) {
-    page.appendChild(h('p', { class: 'muted' }, next.length ? 'Nothing waits on your answer now.' : 'No record shows anything waiting on you.'));
+  // Needs you in two counted groups: Decisions (each with its answer box) and Your next steps (no box).
+  const c = needsCounts(data);
+  page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
+  if (!c.headline) {
+    page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
   }
-  for (const n of data.needs) {
-    page.appendChild(needCard(n, data, store));
+  if (c.decisions) {
+    page.appendChild(h('h3', {}, 'Decisions (' + c.decisions + ')'));
+    for (const n of data.needs) {
+      page.appendChild(needCard(n, data, store));
+    }
+    if (c.decisions > data.needs.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.needs.length + ' of ' + c.decisions + ' are shown here.'));
+    }
   }
-  if (next.length) {
+  if (c.next) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
-    page.appendChild(h('h3', {}, 'Next for you, not asked yet (' + next.length + ')'));
-    page.appendChild(h('ul', { class: 'plain next-ceo' }, next.map((x) => h('li', {}, x.text, ' ', srcLink(x.src)))));
+    page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
+    page.appendChild(nextStepsList(data.ceoNext));
   }
   page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
   glossaryPart(page);
@@ -604,7 +621,7 @@ function glossaryPart(page) {
     page.appendChild(h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.'));
     return;
   }
-  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, t.meaning, ' ', srcLink(t.src))])));
+  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))])));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -721,7 +738,7 @@ function boardCard(c) {
   if (c.lanes && c.lanes.length) {
     box.appendChild(h('ul', { class: 'plain small lanes' }, c.lanes.map((l) =>
       h('li', { class: 'ellipsis', title: l.name + ': ' + l.state, ...pressable(() => post({ type: 'open', src: l.src }), 'Open the lane file at ' + l.name) },
-        h('span', { class: 'mono' }, laneLabel(l.name)), ' ', h('span', { class: 'muted' }, l.state)))));
+        h('span', { class: 'mono' }, laneLabel(l.name)), ' ', h('span', { class: 'muted' }, noPaths(l.state))))));
   }
   if (open) {
     const kv = h('div', { class: 'kv small' });
@@ -760,6 +777,9 @@ function plural(n, w) {
 // ---------------------------------------------------------------------------------------------------------------
 // Help
 
+/** As the README's Install section says it. */
+const PLATFORM_LINE = 'CI runs the panel\'s full suite on Windows, Linux and macOS in a real VS Code, and it has been run by hand on Linux against ATRIO\'s own board. No one has yet used it on a Mac with a signed-in Claude Code session.';
+
 const FAQ = [
   ['Why does the sidebar say no ATRIO project was found?',
     'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
@@ -774,7 +794,7 @@ const FAQ = [
   ['Why is the activity map empty?',
     'The map reads the git history, and the panel runs no git command in a folder you have not trusted. Trust the folder, or widen atrio.activityHours.'],
   ['Where is ATRIO tested?',
-    'ATRIO itself is tested end to end on Windows 11. This panel\'s tests run in VS Code on Windows and Linux; macOS is untested.'],
+    'ATRIO itself is tested end to end on Windows 11. ' + PLATFORM_LINE],
 ];
 
 const TIPS = [
@@ -790,8 +810,8 @@ const TIPS = [
 function helpPage(page) {
   page.appendChild(h('h1', {}, 'Help'));
   page.appendChild(h('div', { class: 'btns help-actions' },
-    btn('Report a bug', () => post({ type: 'help', what: 'bug' }), 'primary', 'Opens a new issue on the extension\'s GitHub page'),
-    btn('Ask for help', () => post({ type: 'help', what: 'support' }), '', 'Opens the extension\'s issues on GitHub'),
+    btn('Ask for help', () => post({ type: 'help', what: 'support' }), 'primary', 'Opens the extension\'s issues on GitHub'),
+    btn('Report a bug', () => post({ type: 'help', what: 'bug' }), '', 'Opens a new issue on the extension\'s GitHub page'),
     btn('Copy details for a report', () => post({ type: 'help', what: 'details' }), '', 'The extension, VS Code and ATRIO versions and your system; no project content'),
     btn('Show the panel\'s log', () => post({ type: 'help', what: 'log' }), '')));
   page.appendChild(h('p', { class: 'note' }, 'A report goes to the extension\'s public GitHub issues, so leave out anything private from your project. The copied details hold versions and the system only.'));

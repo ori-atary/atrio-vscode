@@ -125,6 +125,7 @@ function ago(ms, now) {
 
 const ACTIVITY_CLASS = {
   working: 'working',
+  supervising: 'working',
   idle: 'idle',
   'handed over': 'handed',
   booting: 'handed',
@@ -132,6 +133,46 @@ const ACTIVITY_CLASS = {
   'no reading': '',
   'no seat': '',
 };
+
+/** The activity in words: "supervising 1 worker, 1 reviewer" where the view model words it, else the activity. */
+function activityWord(r) {
+  return r.activityLabel || r.activity;
+}
+
+/**
+ * Lane lines without machine paths: a worktree folder or an absolute path ("started in .worktrees/x-export",
+ * "D:\tmp\..."), with the "in" or "at" before it, is left out. A path in backticks or quotes is taken whole, spaces
+ * and all. A bare path is taken only where it plainly ends (at the end, before punctuation, or before a word with no
+ * slash in it); otherwise, as with "C:\Program Files\x", the text stays as written: better a path shown than a word
+ * cut. The record's link and the hover keep the line whole.
+ */
+const PATH_START = '(?:[A-Za-z]:[\\\\/]|/(?:tmp|home|Users|mnt|var|private|srv|opt)/|[\\w.-]*worktrees?[\\\\/])';
+const PATH_TOKEN = '(?:`' + PATH_START + '[^`]*`|"' + PATH_START + '[^"]*"|' +
+  PATH_START + '(?:[^\\s`"\',;)]*[^\\s`"\',;).])?(?=$|[,.;:)]|\\s+(?!\\S*[\\\\/])))';
+function noPaths(text) {
+  return String(text || '')
+    .replace(new RegExp('\\s+(?:in|at|under|from|into)\\s+' + PATH_TOKEN, 'g'), '')
+    .replace(new RegExp('(^|[\\s(])' + PATH_TOKEN, 'g'), '$1')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:)])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * The role guard as a small status dot, its sentence on hover: set (the hook and ATRIO_PY), part set (the hook
+ * without ATRIO_PY in the local settings), or not set.
+ */
+function guardDot(g) {
+  const state = !g.hookInSettings ? 'off' : g.interpreterSet ? 'on' : 'part';
+  const sentence = !g.hookInSettings
+    ? 'Role guard: no hook is set in the project settings.'
+    : 'Role guard: the hook is set in ' + g.src.file + (g.interpreterSet ? '.' : ', but ATRIO_PY is not set in the local settings.');
+  // The state is in a word too, not only in the dot's colour or the hover; the span takes focus for the keyboard.
+  const word = { on: 'on', part: 'partly set', off: 'off' }[state];
+  return h('span', { class: 'guard', title: sentence, tabindex: '0', 'aria-label': sentence },
+    h('span', { class: 'dot guard-' + state, 'aria-hidden': 'true' }), ' Role guard ', h('span', { class: 'muted' }, word));
+}
 
 function pctClass(r) {
   if (r.pct === null || r.pct === undefined) {
@@ -197,7 +238,8 @@ function roleButtons(r, settings, mini) {
     btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
     btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
     mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
-    btn('Message', () => post({ type: 'message', seat: r.seat }), m, why || 'Your own words to this window. Shows them before they go.', noSeat));
+    // A role with no window cannot take a message, so it has no Message button at all.
+    noSeat ? null : btn('Message', () => post({ type: 'message', seat: r.seat }), m, 'Your own words to this window. Shows them before they go.'));
 }
 
 function subAgentLine(r) {
@@ -227,6 +269,46 @@ function stepLine(st) {
   const label = { prepare: 'Prepare to reset', save: 'Save before reset', safeReset: 'Safe reset', message: 'Message' }[st.kind] || st.kind;
   const cls = st.outcome === 'recorded' ? 'ok' : st.outcome === 'not recorded' || st.outcome === 'not sent' ? 'warn' : '';
   return h('li', { class: cls }, h('b', {}, label), ' for the ', st.role, ' (' + clock(st.sentAt) + '): ', st.note);
+}
+
+/** "1 decision", "3 next steps". */
+function countOf(n, word) {
+  return n + ' ' + word + (n === 1 ? '' : 's');
+}
+
+const NOTHING_WAITING = 'No record shows anything waiting on you.';
+
+/**
+ * Needs you in two counted groups: decisions to answer, and your next steps (the CEO page's "Next for the CEO",
+ * which ask nothing yet). The headline names both, "0 decisions · 3 next steps"; null when both are empty.
+ */
+function needsCounts(d) {
+  const decisions = d.needsTotal ?? (d.needs || []).length;
+  const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
+  return { decisions, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
+}
+
+/** Your next steps: each line as the record writes it, with its source; no answer box, since nothing is asked yet. */
+function nextStepsList(items, cls) {
+  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap' }, withLists(x.text), ' ', srcLink(x.src, 'source'))));
+}
+
+/** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
+function alsoInLine(n) {
+  // A malformed entry (no file) is left out rather than breaking the page.
+  const srcs = Array.isArray(n.alsoIn) ? n.alsoIn.filter((src) => src && typeof src.file === 'string' && src.file) : [];
+  if (!srcs.length) {
+    return null;
+  }
+  const links = [];
+  srcs.forEach((src, i) => {
+    if (i) {
+      links.push(', ');
+    }
+    links.push(srcLink(src, src.file.split('/').pop() + (src.line ? ':' + src.line : '')));
+  });
+  return h('div', { class: 'small also-in', title: 'The same question is asked in these records too; it is shown and counted once.' },
+    h('span', { class: 'muted' }, 'Also in '), links);
 }
 
 function roleName(kind) {
@@ -369,6 +451,55 @@ function withTerms(text, glossary) {
 }
 
 /**
+ * A record's text with its Markdown list drawn as a list, every part still set as text. The list is the record's
+ * own: items on their own lines ("- a", "* b", "1. c"), two at least; a list ends at a line that is neither an
+ * item nor indented, and the text after it shows after the list. Dashes inside one line ("Choose: - ship
+ * 2026-12-15 - 2026-12-17 - hold") stay as written: where items break there is a guess, and a wrong guess cuts a
+ * date range or a line of code. `inline` marks each part (the glossary's terms); by default the text goes in as is.
+ */
+function withLists(text, inline) {
+  const t = String(text || '');
+  const mark = inline || ((x) => x);
+  const ITEM = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+/;
+  const ls = t.split(/\r?\n/);
+  if (ls.filter((l) => ITEM.test(l)).length < 2) {
+    return mark(t);
+  }
+  // Blocks in order: text (lines joined) and lists. A list ends at a line that is neither an item nor indented;
+  // an indented line is a wrapped item and goes on with it, even after a blank line.
+  const blocks = [];
+  let para = [];
+  let list = null;
+  const flushText = () => {
+    if (para.length) {
+      blocks.push({ text: para.join(' ') });
+      para = [];
+    }
+  };
+  for (const l of ls) {
+    if (ITEM.test(l)) {
+      flushText();
+      if (!list) {
+        list = { ordered: /^\s*\d/.test(l), items: [] };
+        blocks.push(list);
+      }
+      list.items.push(l.replace(ITEM, '').trim());
+    } else if (!l.trim()) {
+      flushText();
+    } else if (list && /^\s+\S/.test(l)) {
+      list.items[list.items.length - 1] += ' ' + l.trim();
+    } else {
+      list = null;
+      para.push(l.trim());
+    }
+  }
+  flushText();
+  return blocks.map((x, i) => (x.items
+    ? h(x.ordered ? 'ol' : 'ul', { class: 'rec-list' }, x.items.map((it) => h('li', {}, mark(it))))
+    : i === 0 ? mark(x.text) : h('div', { class: 'rec-para' }, mark(x.text))));
+}
+
+/**
  * One decision waiting on the CEO, as an executive summary: the feature and its effect on top, then What, So what
  * and Now what (the options, his own words, and Grill me first when that is on). The record's full text, the source
  * and any caveat fold away under Details. A part cut from free words, not read from a labelled field, is marked.
@@ -466,17 +597,18 @@ function needCard(n, d, store, opts) {
   return h('div', { class: 'card ask exec', 'data-need': n.id },
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
-    row('What', [withTerms(sm.what, g), mark('what')]),
-    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')])
+    row('What', [withLists(sm.what, (x) => withTerms(x, g)), mark('what')]),
+    sm.soWhat ? row('So what', [withLists(sm.soWhat, (x) => withTerms(x, g)), mark('soWhat')])
       : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
       : null,
     row('Now what', nowWhat),
+    alsoInLine(n),
     h('div', { class: 'btns' },
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),
       srcLink(n.src)),
     open ? h('div', { class: 'xdetails' },
-      h('div', { class: 'note wrap' }, n.question),
-      n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
+      h('div', { class: 'note wrap' }, withLists(n.question)),
+      n.detail ? h('div', { class: 'note wrap' }, withLists(n.detail)) : null,
       sm.feature ? h('div', { class: 'note' }, 'Feature and effect: brief ' + sm.feature.briefId + ', ', srcLink(sm.feature.src)) : null,
       n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
       (sm.derived || []).length ? h('div', { class: 'note' }, 'Parts marked * are cut from the record\'s own words: ATRIO 2.6 has no labelled field for them.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);

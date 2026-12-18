@@ -7,6 +7,7 @@ import { PanelModel } from '../model';
 import { RoleView, Snapshot } from '../data/types';
 import { readSettings } from '../settings';
 import { crossed, gaugeMarks, tokensText } from './gaugeLines';
+import { activityLabel } from './viewModel';
 
 export function roleText(r: RoleView, heavyWorkAt = 55): string {
   const short = r.kind === 'tl' ? (r.seat === 'tl' ? 'TL' : `TL ${r.seat.slice(3)}`) : r.label;
@@ -27,11 +28,33 @@ export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   if (!s.ok) {
     return `${parts[0]} $(error)`;
   }
+  if (!s.roles.some((r) => r.sessionId)) {
+    // No seat file on this machine names a window: one item, in words, rather than a dash per role.
+    const bell = s.needs.length ? `  |  $(bell) ${s.needs.length}` : '';
+    return `${parts[0]} · no seats on this machine${bell}`;
+  }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
   if (s.needs.length) {
     parts.push(`$(bell) ${s.needs.length}`);
   }
   return parts.join('  |  ');
+}
+
+function countOf(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * Needs you in two counted groups, as the sidebar and the CEO page show it: decisions to answer, and your next steps
+ * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when both are empty.
+ */
+export function needsLine(s: Snapshot): string {
+  const decisions = s.needs.length;
+  const next = (s.ceoNext ?? []).length;
+  if (!decisions && !next) {
+    return 'No record shows anything waiting on you.';
+  }
+  return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.`;
 }
 
 export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownString {
@@ -41,19 +64,20 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   // Only the fixed heading is markdown; everything read from the project goes in as plain text.
   md.appendMarkdown(`**ATRIO${s.project.version && /^[0-9][0-9.]*$/.test(s.project.version) ? ` v${s.project.version}` : ''}**`);
   const lines: string[] = [` (${s.project.name})`, ''];
+  if (!s.roles.some((r) => r.sessionId)) {
+    lines.push('No seat file on this machine names a role window, so the roles are only read here.', '');
+  }
   for (const r of s.roles) {
     const g = r.gauge;
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';
     const tokens = g ? tokensText(g.pct, g.usedTokens, g.capacity?.window) : undefined;
     const past = g ? crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew))?.past : undefined;
-    lines.push(`- ${r.label}: ${r.activity}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
+    lines.push(`- ${r.label}: ${activityLabel(r)}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
   }
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
   }
-  if (s.needs.length) {
-    lines.push('', `${s.needs.length} item${s.needs.length > 1 ? 's' : ''} for you.`);
-  }
+  lines.push('', needsLine(s));
   lines.push('', 'Click to open the panel.');
   md.appendText(lines.join('\n'));
   return md;
