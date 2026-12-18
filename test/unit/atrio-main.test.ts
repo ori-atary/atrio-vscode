@@ -123,6 +123,27 @@ suite('ATRIO main\'s own board', () => {
     }
   });
 
+  test('timeline: under the plan\'s hours, a note over an empty grid says nothing on the days is dated', async () => {
+    const root = copy();
+    const other = copy();
+    try {
+      // The backlog's In flight list names nothing, so no brief is drawn on today.
+      const backlog = path.join(root, 'board', 'BACKLOG.md');
+      fs.writeFileSync(backlog, fs.readFileSync(backlog, 'utf8').replace(/\*\*In flight:\*\*\r?\n- `atrio-20261216-2`[^\n]*\n/, '**In flight:**\n'));
+      const s = await snap(root);
+      assert.ok(s.timeline.order, 'the plan\'s steps are listed in order');
+      assert.deepStrictEqual(s.timeline.rows, []);
+      assert.doesNotMatch(s.timeline.note ?? '', /days show/);
+      assert.match(s.timeline.note ?? '', /No row is drawn on the days: nothing on the board is dated\.$/);
+      // With the brief in flight, the note says what the one row is.
+      const t = await snap(other);
+      assert.deepStrictEqual(t.timeline.rows.map((r) => r.id), ['brief:atrio-20261216-2']);
+      assert.match(t.timeline.note ?? '', /Briefs in flight are drawn on today only, because their records give no end date; no state file dates a later day\.$/);
+    } finally {
+      cleanup(root, other);
+    }
+  });
+
   test('timeline, degraded: no plan kept in the repository draws from the board and says why', async () => {
     const root = copy();
     try {

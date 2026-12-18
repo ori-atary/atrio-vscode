@@ -11,7 +11,7 @@ import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
 import { readSeats, Seat } from './seats';
-import { fromBoard, fromRoadmap } from './timeline';
+import { daysNote, fromBoard, fromRoadmap } from './timeline';
 import { findTranscript, readTranscriptView } from './transcripts';
 import { GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
@@ -89,9 +89,10 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     if (fromPlan && fromPlan.rows.length) {
       timeline = fromPlan;
     } else if (fromPlan?.order) {
-      timeline = { ...timeline, order: { ...fromPlan.order, file: path.relative(opts.root, roadmapFile).split(path.sep).join('/') }, note: fromPlan.note };
+      // The days under the plan's ordered steps are the board's: the note says what they hold.
+      timeline = { ...timeline, order: { ...fromPlan.order, file: path.relative(opts.root, roadmapFile).split(path.sep).join('/') }, note: `${fromPlan.note} ${daysNote(timeline.rows)}` };
     } else if (fromPlan?.note) {
-      timeline = { ...timeline, note: fromPlan.note };
+      timeline = { ...timeline, note: `${fromPlan.note} ${daysNote(timeline.rows)}` };
     } else if (!fromPlan) {
       warnings.push(opts.roadmapFile ? 'The roadmap plan set in atrio.roadmapFile could not be read as JSON.' : 'The roadmap plan at board/roadmap/plan.json could not be read as JSON.');
     }

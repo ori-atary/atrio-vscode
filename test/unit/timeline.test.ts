@@ -36,6 +36,14 @@ suite('timeline', () => {
     const later = t.rows.filter((r) => r.milestone).map((r) => [r.who, r.start]);
     assert.deepStrictEqual(later, [['CTO', 2], ['Team Lead', 1]]);
     assert.match(t.note ?? '', /No roadmap plan is set/);
+    assert.match(t.note ?? '', /briefs in flight are drawn on today only.*; later days show only what a state file dates\.$/);
+  });
+
+  test('from the board, nothing dated: the note says no row is drawn, not what the days show', () => {
+    const t = fromBoard(NOW, [], [], [{ role: 'CTO', state: undefined }]);
+    assert.deepStrictEqual(t.rows, []);
+    assert.doesNotMatch(t.note ?? '', /drawn on today|days show|later days/);
+    assert.match(t.note ?? '', /No row is drawn on the days: nothing on the board is dated\.$/);
   });
 
   test('a dated plan file draws real bars, clipped to the five days', async () => {
