@@ -314,3 +314,51 @@ suite('the gauge: fix round 1', () => {
     assert.strictEqual(roleCard(role(g)).readingText, '160k tokens');
   });
 });
+
+suite('the gauge: fix round 2, the boot\'s start', () => {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const ev = (msAgo: number, event: string, from: string | null, to: string) => JSON.stringify({ at: iso(now - msAgo), detail: {}, event, from, to });
+  const quiet = { found: true, lastActivity: now - 600_000, messages: [], subAgents: [], recentSubAgentFiles: 0, compactions: 0 };
+  const busy = { ...quiet, lastActivity: now - 5_000 };
+
+  test('a resume during a boot starts the boot again, as the gauge\'s boot_log takes it, though it is no move', async () => {
+    const dir = tmp('v27-resume-');
+    try {
+      const sid = 'resume00-0000-4000-8000-000000000001';
+      fs.writeFileSync(path.join(dir, `${sid}.events.jsonl`), [ev(5 * 3600_000, 'session-start', 'compacting', 'booting'), ev(60_000, 'session-start', 'booting', 'booting')].join('\n') + '\n');
+      fs.writeFileSync(path.join(dir, `${sid}.json`), JSON.stringify({ ...STATE, cycle: 'booting', seen: { prompt: (now - 30_000) / 1000 }, reading: { used: 140000, at: (now - 30_000) / 1000 } }));
+      const g = (await readGauge(dir, sid)) as GaugeReading;
+      assert.deepStrictEqual(g.moves?.map((m) => m.from), ['compacting'], 'the resume is not a move');
+      assert.strictEqual(g.bootStartedAt, Date.parse(iso(now - 60_000)));
+      const a = activityOf(role(g, { transcript: busy }), now, 90);
+      assert.strictEqual(a.activity, 'booting');
+      assert.strictEqual(a.note, undefined);
+      assert.match(a.status, new RegExp(`^Booting at ${whenText(Date.parse(iso(now - 60_000)), now)}:`));
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('with no transcript to say the window is quiet, only the 15-minute rule ends a boot', () => {
+    const g = v27({ cycle: 'booting', seen: {}, reading: { used: 140000, at: (now - 30_000) / 1000 } });
+    g.moves = [{ at: now - 120_000, event: 'session-start', from: 'compacting', to: 'booting' }];
+    assert.strictEqual(activityOf(role(g), now, 90).activity, 'booting', 'transcripts off');
+    assert.strictEqual(activityOf(role(g, { transcript: { ...quiet, found: false } }), now, 90).activity, 'booting', 'no transcript found');
+    assert.strictEqual(activityOf(role(g, { transcript: quiet }), now, 90).activity, 'idle', 'a quiet transcript ends it');
+    g.moves = [{ at: now - 20 * 60_000, event: 'session-start', from: 'compacting', to: 'booting' }];
+    assert.strictEqual(activityOf(role(g), now, 90).activity, 'idle');
+  });
+
+  test('with no log and no session start, the last reading bounds the boot, so it cannot read booting forever', () => {
+    const at = (msAgo: number) => {
+      const g = v27({ cycle: 'booting', seen: { prompt: (now - msAgo) / 1000 }, reading: { used: 140000, at: (now - msAgo) / 1000 } });
+      g.moves = [];
+      return activityOf(role(g, { transcript: quiet }), now, 90);
+    };
+    assert.strictEqual(at(60_000).activity, 'booting');
+    const old = at(20 * 60_000);
+    assert.strictEqual(old.activity, 'idle');
+    assert.match(old.note ?? '', /^booted at or before (\d+ [A-Z][a-z]{2} )?\d\d:\d\d \(20 min ago\); the gauge has no record of the boot ending$/);
+  });
+});

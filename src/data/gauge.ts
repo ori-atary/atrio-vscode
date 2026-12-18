@@ -178,6 +178,7 @@ export async function readGauge(gaugeDir: string, sessionId: string): Promise<Ga
     const log = await readMoves(path.join(gaugeDir, `${sessionId}${EVENTS_SUFFIX}`));
     g.moves = log.moves;
     g.movesNote = log.note;
+    g.bootStartedAt = log.bootStart;
     g.eventsSrc = { file: `gauge event log ${sessionId.slice(0, 8)}` };
   }
   return g;
@@ -190,13 +191,14 @@ export async function readGauge(gaugeDir: string, sessionId: string): Promise<Ga
  * read. A move is an event whose state differs from the one before it; a gate's refusal or a boot's step changes no
  * state and is left out, as is the gauge's own `unexpected` line, which repeats the move it follows.
  */
-export async function readMoves(file: string, maxBytes = EVENTS_TAIL_BYTES): Promise<{ moves: GaugeMove[]; note?: string }> {
+export async function readMoves(file: string, maxBytes = EVENTS_TAIL_BYTES): Promise<{ moves: GaugeMove[]; note?: string; bootStart?: number }> {
   const tail = await readTail(file, maxBytes);
   if (!tail) {
     return { moves: [], note: 'No event log for this session yet.' };
   }
   const moves: GaugeMove[] = [];
   let bad = 0;
+  let bootStart: number | undefined;
   for (const raw of tail.text.split(/\r?\n/)) {
     if (!raw.trim()) {
       continue;
@@ -213,6 +215,11 @@ export async function readMoves(file: string, maxBytes = EVENTS_TAIL_BYTES): Pro
       continue;
     }
     const at = typeof o.at === 'string' ? Date.parse(o.at) : NaN;
+    // The boot's start as roleopt_gauge.py boot_log takes it: the newest boot or session-start into booting, a resume
+    // during a boot (booting to booting) included, though that is no move.
+    if (o.to === 'booting' && (o.event === 'boot' || o.event === 'session-start') && Number.isFinite(at)) {
+      bootStart = at;
+    }
     if (o.event === 'unexpected' || !isCycle(o.to) || o.from === o.to || !Number.isFinite(at)) {
       continue;
     }
@@ -225,7 +232,7 @@ export async function readMoves(file: string, maxBytes = EVENTS_TAIL_BYTES): Pro
   if (bad) {
     notes.push(`${bad} line${bad === 1 ? '' : 's'} of the log could not be read and ${bad === 1 ? 'was' : 'were'} skipped.`);
   }
-  return { moves: moves.slice(-MAX_MOVES), note: notes.length ? notes.join(' ') : undefined };
+  return { moves: moves.slice(-MAX_MOVES), note: notes.length ? notes.join(' ') : undefined, bootStart };
 }
 
 export interface GaugeFile {

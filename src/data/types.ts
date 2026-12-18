@@ -81,6 +81,11 @@ export interface GaugeReading {
   moves?: GaugeMove[];
   /** v2.7: why the moves are missing or fewer than the log holds (no log yet, lines that could not be read). */
   movesNote?: string;
+  /**
+   * v2.7: when this boot began, as the gauge's boot_log takes it: the newest `boot` or `session-start` line into
+   * booting, a resume during a boot (booting to booting) included. Not a move, so not in `moves`.
+   */
+  bootStartedAt?: number;
   /** v2.7: the event log's label, never an absolute path. */
   eventsSrc?: Source;
 }

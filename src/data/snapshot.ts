@@ -291,13 +291,21 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
     case 'compacting':
       return { activity: 'compacting', status: `Compacting${since('compacting')}; the window boots again as the same role after it.`, src: g.src };
     case 'booting': {
-      const began = lastMove('booting')?.at ?? g.seen['session-start'];
+      // The boot's start: the later of the log's newest boot start (a resume during a boot included) and the last
+      // session start the gauge saw. With neither, the gauge's last reading bounds it: the boot began at or before it.
+      const starts = [g.bootStartedAt, lastMove('booting')?.at, g.seen['session-start']].filter((x): x is number => x !== undefined);
+      const known = starts.length ? Math.max(...starts) : undefined;
+      const began = known ?? g.readAt;
       const old = began !== undefined && now - began > BOOT_MINUTES * 60_000;
-      const readSince = began !== undefined && g.readAt !== undefined && !g.staleReading && g.readAt > began + 1000;
-      if (began !== undefined && (old || (readSince && !active))) {
-        return byTranscript(`booted at ${whenText(began, now)} (${agoText(began, now)}); the gauge has no record of the boot ending`);
+      // A reading after the boot began, in a window now quiet, says the boot's turn has ended. Only the transcript
+      // can say the window is quiet: without it, the 15-minute rule alone.
+      const seenQuiet = !!t?.found && !active;
+      const readSince = known !== undefined && g.readAt !== undefined && !g.staleReading && g.readAt > known + 1000;
+      if (began !== undefined && (old || (readSince && seenQuiet))) {
+        const at = `${known === undefined ? 'at or before' : 'at'} ${whenText(began, now)} (${agoText(began, now)})`;
+        return byTranscript(`booted ${at}; the gauge has no record of the boot ending`);
       }
-      return { activity: 'booting', status: `Booting${since('booting')}: the window reads its records and starts again as the role.`, src: g.src };
+      return { activity: 'booting', status: `Booting${known !== undefined ? ` at ${whenText(known, now)}` : ''}: the window reads its records and starts again as the role.`, src: g.src };
     }
     case 'warned':
     case 'at the line': {
