@@ -156,6 +156,9 @@ body.main { padding: 0; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85em; color: var(--muted); margin: 8px 0; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .swatch { width: 18px; height: 8px; border-radius: 2px; display: inline-block; }
+.strong { font-weight: 600; }
+.plan-order li { padding: 2px 0; }
+.plan-order li.milestone { font-style: italic; }
 
 /* Timeline */
 .tl { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -224,6 +227,9 @@ abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; curso
 .btitle { margin: 2px 0; }
 .bcard .kv { padding: 0 8px 4px; grid-template-columns: 90px minmax(0, 1fr); }
 .bcard .btns { padding: 0 8px 7px; gap: 10px; }
+.bcard .lanes { margin: 0; padding: 0 8px 6px; }
+.bcard .lanes li { padding: 1px 0; cursor: pointer; }
+.bcard .lanes li:hover { color: var(--vscode-textLink-foreground, var(--acc)); }
 .stage { font-size: 0.85em; border-radius: 9px; padding: 0 7px; border: 1px solid var(--line); white-space: nowrap; }
 .stage.st-ok { color: var(--ok); border-color: var(--ok); }
 .stage.st-warn { color: var(--vscode-foreground); border-color: var(--warn); }

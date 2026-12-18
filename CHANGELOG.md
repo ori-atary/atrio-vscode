@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.2 (unreleased, experimental)
+
+The Board and the timeline read what ATRIO already keeps for its own work, and nothing more: the roles add no record
+for the panel (ATRIO's decision `board/decisions/2026-12-18-tools-read-what-atrio-keeps.md`).
+
+- **A row per lane.** A brief's card in In progress lists its lanes, one row each with that lane's latest state line,
+  taken from the lane file as it is. Where the lane file lists its lanes ("**Lane Gauge**: ..."), those are the lanes:
+  a state line counts for a lane by its label ("2026-12-18 02:20 UTC Lane 83: not yet opened") or by naming it ("the
+  gauge lane"), and a passing mention adds none. The file's own title is no longer read as a lane named "Planning".
+- **Every item a brief carries.** A brief's `items:` line puts each of its items in In progress. A brief without one
+  falls back to the backlog rows that say `(brief <id>)`, or whose words put the item in one of the brief's lanes, and
+  those rows are marked as carried.
+- **The plan in hours.** With no setting, the timeline reads `board/roadmap/plan.json` when the project keeps one. A
+  plan in hours of work is listed below the days in its own order, with no date on any step: the panel never turns
+  hours into dates.
+- **Next for the CEO.** The CEO page lists the board page's "Next for the CEO" under Waiting on you, with no answer box,
+  and the sidebar shows its first line when nothing waits on an answer.
+- A path in a state line ("board/reviews/...") no longer reads as a review running.
+
 ## 0.2.1 (unreleased, experimental)
 
 Version 0.2.1 so this build can be told apart from 0.2.0, which was also handed out as a `.vsix`.

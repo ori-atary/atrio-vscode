@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { readActivity } from './activity';
-import { readBacklog, readBriefs, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
+import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { isRecord, readJson, readText } from './fsutil';
 import { MachinePaths, newestForRole, readGauge } from './gauge';
 import { worktrees } from './git';
@@ -56,6 +56,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
+  const ceoNext = await safe(() => readCeoNext(opts.root), [], warnings, 'next for the CEO');
 
   let activity: Snapshot['activity'] = [];
   let activityNote: string | undefined;
@@ -86,14 +87,19 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
 
   const states = roles.map((r) => ({ role: r.label, state: r.state }));
   let timeline = fromBoard(now, briefs, needs, states);
-  if (opts.roadmapFile) {
-    const fromPlan = await safe(() => fromRoadmap(opts.roadmapFile as string, now), undefined, warnings, 'roadmap plan');
+  // The plan the setting names, else the one the CTO keeps in the repository, when it is there.
+  const kept = path.join(opts.root, 'board', 'roadmap', 'plan.json');
+  const roadmapFile = opts.roadmapFile || ((await readText(kept, 1)) !== null ? kept : undefined);
+  if (roadmapFile) {
+    const fromPlan = await safe(() => fromRoadmap(roadmapFile, now), undefined, warnings, 'roadmap plan');
     if (fromPlan && fromPlan.rows.length) {
       timeline = fromPlan;
+    } else if (fromPlan?.order) {
+      timeline = { ...timeline, order: { ...fromPlan.order, file: path.relative(opts.root, roadmapFile).split(path.sep).join('/') }, note: fromPlan.note };
     } else if (fromPlan?.note) {
       timeline = { ...timeline, note: fromPlan.note };
     } else if (!fromPlan) {
-      warnings.push('The roadmap plan set in atrio.roadmapFile could not be read as JSON.');
+      warnings.push(opts.roadmapFile ? 'The roadmap plan set in atrio.roadmapFile could not be read as JSON.' : 'The roadmap plan at board/roadmap/plan.json could not be read as JSON.');
     }
   }
 
@@ -121,6 +127,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     timeline,
     guard: await readGuard(opts.root),
     ceoPage,
+    ceoNext,
     worktrees: wts,
     warnings,
   };

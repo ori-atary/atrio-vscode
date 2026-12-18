@@ -75,7 +75,11 @@ function draw(d) {
   const needs = h('section', {}, sectionHead('Needs you', TOP, d.needsTotal ?? d.needs.length, 'ceo', d.needs.length ? ' hot' : ''));
   const top = d.needs.slice(0, TOP);
   if (!d.needs.length) {
-    needs.appendChild(h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
+    const next = d.ceoNext || [];
+    needs.appendChild(next.length
+      ? h('p', Object.assign({ class: 'muted small link-line', title: 'Open the CEO page' }, pressable(() => post({ type: 'openTab', tab: 'ceo' }), 'Open the CEO page')),
+        'Nothing waits on your answer. Next for you: ' + next[0].text + (next.length > 1 ? ' (+' + (next.length - 1) + ' more)' : ''))
+      : h('p', { class: 'muted small' }, 'No record shows anything waiting on you.'));
   }
   // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
   const ids = top.map((n) => n.id);

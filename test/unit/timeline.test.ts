@@ -35,7 +35,7 @@ suite('timeline', () => {
     assert.ok(brief && brief.kind === 'run' && brief.start === 0 && brief.end === 0);
     const later = t.rows.filter((r) => r.milestone).map((r) => [r.who, r.start]);
     assert.deepStrictEqual(later, [['CTO', 2], ['Team Lead', 1]]);
-    assert.match(t.note ?? '', /No dated plan/);
+    assert.match(t.note ?? '', /No roadmap plan is set/);
   });
 
   test('a dated plan file draws real bars, clipped to the five days', async () => {

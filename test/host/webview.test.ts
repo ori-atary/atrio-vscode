@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { JSDOM } from 'jsdom';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
-import { cleanup, makeMachine, makeProject } from '../helpers';
+import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -616,5 +616,71 @@ window.postMessage({ type: 'data', data: ${JSON.stringify(data).replace(/</g, '\
     for (const tab of ['map', 'timeline', 'ceo', 'role:tl']) {
       write(`main-${tab.replace(':', '-')}`, 'main.js', mainData, tab);
     }
+  });
+});
+
+// ATRIO's own board on main (test/fixtures/atrio-main, a copy of its files at 09217fc): the extension run on it as
+// on any project, with no setting, draws what the roles keep for their own work.
+suite('webview pages on ATRIO main\'s own board', () => {
+  let root: string;
+  let machine: string;
+  let ctx: ReturnType<typeof context>;
+  let side: unknown;
+  let main: unknown;
+  suiteSetup(async () => {
+    root = tmp('atrio-main-view-');
+    fs.cpSync(path.join(EXT, 'test', 'fixtures', 'atrio-main'), root, { recursive: true });
+    machine = makeMachine({ now: Date.now() });
+    host.workspaceFolders = [{ uri: Uri.file(root), name: 'atrio', index: 0 }];
+    host.config = { 'atrio.claudeConfigDir': machine };
+    host.panels = [];
+    ctx = context(EXT);
+    const api = await ext.activate(ctx as never);
+    await api.refresh();
+    const v = new FakeView();
+    host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
+    side = (v.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
+    await require('vscode').commands.executeCommand('atrio.openMap');
+    const panel = host.panels[host.panels.length - 1] as FakePanel;
+    main = (panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
+    assert.ok(side && main);
+  });
+  suiteTeardown(() => {
+    for (const d of ctx.subscriptions) {
+      d.dispose();
+    }
+    cleanup(root, machine);
+  });
+
+  test('the board: item 89\'s card lists the brief\'s lanes, one row each, with its own state', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'board' });
+    assert.deepStrictEqual(p.errors, []);
+    const rows = [...p.dom.window.document.querySelectorAll('.bcard .lanes li')].map((li) => li.textContent ?? '');
+    assert.strictEqual(rows.length, 10);
+    assert.match(rows[0], /^Lane T\b.*merged at 26002e1/);
+    assert.ok(rows.some((r) => /^Lane 83\b.*not yet opened/.test(r)), rows.join(' || '));
+  });
+
+  test('the timeline: the plan kept in the repository, its steps in hours and in order', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'timeline' });
+    assert.deepStrictEqual(p.errors, []);
+    assert.match(p.text(), /The plan, in order/);
+    const steps = [...p.dom.window.document.querySelectorAll('ol.plan-order li')];
+    assert.strictEqual(steps.length, 20);
+    assert.match(steps[0].textContent ?? '', /Standard and skills merge/);
+  });
+
+  test('the CEO page and the sidebar: nothing to answer, and what comes to the CEO next', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'ceo' });
+    assert.deepStrictEqual(p.errors, []);
+    assert.match(p.text(), /Nothing waits on your answer now\./);
+    assert.match(p.text(), /Next for you, not asked yet \(3\)/);
+    const s = page('sidebar.js');
+    s.send({ type: 'data', data: side });
+    assert.deepStrictEqual(s.errors, []);
+    assert.match(s.text(), /Next for you: One \/atrio window/);
   });
 });

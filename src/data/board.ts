@@ -86,6 +86,9 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   const items = briefItems(head?.text ?? '', fm.fields);
   if (items.length) {
     brief.items = items;
+    if (['backlog', 'item', 'items', 'backlog_item', 'backlog_items'].some((k) => fm.fields[k])) {
+      brief.itemsListed = true;
+    }
   }
   const budget = briefBudget(text, fm.fields);
   if (budget) {
@@ -102,7 +105,8 @@ export async function parseBrief(root: string, file: string, text: string): Prom
   const lanesText = await readText(laneFile);
   if (lanesText !== null) {
     const lf = rel(root, laneFile);
-    const plan = findSection(lanesText, /^(The plan|Plan|Order)\b/i) ?? findSection(lanesText, /^Lanes?\b/i);
+    // "## Lanes" is a plan; the file's own title ("# Lanes of brief <id>") is not, or every bold word in it would be a lane.
+    const plan = findSection(lanesText, /^(The plan|Plan|Order)\b/i) ?? findSection(lanesText, /^Lanes?\s*:?\s*$/i);
     const all = sections(lanesText);
     const names = new Map<string, number>();
     const note = (name: string, line: number) => {
@@ -147,27 +151,51 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const LABEL = /^\*{0,2}(?:Lane\s+)?([A-Z0-9][\w.-]{0,11})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
     const NAMED = /^\*{0,2}(?:Lane\s+)?([A-Z]{1,3}\d{1,3})(?:\s+[a-z][\w-]*){1,3}\*{0,2}\s*:\s*(?:\*\*\s*)?/;
     // A dated bullet ("2026-12-15: **C1:** merged") is labelled after its date.
+    // The lanes the plan lists by name. Where there are some, they are the lanes: a state line's label or prose counts
+    // only as one of them ("Lane 83:", "the gauge lane" for Lane Gauge), so a passing mention adds no lane.
+    const declared = [...names.keys()];
     const labelMatch = (t: string) => {
       const u = stripDate(t);
       const m = LABEL.exec(u) ?? NAMED.exec(u);
-      return m && !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? m : undefined;
+      if (!m) {
+        return undefined;
+      }
+      if (declared.length) {
+        const c = canonLane(m[1], declared);
+        return c ? Object.assign(m, { lane: c }) : undefined;
+      }
+      return !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? Object.assign(m, { lane: m[1] }) : undefined;
     };
-    const labelOf = (t: string) => labelMatch(t)?.[1];
-    for (const b of items) {
-      const lab = labelOf(b.text);
-      if (lab) {
-        note(lab, b.line);
+    const labelOf = (t: string) => labelMatch(t)?.lane;
+    if (!declared.length) {
+      for (const b of items) {
+        const lab = labelOf(b.text);
+        if (lab) {
+          note(lab, b.line);
+        }
+        // Lanes named in the state lines' own prose: "lane T merged", "lanes S and K", "the guard lane", "item 83's lane".
+        for (const m of laneMentions(stripDate(b.text))) {
+          note(m, b.line);
+        }
       }
     }
+    const known = declared.length ? declared : undefined;
     for (const [name, line] of names) {
       const rev = [...items].reverse();
-      const mine =
-        rev.find((b) => labelOf(b.text) === name) ?? rev.find((b) => !labelOf(b.text) && new RegExp('(^|[^\\w-])' + escapeRe(name) + '($|[^\\w-])').test(b.text));
+      const labelled = rev.find((b) => labelOf(b.text) === name);
+      const named = rev.find((b) => !labelOf(b.text) && laneSentence(b.text, name, known) !== undefined);
+      // The latest line wins, whether it is labelled with the lane or names it in its prose.
+      const mine = labelled && (!named || labelled.line > named.line) ? labelled : named ?? labelled;
       const head = headed.get(name);
       const useHead = head && (!mine || head.line > mine.line);
+      const said = mine
+        ? labelOf(mine.text) === name
+          ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
+          : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
+        : undefined;
       brief.lanes.push({
         name,
-        state: useHead ? head.state : mine ? firstSentence(labelMatch(mine.text) ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length) : stripDate(mine.text), 120) : merged ? 'merged' : 'no state line yet',
+        state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
@@ -223,8 +251,108 @@ export function acceptance(text: string): { date: string; line: number } | undef
   return undefined;
 }
 
+/** A short lane code: T, S, K, G2, R1, E1. */
+const LANE_CODE = '[A-Z]{1,2}\\d{0,2}';
+/** Words that stand before "lane" but name no lane ("the next lane", "the same lane"). */
+const NOT_A_LANE = /^(same|next|last|first|second|third|new|old|other|own|one|each|every|whole|current|open|code|small|stopped|merged|single|that|this|its|their|his|her|lane|work)$/;
+
+/**
+ * The lanes a line of prose names: "lane T", "Lane S's round", "lanes S and K", "lanes S, K and T", "the guard lane"
+ * (as "guard"), "item 83's lane" (as "item 83"). A lane file ("the lane file", "lanes.md") is not a lane.
+ */
+export function laneMentions(text: string, declared?: string[]): string[] {
+  // A lane named only in brackets is a reference ("(lane K's review, nice to have 5)", "(with item 101's lane)").
+  const t = plain(text, 4000).replace(/\([^()]*\)/g, ' ').replace(/\([^()]*\)/g, ' ');
+  const out: string[] = [];
+  // Where the lane file lists its lanes, a mention counts only as one of them, under its listed name
+  // ("the gauge lane" is Lane Gauge, "item 83's lane" is Lane 83); one that names no listed lane is dropped.
+  const known = declared && declared.length ? declared : undefined;
+  const add = (raw: string) => {
+    const n = known ? canonLane(raw, known) : raw;
+    if (n && !out.includes(n)) {
+      out.push(n);
+    }
+  };
+  for (const name of known ?? []) {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp('\\b[Ll]anes?\\s+(?:[\\w.-]+\\s*,\\s*|[\\w.-]+,?\\s+and\\s+)*' + esc + '(?=$|[^\\w-])').test(t)) {
+      add(name);
+    }
+  }
+  const codes = new RegExp('\\b[Ll]anes?\\s+(' + LANE_CODE + "(?:(?:\\s*,\\s*|,?\\s+and\\s+)" + LANE_CODE + ")*)(?=$|[^\\w-])", 'g');
+  for (const m of t.matchAll(codes)) {
+    for (const c of m[1].split(/\s*,\s*|,?\s+and\s+/)) {
+      add(c.trim());
+    }
+  }
+  for (const m of t.matchAll(/\b[Tt]he ([a-z][a-z-]{2,19}) lane(?!s)\b(?!'s file| file)/g)) {
+    if (!NOT_A_LANE.test(m[1])) {
+      add(m[1]);
+    }
+  }
+  // "item 83's lane takes first" is a lane; "goes with item 101's lane" points at a lane of later work.
+  for (const m of t.matchAll(/(?<!\b(?:with|to|into|for|in|and|or) )\b[Ii]tem (\d{1,5}[a-z]?)'s lane\b/g)) {
+    add('item ' + m[1]);
+  }
+  return out;
+}
+
+/** A mention as one of the lane file's listed lanes: the same name in any case, or "item 83" for Lane 83. */
+export function canonLane(raw: string, declared: string[]): string | undefined {
+  const r = raw.toLowerCase().replace(/^item\s+/, '');
+  return declared.find((d) => d.toLowerCase() === r || d.toLowerCase() === raw.toLowerCase());
+}
+
+/** A sentence's clauses at its semicolons, never splitting inside brackets ("(the check: 4681 passed; one re-merge)"). */
+function clauses(sentence: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (let i = 0; i < sentence.length; i++) {
+    const ch = sentence[i];
+    depth += ch === '(' ? 1 : ch === ')' && depth > 0 ? -1 : 0;
+    if (ch === ';' && depth === 0) {
+      out.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+}
+
+/** The sentence (or clause) of a state line that names the lane, so each lane shows its own news and not its neighbour's. */
+export function laneSentence(text: string, name: string, declared?: string[]): string | undefined {
+  const body = plain(stripDate(text), 4000);
+  for (const s of sentencesOf(body)) {
+    if (laneMentions(s, declared).includes(name)) {
+      // "Lane S final at ef9a3bc5; lane K final at ff229fc4": the clause that names it, and the clauses after it up to
+      // one that names another lane ("Lane E1 built; review running" stays whole).
+      const cs = clauses(s);
+      const at = cs.findIndex((c) => laneMentions(c, declared).includes(name));
+      if (at < 0) {
+        return s;
+      }
+      let end = at + 1;
+      while (end < cs.length && !laneMentions(cs[end], declared).some((m) => m !== name)) {
+        end++;
+      }
+      return cs.slice(at, end).join('; ');
+    }
+  }
+  return undefined;
+}
+
 function stripDate(t: string): string {
-  return t.replace(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2})?(?:,?\s*\w+)?\s*:\s*/, '');
+  const d = /^\s*\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?/.exec(t);
+  if (!d) {
+    return t;
+  }
+  const rest = t.slice(d[0].length);
+  // "2026-12-15: ...", "2026-12-15, morning: ...", or with no colon, "2026-12-18 02:20 UTC Lane T: ..."
+  const c = /^(?:,?\s*\w+)?\s*:\s*/.exec(rest);
+  return c ? rest.slice(c[0].length) : rest.replace(/^[\s,]+/, '');
 }
 
 /** A bold-labelled paragraph ("**The short version.** ..."), with its continuation lines. */
@@ -375,6 +503,7 @@ export async function readBacklog(root: string): Promise<Backlog> {
         estimate: empty(central) && empty(buffered) ? undefined : { central: empty(central) ? undefined : central, buffered: empty(buffered) ? undefined : buffered },
         measured: empty(measured) ? undefined : measured,
         briefId: cited ? cited[1] : undefined,
+        said: plain(raw, 2000),
         accepted: isAcc,
         src: { file: f, line: r.line },
       });
@@ -523,6 +652,22 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     }
   }
   return out;
+}
+
+/**
+ * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
+ * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way.
+ */
+export async function readCeoNext(root: string): Promise<{ text: string; src: { file: string; line: number } }[]> {
+  const file = path.join(root, 'board', 'BOARD.md');
+  const text = await readText(file);
+  if (text === null) {
+    return [];
+  }
+  const s = findSection(text, /^Next for (?:the CEO|you)\b/i);
+  return (s ? bullets(s.body) : [])
+    .filter((b) => !/^<.*>$/.test(b.text.trim()) && !/^none\b/i.test(b.text.trim()))
+    .map((b) => ({ text: plain(b.text, 600), src: { file: rel(root, file), line: b.line } }));
 }
 
 /** Sentences: a stop, then a space, then a capital, a quote, a bracket or emphasis. "CLAUDE.md L6;" stays whole. */
