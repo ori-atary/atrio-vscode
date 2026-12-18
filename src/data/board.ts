@@ -743,6 +743,10 @@ const GENERIC = new Set(['question', 'decision', 'ask', 'brief']);
 function pointsOnly(sentence: string, id: string): boolean {
   const cs = clauses(sentence);
   const at = cs.findIndex((c) => CEO_WAIT.test(c));
+  // A clause before the wait that asks or speaks of the CEO is not status: it may be the ask itself.
+  if (cs.slice(0, Math.max(at, 0)).some((c) => /\?|\bwhether\b|\bthe CEO\b|\b(?:him|his|you)\b/i.test(c))) {
+    return false;
+  }
   const rest = cs
     .slice(Math.max(at, 0))
     .join(' ')

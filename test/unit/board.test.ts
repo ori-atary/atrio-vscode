@@ -234,6 +234,19 @@ suite('board records in ATRIO 2.6 template form', () => {
     });
     assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
     assert.deepStrictEqual(needs.slice(1).map((n) => [n.src.line, n.inferred]), [[5, true], [6, true], [7, true], [8, true], [9, true]]);
+    // Before the wait: a status clause is not read, but one that asks or speaks of the CEO may be the ask itself.
+    const before = await readNeeds(root, await readBriefs(root), {
+      file: 'board/state/cto.md',
+      inFlight: [
+        { text: 'll-2: whether we drop the export; one question waits for the CEO.', line: 10 },
+        { text: 'll-2: the CEO must pick a cloud vendor; one question waits for the CEO.', line: 11 },
+        { text: 'll-2: brief out to the TL; one question waits for the CEO.', line: 12 },
+      ],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(before[0].alsoIn, [{ file: 'board/state/cto.md', line: 12 }]);
+    assert.deepStrictEqual(before.slice(1).map((n) => [n.src.line, n.inferred]), [[10, true], [11, true]]);
   });
 
   test('the window size says what a percent is a percent of, and where the number came from', () => {
