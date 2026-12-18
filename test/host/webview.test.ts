@@ -661,6 +661,20 @@ suite('webview pages', () => {
     (line.querySelector('button') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/state/cto.md', line: 14 } }]);
     assert.deepStrictEqual(p.errors, []);
+    // A malformed entry is left out; the page still draws.
+    const bad = JSON.parse(JSON.stringify(view));
+    bad.needs[0].alsoIn = [null, {}, { line: 3 }, { file: 'board/state/tl.md' }];
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: bad });
+    openNeed(q, view.needs[0].id);
+    assert.deepStrictEqual(q.errors, []);
+    assert.strictEqual(q.dom.window.document.querySelector('.also-in')?.textContent, 'Also in tl.md');
+    bad.needs[0].alsoIn = [null];
+    const r = page('sidebar.js');
+    r.send({ type: 'data', data: bad });
+    openNeed(r, view.needs[0].id);
+    assert.deepStrictEqual(r.errors, []);
+    assert.strictEqual(r.dom.window.document.querySelector('.also-in'), null);
   });
 
   test('wording: the guard is a dot with its sentence on hover; the model on hover; title first; no worktree paths; supervising from the counts', () => {

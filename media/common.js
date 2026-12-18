@@ -290,11 +290,13 @@ function nextStepsList(items, cls) {
 
 /** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
 function alsoInLine(n) {
-  if (!n.alsoIn || !n.alsoIn.length) {
+  // A malformed entry (no file) is left out rather than breaking the page.
+  const srcs = Array.isArray(n.alsoIn) ? n.alsoIn.filter((src) => src && typeof src.file === 'string' && src.file) : [];
+  if (!srcs.length) {
     return null;
   }
   const links = [];
-  n.alsoIn.forEach((src, i) => {
+  srcs.forEach((src, i) => {
     if (i) {
       links.push(', ');
     }
