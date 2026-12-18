@@ -182,6 +182,20 @@ suite('board records in ATRIO 2.6 template form', () => {
     assert.match(needs[1].question, /^ll-9 waits for you/);
   });
 
+  test('a state line that names a brief whose question is on a card is named on that card, once per line', async () => {
+    const briefs = await readBriefs(root);
+    const needs = await readNeeds(root, briefs, await readStateFile(root, 'cto'));
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
+    const twice = await readNeeds(root, briefs, {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'll-2 waits for the CEO. The CEO decides ll-2 by Friday.', line: 6 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(twice.map((n) => n.id), ['brief:ll-2']);
+    assert.deepStrictEqual(twice[0].alsoIn, [{ file: 'board/state/cto.md', line: 6 }]);
+  });
+
   test('the window size says what a percent is a percent of, and where the number came from', () => {
     assert.strictEqual(windowSize({ window: 400_000, compactsAt: 65, source: 'legacy', note: 'profile value not set' }),
       "400k tokens, compacts at 65%, from the project's .claude/roleopt.json (the installation profile sets no value for this seat yet)");

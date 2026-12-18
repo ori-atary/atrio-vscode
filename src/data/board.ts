@@ -654,22 +654,40 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     let n = 0;
     for (const item of pool) {
       for (const sentence of sentencesOf(item.text)) {
-        // A sentence about a brief whose question is listed from the brief itself says the same thing again.
-        const repeats = asked.some((id) => namesId(sentence, id));
-        if (!CEO_WAIT.test(sentence) || repeats || n >= 6) {
+        if (!CEO_WAIT.test(sentence)) {
           continue;
         }
         const src = { file: cto.file, line: item.line };
-        // The brief the line is about: one its sentence names, else one its bullet names.
-        const brief = briefs.find((b) => namesId(sentence, b.id)) ?? briefs.find((b) => namesId(item.text, b.id));
-        const decisions = brief ? brief.decisionItems ?? (brief.decisionsForCeo ? [brief.decisionsForCeo] : []) : [];
-        const match = decisions.findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
-        // The same ask as a decision already on a card: the card names this line too, and it is not listed again.
-        const card = brief && match >= 0 ? cards.get(brief.id)?.[match] : undefined;
-        if (card) {
+        // A folded line is never invisible: the card names it, once per line.
+        const fold = (card: NeedItem) => {
           if (!(card.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
             card.alsoIn = [...(card.alsoIn ?? []), src];
           }
+        };
+        const askMatch = (b: BriefView) =>
+          (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
+        // A sentence about a brief whose question is listed from the brief itself says the same thing again: it folds
+        // into the card it matches, else the brief's first card.
+        const repeated = briefs.find((b) => asked.includes(b.id) && namesId(sentence, b.id));
+        if (repeated) {
+          const list = cards.get(repeated.id) ?? [];
+          const card = list[askMatch(repeated)] ?? list.find((c) => c);
+          if (card) {
+            fold(card);
+          }
+          continue;
+        }
+        if (n >= 6) {
+          continue;
+        }
+        // The brief the line is about: one its sentence names, else one its bullet names.
+        const brief = briefs.find((b) => namesId(sentence, b.id)) ?? briefs.find((b) => namesId(item.text, b.id));
+        const decisions = brief ? brief.decisionItems ?? (brief.decisionsForCeo ? [brief.decisionsForCeo] : []) : [];
+        const match = brief ? askMatch(brief) : -1;
+        // The same ask as a decision already on a card: the card names this line too, and it is not listed again.
+        const card = brief && match >= 0 ? cards.get(brief.id)?.[match] : undefined;
+        if (card) {
+          fold(card);
           continue;
         }
         const q = toYou(asQuestion(plain(sentence, 280)));
