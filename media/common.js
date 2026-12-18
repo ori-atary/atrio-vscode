@@ -443,9 +443,9 @@ function withTerms(text, glossary) {
 
 /**
  * A record's text with its Markdown list drawn as a list, every part still set as text. The list is the record's
- * own: items on their own lines ("- a", "* b", "1. c"), or, where the reader joined the lines, items after a colon
- * (": - a - b", ": 1. a 2. b"). Two items at least; anything else is the text as it was. `inline` marks each part
- * (the glossary's terms); by default the text goes in as it is.
+ * own: items on their own lines ("- a", "* b", "1. c"), two at least. Dashes inside one line ("Choose: - ship
+ * 2026-12-15 - 2026-12-17 - hold") stay as written: where items break there is a guess, and a wrong guess cuts a
+ * date range or a line of code. `inline` marks each part (the glossary's terms); by default the text goes in as is.
  */
 function withLists(text, inline) {
   const t = String(text || '');
@@ -467,23 +467,6 @@ function withLists(text, inline) {
       }
     }
     ordered = /^\s*\d/.test(ls[at]);
-  } else {
-    const bullets = /^([\s\S]*?:)\s+[-*\u2022]\s+(\S[\s\S]*)$/.exec(t);
-    const numbers = /^([\s\S]*?:)\s+1[.)]\s+(\S[\s\S]*)$/.exec(t);
-    if (bullets) {
-      const parts = bullets[2].split(/\s+[-*\u2022]\s+(?=\S)/);
-      if (parts.length >= 2) {
-        intro = bullets[1];
-        items = parts;
-      }
-    } else if (numbers) {
-      const parts = numbers[2].split(/\s+\d{1,2}[.)]\s+(?=\S)/);
-      if (parts.length >= 2) {
-        intro = numbers[1];
-        items = parts;
-        ordered = true;
-      }
-    }
   }
   if (!items) {
     return mark(t);

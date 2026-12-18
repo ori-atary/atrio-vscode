@@ -750,22 +750,29 @@ suite('webview pages', () => {
 
   test('a list in record text renders as list items, each set as text', () => {
     const d = JSON.parse(JSON.stringify(mainData));
-    // The reader joins a glossary entry's lines, so the Charter's bullets arrive after a colon.
-    d.glossary = [{ term: 'Charter', meaning: 'The one page every role is built from: - the goals - the users ' + hostile + ' - the limits', src: { file: 'board/GLOSSARY.md', line: 3 } },
-      { term: 'Gauge', meaning: 'How full a role\'s context window is - against its line.', src: { file: 'board/GLOSSARY.md', line: 4 } }];
-    d.needs[0].detail = 'Options:\n- With the reviews\n- The briefs only\n1 more line';
+    // Dashes inside one line are the record's words, not a list: where items break would be a guess.
+    const inline = [
+      'The one page every role is built from: - the goals - the users - the limits',
+      'Choose: - ship 2026-12-15 - 2026-12-17 - hold to January',
+      'Run: - x = a - b',
+      'Options: with the reviews - the briefs only',
+      'How full a role\'s context window is - against its line.',
+    ];
+    d.glossary = inline.map((meaning, i) => ({ term: 'T' + i, meaning, src: { file: 'board/GLOSSARY.md', line: i + 1 } }));
+    d.needs[0].detail = 'Options:\n- With the reviews\n- The briefs only ' + hostile + '\n  and the reviews later';
     const p = page('main.js');
     p.send({ type: 'data', data: d, tab: 'ceo' });
     assert.deepStrictEqual(p.errors, []);
     const doc = p.dom.window.document;
-    const dd = doc.querySelectorAll('.glossary dd');
-    assert.deepStrictEqual([...dd[0].querySelectorAll('ul.rec-list li')].map((li) => li.textContent), ['the goals', 'the users ' + hostile, 'the limits']);
-    assert.match(dd[0].firstChild?.textContent ?? '', /^The one page every role is built from:$/);
-    assert.strictEqual(doc.querySelectorAll('#app img').length, 0, 'an item is text, never markup');
-    assert.strictEqual(dd[1].querySelector('ul'), null, 'a dash in a sentence is not a list');
+    const dd = [...doc.querySelectorAll('.glossary dd')];
+    inline.forEach((text, i) => {
+      assert.strictEqual(dd[i].querySelector('ul, ol'), null, 'stays text: ' + text);
+      assert.strictEqual(dd[i].firstChild?.textContent, text);
+    });
     button(p, 'Details').click();
     const det = doc.querySelector('.xdetails') as HTMLElement;
-    assert.deepStrictEqual([...det.querySelectorAll('ul.rec-list li')].map((li) => li.textContent), ['With the reviews', 'The briefs only 1 more line']);
+    assert.deepStrictEqual([...det.querySelectorAll('ul.rec-list li')].map((li) => li.textContent), ['With the reviews', 'The briefs only ' + hostile + ' and the reviews later']);
+    assert.strictEqual(doc.querySelectorAll('#app img').length, 0, 'an item is text, never markup');
   });
 
   test('preview pages, when asked for', function () {
