@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd } from '../../src/data/transcripts';
+import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd } from '../../src/data/transcripts';
 import { NOW, SID, cleanup, makeMachine, tmp } from '../helpers';
 
 suite('transcripts', () => {
@@ -183,6 +183,30 @@ suite('transcripts', () => {
       writeAgent(dir, 'a4', 'Something else entirely', { agentType: 'atrio-worker', toolUseId: 'toolu_01D', requestShape: 'background' });
       const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
       assert.deepStrictEqual(v.subAgents.map((a) => [a.title, a.background]), [['Lane Q2 worker', true]]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('a background call made before the tail read is listed from its meta file, unless the tail reports its end', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(NOW - 60_000).toISOString();
+      const call = (id: string) => ({ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-worker', description: id, prompt: 'Build a lane' } });
+      const filler = { type: 'assistant', timestamp: at, message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } };
+      const note = '<task-notification>\n<tool-use-id>toolu_01F</tool-use-id>\n<status>completed</status>\n</task-notification>';
+      const recs: object[] = [{ type: 'assistant', timestamp: at, message: { content: [call('toolu_01E'), call('toolu_01F')] } }, launched('toolu_01E', 'a5'), launched('toolu_01F', 'a6')];
+      // More than the tail the reader takes, so both calls lie before it.
+      for (let i = 0; i < Math.ceil(TAIL_BYTES / 4000) + 10; i++) {
+        recs.push(filler);
+      }
+      recs.push({ type: 'user', timestamp: at, message: { content: note } });
+      fs.writeFileSync(file, recs.map((x) => JSON.stringify(x)).join('\n') + '\n');
+      writeAgent(dir, 'a5', 'Build a lane', { agentType: 'atrio-worker', description: 'Lane Harness worker (item 115)', toolUseId: 'toolu_01E', requestShape: 'background' });
+      writeAgent(dir, 'a6', 'Build a lane', { agentType: 'atrio-reviewer', description: 'Review Lane GitEnv', toolUseId: 'toolu_01F', requestShape: 'background' });
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.kind, a.title, a.background]), [['toolu_01E', 'worker', 'Lane Harness worker (item 115)', true]]);
     } finally {
       cleanup(dir);
     }

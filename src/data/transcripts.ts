@@ -212,6 +212,8 @@ interface SubFile {
   /** From agent-<id>.meta.json: the Agent call that started this sub-agent, and how it was asked to run. */
   toolUseId?: string;
   requestShape?: string;
+  agentType?: string;
+  description?: string;
 }
 
 async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFile[]> {
@@ -233,6 +235,8 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
       firstPrompt: await firstPrompt(file),
       toolUseId: isRecord(meta) ? str(meta.toolUseId) : undefined,
       requestShape: isRecord(meta) ? str(meta.requestShape) : undefined,
+      agentType: isRecord(meta) ? str(meta.agentType) : undefined,
+      description: isRecord(meta) ? str(meta.description) : undefined,
     });
   }
   return out;
@@ -333,6 +337,24 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       startedAt: u.at,
       background,
       src: { file: 'transcript (this machine)' },
+    });
+  }
+  // A busy Team Lead writes megabytes while its workers run, so a background call made long ago can lie before the
+  // tail read here. Its sub-agent's meta file still names the call: a fresh sub-agent file whose call is not in the
+  // tail, and whose end the tail does not report, is listed from its meta.
+  const seen = new Set(parsed.toolUses.map((u) => u.id));
+  for (const f of files) {
+    if (!f.toolUseId || f.requestShape !== 'background' || seen.has(f.toolUseId) || parsed.ended.has(f.toolUseId)) {
+      continue;
+    }
+    seen.add(f.toolUseId);
+    subAgents.push({
+      id: f.toolUseId,
+      kind: agentKind(f.agentType),
+      title: (f.description ?? '').trim() || 'No title in the record',
+      agentType: f.agentType,
+      background: true,
+      src: { file: 'sub-agent meta file (this machine)' },
     });
   }
   return {
