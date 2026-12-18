@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd } from '../../src/data/transcripts';
+import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd, taskEndIds } from '../../src/data/transcripts';
 import { NOW, SID, cleanup, makeMachine, tmp } from '../helpers';
 
 suite('transcripts', () => {
@@ -77,7 +77,7 @@ suite('transcripts', () => {
     const dir = tmp('transcript');
     try {
       const file = path.join(dir, 'tl-session.jsonl');
-      const at = new Date(NOW - 60_000).toISOString();
+      const at = new Date(Date.now() - 60_000).toISOString();
       const call = (id: string, prompt: string) => ({ type: 'tool_use', id, name: 'Agent', input: { description: prompt, prompt, subagent_type: 'atrio-worker', run_in_background: true } });
       const note = (id: string, status: string) =>
         `<task-notification>\n<task-id>${id.slice(-4)}</task-id>\n<tool-use-id>${id}</tool-use-id>\n<task-type>local_agent</task-type>\n<status>${status}</status>\n<summary>Agent done</summary>\n</task-notification>`;
@@ -91,7 +91,10 @@ suite('transcripts', () => {
       );
       fs.mkdirSync(path.join(dir, 'tl-session', 'subagents'), { recursive: true });
       for (const [n, prompt] of [['1', 'Build lane R1'], ['2', 'Build lane R2']]) {
-        fs.writeFileSync(path.join(dir, 'tl-session', 'subagents', `agent-${n}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, message: { role: 'user', content: prompt } }) + '\n');
+        const sub = path.join(dir, 'tl-session', 'subagents', `agent-${n}.jsonl`);
+        fs.writeFileSync(sub, JSON.stringify({ type: 'user', isSidechain: true, message: { role: 'user', content: prompt } }) + '\n');
+        // The sub-agent's last write comes before the notice of its end.
+        fs.utimesSync(sub, (Date.now() - 120_000) / 1000, (Date.now() - 120_000) / 1000);
       }
       const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
       assert.deepStrictEqual(v.subAgents.map((a) => a.title), ['Build lane R2']);
@@ -103,6 +106,8 @@ suite('transcripts', () => {
       cleanup(dir);
     }
   });
+
+  const lastWrite = (file: string, ms: number) => fs.utimesSync(file, ms / 1000, ms / 1000);
 
   // The shape Claude Code writes today: no run_in_background in the input, a result at once that says the agent was
   // launched, and beside each sub-agent's transcript a meta file naming the call that started it.
@@ -126,13 +131,15 @@ suite('transcripts', () => {
     if (meta) {
       fs.writeFileSync(path.join(sub, `agent-${agentId}.meta.json`), JSON.stringify(meta));
     }
+    // Its last write two minutes ago: before any end the tests report a minute ago, as in a real record.
+    lastWrite(path.join(sub, `agent-${agentId}.jsonl`), Date.now() - 120_000);
   };
 
   test('a call answered "Async agent launched" runs in the background, with no flag in its input', async () => {
     const dir = tmp('transcript');
     try {
       const file = path.join(dir, 'tl-session.jsonl');
-      const at = new Date(NOW - 60_000).toISOString();
+      const at = new Date(Date.now() - 60_000).toISOString();
       const call = { type: 'tool_use', id: 'toolu_01A', name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'Lane Q1 worker', prompt: 'Build lane Q1' } };
       fs.writeFileSync(file, [{ type: 'assistant', timestamp: at, message: { content: [call] } }, { ...launched('toolu_01A', 'a1'), timestamp: at }].map((x) => JSON.stringify(x)).join('\n') + '\n');
       writeAgent(dir, 'a1', 'Build lane Q1');
@@ -147,7 +154,7 @@ suite('transcripts', () => {
     const dir = tmp('transcript');
     try {
       const file = path.join(dir, 'tl-session.jsonl');
-      const at = new Date(NOW - 60_000).toISOString();
+      const at = new Date(Date.now() - 60_000).toISOString();
       // Two calls with the same prompt: only the meta can tell their files apart. The first has ended.
       const call = (id: string, description: string) => ({ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-reviewer', description, prompt: 'Review the lane' } });
       const note = '<task-notification>\n<task-id>a2</task-id>\n<tool-use-id>toolu_01B</tool-use-id>\n<status>completed</status>\n</task-notification>';
@@ -174,7 +181,7 @@ suite('transcripts', () => {
     const dir = tmp('transcript');
     try {
       const file = path.join(dir, 'tl-session.jsonl');
-      const at = new Date(NOW - 60_000).toISOString();
+      const at = new Date(Date.now() - 60_000).toISOString();
       const call = { type: 'tool_use', id: 'toolu_01D', name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'Lane Q2 worker', prompt: 'Build lane Q2' } };
       fs.writeFileSync(
         file,
@@ -192,7 +199,7 @@ suite('transcripts', () => {
     const dir = tmp('transcript');
     try {
       const file = path.join(dir, 'tl-session.jsonl');
-      const at = new Date(NOW - 60_000).toISOString();
+      const at = new Date(Date.now() - 60_000).toISOString();
       const call = (id: string) => ({ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-worker', description: id, prompt: 'Build a lane' } });
       const filler = { type: 'assistant', timestamp: at, message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } };
       const note = '<task-notification>\n<tool-use-id>toolu_01F</tool-use-id>\n<status>completed</status>\n</task-notification>';
@@ -207,6 +214,87 @@ suite('transcripts', () => {
       writeAgent(dir, 'a6', 'Build a lane', { agentType: 'atrio-reviewer', description: 'Review Lane GitEnv', toolUseId: 'toolu_01F', requestShape: 'background' });
       const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
       assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.kind, a.title, a.background]), [['toolu_01E', 'worker', 'Lane Harness worker (item 115)', true]]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  // A worker the Team Lead woke again with SendMessage: the end of that run names the task (the sub-agent's own id)
+  // and no tool-use id.
+  const endByTask = (agentId: string) => `<task-notification>\n<task-id>${agentId}</task-id>\n<status>completed</status>\n<summary>Agent done</summary>\n</task-notification>`;
+  const endByCall = (id: string, agentId: string) => `<task-notification>\n<task-id>${agentId}</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>completed</status>\n</task-notification>`;
+  /** A Team Lead transcript whose one Agent call lies before the tail, then the given lines. */
+  const longAgo = (dir: string, id: string, agentId: string, after: object[]) => {
+    const file = path.join(dir, 'tl-session.jsonl');
+    const old = new Date(Date.now() - 3600_000).toISOString();
+    const filler = { type: 'assistant', timestamp: old, message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } };
+    const recs: object[] = [
+      { type: 'assistant', timestamp: old, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'w', prompt: 'Build a lane' } }] } },
+      { ...launched(id, agentId), timestamp: old },
+    ];
+    for (let i = 0; i < Math.ceil(TAIL_BYTES / 4000) + 10; i++) {
+      recs.push(filler);
+    }
+    fs.writeFileSync(file, [...recs, ...after].map((x) => JSON.stringify(x)).join('\n') + '\n');
+    return file;
+  };
+  const meta = (id: string, extra: object = {}) => ({ agentType: 'atrio-worker', description: 'Lane Harness worker (item 115)', toolUseId: id, spawnDepth: 1, requestShape: 'background', ...extra });
+  const note = (text: string, msAgo: number) => ({ type: 'user', timestamp: new Date(Date.now() - msAgo).toISOString(), message: { content: text } });
+
+  test('a woken worker\'s end, named by its task id alone, ends it; so does its meta\'s finished', async () => {
+    const dir = tmp('transcript');
+    try {
+      // The meta as Claude Code leaves it at the end of the run: finished.
+      let file = longAgo(dir, 'toolu_01G', 'a7', [note(endByTask('a7'), 60_000)]);
+      writeAgent(dir, 'a7', 'Build a lane', meta('toolu_01G', { finished: true }));
+      assert.deepStrictEqual((await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 })).subAgents, []);
+      // The notice alone, with the meta not yet rewritten: the end by task id, after the file's last write, counts.
+      fs.rmSync(path.join(dir, 'tl-session'), { recursive: true });
+      file = longAgo(dir, 'toolu_01G', 'a7', [note(endByTask('a7'), 60_000)]);
+      writeAgent(dir, 'a7', 'Build a lane', meta('toolu_01G'));
+      assert.deepStrictEqual((await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 })).subAgents, []);
+      assert.deepStrictEqual(taskEndIds(endByTask('a7')), ['a7']);
+      assert.deepStrictEqual(taskEndIds(endByCall('toolu_01G', 'a7')), ['toolu_01G', 'a7']);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('a worker woken again after its first run ended is running: it wrote after that end, its meta not finished', async () => {
+    const dir = tmp('transcript');
+    try {
+      const at = new Date(Date.now() - 600_000).toISOString();
+      const send = { type: 'assistant', timestamp: new Date(Date.now() - 200_000).toISOString(), message: { content: [{ type: 'tool_use', id: 'toolu_01S', name: 'SendMessage', input: { to: 'a8', message: 'Round 2' } }] } };
+      const file = path.join(dir, 'tl-session.jsonl');
+      fs.writeFileSync(
+        file,
+        [
+          { type: 'assistant', timestamp: at, message: { content: [{ type: 'tool_use', id: 'toolu_01H', name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'Lane Q3 worker', prompt: 'Build lane Q3' } }] } },
+          { ...launched('toolu_01H', 'a8'), timestamp: at },
+          note(endByCall('toolu_01H', 'a8'), 240_000),
+          send,
+        ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+      );
+      writeAgent(dir, 'a8', 'Build lane Q3', meta('toolu_01H'));
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.title]), [['toolu_01H', 'Lane Q3 worker']]);
+      // The same from an older Claude Code, with no meta: its file written after the end says it runs again.
+      fs.rmSync(path.join(dir, 'tl-session', 'subagents', 'agent-a8.meta.json'));
+      const w = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(w.subAgents.map((a) => a.id), ['toolu_01H']);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('a worker\'s own sub-agent, kept in the same folder, is not the Team Lead\'s', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = longAgo(dir, 'toolu_01J', 'a9', []);
+      writeAgent(dir, 'a9', 'Build a lane', meta('toolu_01J'));
+      writeAgent(dir, 'b1', 'Explore the code', meta('toolu_01K', { agentType: 'Explore', description: 'Trace the guard', parentAgentId: 'a9', spawnDepth: 2 }));
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.title]), [['toolu_01J', 'Lane Harness worker (item 115)']]);
     } finally {
       cleanup(dir);
     }

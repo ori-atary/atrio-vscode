@@ -78,6 +78,23 @@ export function taskEnd(text: string): string | undefined {
 }
 
 /**
+ * Every id a task notification reports as ended: its tool-use id, when it has one, and its task id. When the Team
+ * Lead wakes a sub-agent again with SendMessage, the end of that run is reported with the task id alone, and for an
+ * Agent task the task id is the sub-agent's own id (its file is agent-<task id>.jsonl).
+ */
+export function taskEndIds(text: string): string[] {
+  if (!/^\s*<task-notification>/.test(text)) {
+    return [];
+  }
+  const status = /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim().toLowerCase();
+  if (!status || !/^(completed|failed|killed|stopped|error)$/.test(status)) {
+    return [];
+  }
+  const ids = [/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(text)?.[1]?.trim(), /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim()];
+  return ids.filter((x): x is string => !!x);
+}
+
+/**
  * Whether a tool result says its call went on in the background. Claude Code now starts an Agent call in the
  * background without `run_in_background` in its input, and answers it at once with "Async agent launched
  * successfully."; that answer is not the end of the call.
@@ -98,8 +115,11 @@ export interface ParsedTail {
   results: Set<string>;
   /** Calls that went on in the background: by their input, by a result saying the agent was launched, or by meta. */
   background: Set<string>;
-  /** Background calls whose end Claude Code reported in a task notification (completed, failed, killed, stopped). */
-  ended: Set<string>;
+  /**
+   * Background tasks whose end Claude Code reported in a task notification (completed, failed, killed, stopped), by
+   * tool-use id and by task id, each with the time of its latest end (Infinity where the line has no time).
+   */
+  ended: Map<string, number>;
   compactions: number;
   lastAt?: number;
   model?: string;
@@ -113,7 +133,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
   const toolUses: ToolUse[] = [];
   const results = new Set<string>();
   const background = new Set<string>(knownBackground);
-  const ended = new Set<string>();
+  const ended = new Map<string, number>();
   let compactions = 0;
   let lastAt: number | undefined;
   let model: string | undefined;
@@ -182,9 +202,8 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
         }
       }
       const t = visibleText(msg.content).trim();
-      const end = taskEnd(t);
-      if (end) {
-        ended.add(end);
+      for (const id of taskEndIds(t)) {
+        ended.set(id, Number.isNaN(at) ? Infinity : Math.max(ended.get(id) ?? 0, at));
       }
       if (t && !isHarnessText(t)) {
         messages.push({ who: 'user', text: t, at: Number.isNaN(at) ? undefined : at });
@@ -214,6 +233,26 @@ interface SubFile {
   requestShape?: string;
   agentType?: string;
   description?: string;
+  /** The sub-agent's own id, from its file name: the task id its end notifications carry. */
+  agentId?: string;
+  /**
+   * The meta's `finished`: Claude Code writes it true as the run ends and takes it away when the sub-agent is woken
+   * again. Only metas that carry `requestShape` are of the form that keeps it.
+   */
+  finished?: boolean;
+}
+
+/**
+ * Whether a sub-agent is over, by its latest state: its meta says finished, or an end was reported for it (by the
+ * call's tool-use id or its own id) no earlier than its file's last write. A sub-agent woken again writes after the end
+ * of its earlier run, so that end no longer counts.
+ */
+function subEnded(f: SubFile, callId: string | undefined, ended: Map<string, number>): boolean {
+  if (f.finished === true) {
+    return true;
+  }
+  const at = Math.max(callId ? ended.get(callId) ?? -Infinity : -Infinity, f.agentId ? ended.get(f.agentId) ?? -Infinity : -Infinity);
+  return at >= f.mtimeMs - 1000;
 }
 
 async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFile[]> {
@@ -229,6 +268,10 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
       continue;
     }
     const meta = await readJson(file.slice(0, -'.jsonl'.length) + '.meta.json', 64 * 1024);
+    // A sub-agent's own sub-agents are kept in the same folder; they are not this window's.
+    if (isRecord(meta) && (str(meta.parentAgentId) || (typeof meta.spawnDepth === 'number' && meta.spawnDepth > 1))) {
+      continue;
+    }
     out.push({
       file,
       mtimeMs: st.mtimeMs,
@@ -237,6 +280,8 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
       requestShape: isRecord(meta) ? str(meta.requestShape) : undefined,
       agentType: isRecord(meta) ? str(meta.agentType) : undefined,
       description: isRecord(meta) ? str(meta.description) : undefined,
+      agentId: /^agent-(.+)\.jsonl$/.exec(name)?.[1],
+      finished: isRecord(meta) && meta.finished === true,
     });
   }
   return out;
@@ -307,16 +352,18 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     // without one (a crash or a closed window leaves no result behind).
     const fresh = u.at === undefined || opts.now - u.at < STALE_CALL_MS;
     const pendingForeground = !background && !parsed.results.has(u.id) && fresh;
-    if (background && parsed.ended.has(u.id)) {
+    if (background && (f ? subEnded(f, u.id, parsed.ended) : parsed.ended.has(u.id))) {
       // Claude Code said it is over; its file stays fresh for a few minutes but nothing runs any more.
       if (f) {
         matched.add(f.file);
       }
       continue;
     }
-    if (!background && parsed.results.has(u.id)) {
-      // A foreground call returns when its sub-agent is done: with its result in the transcript, nothing runs any more,
-      // though the sub-agent's file stays fresh for a few minutes.
+    // A foreground call returns when its sub-agent is done: with its result in the transcript, nothing runs any more,
+    // though the sub-agent's file stays fresh for a few minutes. Unless it was woken again: its meta, of the form that
+    // keeps `finished`, no longer says finished.
+    const woken = !!f && !!f.requestShape && !subEnded(f, u.id, parsed.ended);
+    if (!background && parsed.results.has(u.id) && !woken) {
       if (f) {
         matched.add(f.file);
       }
@@ -344,7 +391,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   // tail, and whose end the tail does not report, is listed from its meta.
   const seen = new Set(parsed.toolUses.map((u) => u.id));
   for (const f of files) {
-    if (!f.toolUseId || f.requestShape !== 'background' || seen.has(f.toolUseId) || parsed.ended.has(f.toolUseId)) {
+    if (!f.toolUseId || f.requestShape !== 'background' || seen.has(f.toolUseId) || subEnded(f, f.toolUseId, parsed.ended)) {
       continue;
     }
     seen.add(f.toolUseId);
