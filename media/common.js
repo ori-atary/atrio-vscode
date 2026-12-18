@@ -141,12 +141,17 @@ function activityWord(r) {
 
 /**
  * Lane lines without machine paths: a worktree folder or an absolute path ("started in .worktrees/x-export",
- * "D:\tmp\..."), with the "in" or "at" before it, is left out. The record's link and the hover keep the line whole.
+ * "D:\tmp\..."), with the "in" or "at" before it, is left out. A path in backticks or quotes is taken whole, spaces
+ * and all. A bare path is taken only where it plainly ends (at the end, before punctuation, or before a word with no
+ * slash in it); otherwise, as with "C:\Program Files\x", the text stays as written: better a path shown than a word
+ * cut. The record's link and the hover keep the line whole.
  */
-const PATH_TOKEN = '`?(?:[A-Za-z]:[\\\\/]|/(?:tmp|home|Users|mnt|var|private|srv|opt)/|[\\w.-]*worktrees?[\\\\/])[^\\s`,;)]*`?';
+const PATH_START = '(?:[A-Za-z]:[\\\\/]|/(?:tmp|home|Users|mnt|var|private|srv|opt)/|[\\w.-]*worktrees?[\\\\/])';
+const PATH_TOKEN = '(?:`' + PATH_START + '[^`]*`|"' + PATH_START + '[^"]*"|' +
+  PATH_START + '(?:[^\\s`"\',;)]*[^\\s`"\',;).])?(?=$|[,.;:)]|\\s+(?!\\S*[\\\\/])))';
 function noPaths(text) {
   return String(text || '')
-    .replace(new RegExp('\\s+(?:in|at|under|from|into)\\s+' + PATH_TOKEN, 'gi'), '')
+    .replace(new RegExp('\\s+(?:in|at|under|from|into)\\s+' + PATH_TOKEN, 'g'), '')
     .replace(new RegExp('(^|[\\s(])' + PATH_TOKEN, 'g'), '$1')
     .replace(/\(\s*\)/g, '')
     .replace(/\s+([,.;:)])/g, '$1')

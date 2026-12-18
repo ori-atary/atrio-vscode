@@ -728,6 +728,19 @@ suite('webview pages', () => {
     assert.strictEqual(item.querySelector('.small.muted')?.textContent, 'Lane E1 started.');
     assert.strictEqual(item.querySelector('.lanes-line')?.textContent, 'E2: merged; see /cto/22');
     assert.match(item.querySelector('.lanes-line')?.getAttribute('title') ?? '', /D:\\tmp/, 'the hover keeps the line whole');
+    // A path with a space: taken whole in backticks or quotes; bare, the text stays as written rather than lose a word.
+    const cases: [string, string][] = [
+      ['in C:\\Program Files\\x now', 'in C:\\Program Files\\x now'],
+      ['started in `C:\\Program Files\\wt x`, merged', 'started, merged'],
+      ['started in "D:\\My Work\\wt", merged', 'started, merged'],
+    ];
+    for (const [given, shown] of cases) {
+      const c = JSON.parse(JSON.stringify(raw));
+      c.inFlight[0].lanes = [{ name: 'E2', state: given }];
+      const r = page('sidebar.js');
+      r.send({ type: 'data', data: c });
+      assert.strictEqual(r.dom.window.document.querySelector('.item .lanes-line')?.textContent, 'E2: ' + shown, given);
+    }
     // The map's node and the status bar's hover say it the same way.
     const m = page('main.js');
     m.send({ type: 'data', data: view, tab: 'map' });
