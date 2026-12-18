@@ -238,6 +238,10 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
   if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
     return { activity: 'working', status: r.status, src: r.src };
   }
+  // The window is quiet but has sub-agents not yet finished: it is waiting on its own workers, not idle.
+  if (t?.found && t.subAgents.length > 0) {
+    return { activity: 'supervising', status: r.status, src: r.src };
+  }
   return { activity: 'idle', status: r.status, src: r.src };
 }
 
