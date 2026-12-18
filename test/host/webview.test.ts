@@ -391,6 +391,15 @@ suite('webview pages', () => {
     assert.deepStrictEqual(p.errors, []);
     assert.ok(p.text().includes('Does the panel change my project?'));
     assert.ok(!/cross-platform|secure|sandbox/i.test(p.text()), 'inside the public-claims rules');
+    // The platform line says what the README's Install section says.
+    const readme = fs.readFileSync(path.join(EXT, 'README.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(readme, /CI runs the full suite on Windows, Linux and macOS in a real VS Code/);
+    assert.match(p.text(), /CI runs the panel's full suite on Windows, Linux and macOS in a real VS Code/);
+    assert.ok(readme.includes('No one has yet used it on a Mac with a signed-in Claude Code session.'));
+    assert.ok(p.text().includes('No one has yet used it on a Mac with a signed-in Claude Code session.'));
+    assert.ok(!/macOS is untested/.test(p.text()));
+    // "Ask for help" is the primary button.
+    assert.deepStrictEqual([...p.dom.window.document.querySelectorAll('.help-actions .btn.primary')].map((b) => b.textContent), ['Ask for help']);
     p.posted.length = 0;
     button(p, 'Report a bug').click();
     button(p, 'Ask for help').click();

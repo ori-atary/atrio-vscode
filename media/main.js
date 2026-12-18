@@ -777,6 +777,9 @@ function plural(n, w) {
 // ---------------------------------------------------------------------------------------------------------------
 // Help
 
+/** As the README's Install section says it. */
+const PLATFORM_LINE = 'CI runs the panel\'s full suite on Windows, Linux and macOS in a real VS Code, and it has been run by hand on Linux against ATRIO\'s own board. No one has yet used it on a Mac with a signed-in Claude Code session.';
+
 const FAQ = [
   ['Why does the sidebar say no ATRIO project was found?',
     'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
@@ -791,7 +794,7 @@ const FAQ = [
   ['Why is the activity map empty?',
     'The map reads the git history, and the panel runs no git command in a folder you have not trusted. Trust the folder, or widen atrio.activityHours.'],
   ['Where is ATRIO tested?',
-    'ATRIO itself is tested end to end on Windows 11. This panel\'s tests run in VS Code on Windows and Linux; macOS is untested.'],
+    'ATRIO itself is tested end to end on Windows 11. ' + PLATFORM_LINE],
 ];
 
 const TIPS = [
@@ -807,8 +810,8 @@ const TIPS = [
 function helpPage(page) {
   page.appendChild(h('h1', {}, 'Help'));
   page.appendChild(h('div', { class: 'btns help-actions' },
-    btn('Report a bug', () => post({ type: 'help', what: 'bug' }), 'primary', 'Opens a new issue on the extension\'s GitHub page'),
-    btn('Ask for help', () => post({ type: 'help', what: 'support' }), '', 'Opens the extension\'s issues on GitHub'),
+    btn('Ask for help', () => post({ type: 'help', what: 'support' }), 'primary', 'Opens the extension\'s issues on GitHub'),
+    btn('Report a bug', () => post({ type: 'help', what: 'bug' }), '', 'Opens a new issue on the extension\'s GitHub page'),
     btn('Copy details for a report', () => post({ type: 'help', what: 'details' }), '', 'The extension, VS Code and ATRIO versions and your system; no project content'),
     btn('Show the panel\'s log', () => post({ type: 'help', what: 'log' }), '')));
   page.appendChild(h('p', { class: 'note' }, 'A report goes to the extension\'s public GitHub issues, so leave out anything private from your project. The copied details hold versions and the system only.'));
