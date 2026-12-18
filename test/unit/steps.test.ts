@@ -17,7 +17,7 @@ const role = (over: Partial<RoleView> = {}): RoleView =>
     oldtonew: 'atrio-tl-oldtonew',
     activity: 'idle',
     status: '',
-    gauge: { pct: 57, handedOff: false, fired: ['soon'], alarm: false, seen: {}, src: { file: 'g' } },
+    gauge: { form: 'earlier', pct: 57, handedOff: false, fired: ['soon'], alarm: false, seen: {}, src: { file: 'g' } },
     ...over,
   }) as RoleView;
 
@@ -88,7 +88,7 @@ suite('view data', () => {
   });
 
   test('a hand-over line of 65: three marks, each with its words, and the line passed is said', () => {
-    const g = { pct: 57, usedTokens: 551190, capacity: { window: 967000, source: 'legacy' }, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' } };
+    const g = { form: 'earlier' as const, pct: 57, usedTokens: 551190, capacity: { window: 967000, source: 'legacy' }, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' } };
     const c = roleCard(role({ handOffAt: 65, gauge: g as RoleView['gauge'] }));
     assert.strictEqual(c.heavyAt, 55);
     assert.deepStrictEqual(c.marks.map((m) => [m.kind, m.at]), [['heavy', 55], ['soon', 60], ['line', 65]]);

@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { JSDOM } from 'jsdom';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
-import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
+import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import { needsLine, statusText, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
 import { readSettings } from '../../src/settings';
@@ -944,5 +944,181 @@ suite('webview pages on ATRIO main\'s own board', () => {
     assert.ok(!s.text().includes('No record shows anything waiting on you.'));
 
     assert.strictEqual(needsLine(api.snapshot() as never), 'Needs you: 0 decisions · 3 next steps.');
+  });
+});
+
+// A project whose CTO and Team Lead run the v2.7 gauge and whose Architect runs the earlier one. The v2.7 states are
+// shaped as roleopt_gauge.py writes them (test/fixtures/gauge-v27, from the gauge's own cycle test harness): named
+// lines in tokens, the reading in tokens, a cycle state, and an event log beside the state file.
+suite('webview pages for seats on the v2.7 gauge', () => {
+  const V27 = path.join(EXT, 'test', 'fixtures', 'gauge-v27');
+  const FIX = 'v27aaaaa-0000-4000-8000-000000000001';
+  const PERCENT = /\b(55|60|65) ?%/;
+  const fixture = JSON.parse(fs.readFileSync(path.join(V27, `${FIX}.json`), 'utf8')) as Record<string, unknown>;
+  const v27 = (role: string, over: Record<string, unknown>) => ({ ...fixture, pct: undefined, role, seat: role.replace(/^atrio-/, ''), ...over });
+  let workspace: string;
+  let machine: string;
+  let ctx: ReturnType<typeof context>;
+  let side: { roles: Record<string, unknown>[] };
+  let main: unknown;
+  let api: Awaited<ReturnType<typeof ext.activate>>;
+  const clockOf = (iso: string) => {
+    const d = new Date(Date.parse(iso));
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+
+  /** Every word a role's part of a page shows or gives on hover: its text and each attribute of each element. */
+  function printed(el: Element): string {
+    const out = [el.textContent ?? ''];
+    for (const x of [el, ...el.querySelectorAll('*')]) {
+      for (const a of [...x.attributes]) {
+        if (a.name !== 'style' && a.name !== 'class' && a.name !== 'aria-valuenow') {
+          out.push(a.value);
+        }
+      }
+    }
+    return out.join('\n');
+  }
+
+  suiteSetup(async () => {
+    const now = Date.now();
+    workspace = makeProject({ now });
+    machine = makeMachine({
+      now,
+      gauge: {
+        cto: v27('atrio-cto', { reading: { used: 160000, at: now / 1000 - 30 } }),
+        tl: v27('atrio-tl', { cycle: 'warned', reading: { used: 520000, at: now / 1000 - 30 }, fired: ['soon'] }),
+      },
+    });
+    fs.copyFileSync(path.join(V27, `${FIX}.events.jsonl`), path.join(machine, 'roleopt-state', `${SID.cto}.events.jsonl`));
+    host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
+    host.config = { 'atrio.claudeConfigDir': machine, 'atrio.heavyWorkAt': 50 };
+    host.panels = [];
+    ctx = context(EXT);
+    api = await ext.activate(ctx as never);
+    await api.refresh();
+    const v = new FakeView();
+    host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
+    side = (v.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: typeof side }).data;
+    await require('vscode').commands.executeCommand('atrio.openMap');
+    const panel = host.panels[host.panels.length - 1] as FakePanel;
+    main = (panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
+    assert.ok(side && main);
+  });
+
+  suiteTeardown(() => {
+    for (const d of ctx.subscriptions) {
+      d.dispose();
+    }
+    cleanup(workspace, machine);
+  });
+
+  const row = (p: Page, label: string) => [...p.dom.window.document.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === label) as HTMLElement;
+
+  test('sidebar: a v2.7 seat shows tokens and named lines, never 55, 60 or 65 %; the earlier seat is as before', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: side });
+    assert.deepStrictEqual(p.errors, []);
+    const cto = row(p, 'CTO');
+    const tl = row(p, 'Team Lead');
+    for (const r of [cto, tl]) {
+      assert.doesNotMatch(printed(r), PERCENT, printed(r));
+      assert.doesNotMatch(r.querySelector('.pct')?.textContent ?? '', /%/);
+    }
+    assert.strictEqual(cto.querySelector('.pct')?.textContent, '160k tokens');
+    assert.strictEqual(tl.querySelector('.pct')?.textContent, '520k tokens');
+    assert.deepStrictEqual([...tl.querySelectorAll('.gauge .mark')].map((m) => m.getAttribute('title')), [
+      'the short-step line: 508,550 tokens',
+      'the hand-over line: 558,550 tokens',
+      'the compaction point: 594,550 tokens',
+      'the auto-compact setting: 628,550 tokens',
+    ]);
+    assert.ok(![...tl.querySelectorAll('.gauge .mark')].some((m) => m.classList.contains('heavy')), 'atrio.heavyWorkAt is not drawn on a v2.7 seat');
+    assert.strictEqual(tl.querySelector('.past')?.textContent, 'Past the short-step line: start no long step');
+    assert.strictEqual(cto.querySelector('.past'), null);
+    assert.match(tl.querySelector('.pct')?.getAttribute('title') ?? '', /^520,000 tokens in use of a 967,000-token window/);
+    assert.match(tl.textContent ?? '', /draining 2 sub-agents/);
+    assert.match(printed(tl), /The short-step line's notice by hand/, 'the Prepare hover names the line');
+
+    // The Architect runs the earlier gauge: its percent, and the panel's own 50% line from atrio.heavyWorkAt.
+    const arch = row(p, 'Architect');
+    assert.strictEqual(arch.querySelector('.pct')?.textContent, '18%');
+    assert.deepStrictEqual([...arch.querySelectorAll('.gauge .mark')].map((m) => m.className), ['mark heavy', 'mark soon', 'mark line']);
+    assert.match(arch.querySelector('.gauge .mark.line')?.getAttribute('title') ?? '', /^60%: hand over now/);
+  });
+
+  test('the role\'s tab: which gauge, the named lines, and the cycle\'s last moves, each with its time', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'role:cto' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    const pageEl = doc.querySelector('.page') ?? doc.body;
+    assert.doesNotMatch(printed(pageEl), PERCENT, printed(pageEl));
+    assert.match(doc.querySelector('.gauge-form')?.textContent ?? '', /^v2\.7 gauge/);
+    assert.match(doc.querySelector('.lines')?.textContent ?? '', /^The hand-over line at 558,550 tokens; the short-step line at 508,550 tokens/);
+    const moves = doc.querySelector('.cycle-moves .moves')?.textContent ?? '';
+    const t = clockOf;
+    assert.strictEqual(
+      moves,
+      `booting ${t('2026-12-18T22:40:05Z')} \u2192 working ${t('2026-12-18T22:41:10Z')} \u2192 past the short-step line ${t('2026-12-18T22:50:00Z')} \u2192 ` +
+        `at the hand-over line ${t('2026-12-18T22:55:30Z')} \u2192 handed off ${t('2026-12-18T22:57:12Z')} \u2192 compacting ${t('2026-12-18T22:58:40Z')} \u2192 ` +
+        `booting ${t('2026-12-18T23:02:03Z')} \u2192 working ${t('2026-12-18T23:10:20Z')}`,
+    );
+    assert.match(doc.querySelector('.cycle-moves .note')?.textContent ?? '', /gauge event log 11111111 \(on this machine, outside the project\)/);
+    assert.ok([...doc.querySelectorAll('[role="tab"]')].some((b) => /^CTO 160k tokens/.test(b.textContent ?? '')), 'the tab reads tokens');
+
+    // The earlier form's tab is as before: its percent lines, no cycle.
+    const q = page('main.js');
+    q.send({ type: 'data', data: main, tab: 'role:architect' });
+    assert.deepStrictEqual(q.errors, []);
+    assert.match(q.text(), /60% \(notice at 55%\)/);
+    assert.match(q.dom.window.document.querySelector('.gauge-form')?.textContent ?? '', /^earlier gauge/);
+    assert.strictEqual(q.dom.window.document.querySelector('.cycle-moves'), null);
+  });
+
+  test('the Team Lead\'s tab: draining its sub-agents, past the short-step line', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'role:tl' });
+    assert.deepStrictEqual(p.errors, []);
+    const pageEl = p.dom.window.document.querySelector('.page') ?? p.dom.window.document.body;
+    assert.doesNotMatch(printed(pageEl), PERCENT);
+    assert.match(p.text(), /draining 2 sub-agents/);
+    assert.match(p.text(), /Past the short-step line: start no long step/);
+    assert.match(p.text(), /No event log for this session yet\./);
+  });
+
+  test('the status bar: tokens for a v2.7 seat, its line by name, the earlier seat\'s percent as before', () => {
+    const snap = api.snapshot() as Parameters<typeof statusText>[0];
+    const bar = statusText(snap, 50);
+    assert.match(bar, /CTO 160k {2}\| {2}Architect 18%.*TL 520k \$\(clock\)/);
+    assert.doesNotMatch(bar, PERCENT);
+    const tip = statusTooltip(snap, 50).value;
+    const lines = tip.split('\n');
+    const tl = lines.find((l) => l.startsWith('- Team Lead')) ?? '';
+    assert.strictEqual(tl, '- Team Lead: draining 2 sub-agents, 520k of 967k tokens in use (the hand-over line at 558,550 tokens). Past the short-step line: start no long step');
+    assert.doesNotMatch(lines.find((l) => l.startsWith('- CTO')) ?? '', /%/);
+    assert.match(lines.find((l) => l.startsWith('- Architect')) ?? '', /18% \(hand-over at 60%\)/);
+  });
+
+  test('preview pages for the v2.7 seats, when asked for', function () {
+    const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
+    if (!dir) {
+      this.skip();
+    }
+    fs.mkdirSync(dir as string, { recursive: true });
+    const css = media('panel.css');
+    const write = (name: string, script: string, data: unknown, tab?: string) => {
+      const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${name}</title><style>${css}</style></head><body><div id="app"></div><script>
+const acquireVsCodeApi = () => ({ postMessage() {}, getState() { return undefined; }, setState() {} });
+${media('common.js')}
+${media(script)}
+window.postMessage({ type: 'data', data: ${JSON.stringify(data).replace(/</g, '\\u003c')}${tab ? `, tab: ${JSON.stringify(tab)}` : ''} }, '*');
+</script></body></html>`;
+      fs.writeFileSync(path.join(dir as string, `${name}.html`), html);
+    };
+    write('v27-sidebar', 'sidebar.js', side);
+    for (const tab of ['role:cto', 'role:tl', 'role:architect']) {
+      write(`v27-main-${tab.replace(':', '-')}`, 'main.js', main, tab);
+    }
   });
 });
