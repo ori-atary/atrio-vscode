@@ -3,10 +3,23 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { BoardCard, Capacity, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
-import { crossed, gaugeMarks, GaugeMark, tokensText } from './gaugeLines';
+import {
+  barScale,
+  crossed,
+  crossedTokens,
+  currentTokens,
+  CYCLE_WORDS,
+  gaugeMarks,
+  GaugeMark,
+  LINE_NAMES,
+  namedMarks,
+  shortTokens,
+  groupedTokens,
+  tokensText,
+} from './gaugeLines';
 
 export interface RoleCard {
   seat: string;
@@ -42,6 +55,31 @@ export interface RoleCard {
   seatSrc?: Source;
   /** The window size the gauge measures against, and where that number came from, in words. */
   windowSize?: string;
+  /** Which gauge the seat runs: 'v2.7' (named lines in tokens) or 'earlier' (lines in percent); absent with no gauge. */
+  form?: 'v2.7' | 'earlier';
+  /** The gauge's form in words, for the role's page. */
+  formText?: string;
+  /**
+   * The reading as printed. Earlier form: absent, and the views print the percent. v2.7: tokens ("412k tokens"),
+   * since that gauge keeps no percent; `pct` is then only the fill of the bar.
+   */
+  readingText?: string;
+  /** v2.7, with no current reading: the cycle's word in its place ("compacting", "booting"). */
+  noReadingText?: string;
+  /** The first line of the gauge's hover. Absent for the earlier form, which words it from the percent. */
+  gaugeHead?: string;
+  /** The hand-over line in words, for the role's page: "60% (notice at 55%)", or the named line in tokens. */
+  lineText: string;
+  /** v2.7: the hover of the Prepare and Save buttons, naming the lines rather than a percent. */
+  prepareHint?: string;
+  saveHint?: string;
+  /** v2.7: the cycle's state and its word. */
+  cycle?: string;
+  cycleWord?: string;
+  /** v2.7: the cycle's last moves from the gauge's event log, oldest first, each with its time. */
+  moves?: { at: number; to: string; word: string; event: string }[];
+  movesNote?: string;
+  movesSrc?: Source;
 }
 
 export interface RoleDetail extends RoleCard {
@@ -114,7 +152,9 @@ export function windowSize(c: Capacity | undefined): string | undefined {
       ? ', from the installation profile'
       : c.source === 'legacy'
         ? `, from the project's .claude/roleopt.json${c.note === 'profile value not set' ? ' (the installation profile sets no value for this seat yet)' : ''}`
-        : c.source
+        : c.source === 'project'
+          ? ", from the project's .claude/roleopt.json (its autocompact setting)"
+          : c.source
           ? `, from ${c.source}`
           : '';
   return size + at + from;
@@ -127,10 +167,14 @@ export function windowSize(c: Capacity | undefined): string | undefined {
 export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): string {
   // The data layer adds 'supervising' to RoleActivity; read as a string so this builds before and after.
   const a: string = r.activity;
+  const subs = r.transcript?.subAgents ?? [];
+  if (a === 'draining') {
+    // v2.7, gate 4: past the short-step line the Team Lead starts no sub-agent and lets its running ones finish.
+    return subs.length ? `draining ${subs.length} sub-agent${subs.length > 1 ? 's' : ''}` : 'draining';
+  }
   if (a !== 'supervising') {
     return a;
   }
-  const subs = r.transcript?.subAgents ?? [];
   const w = subs.filter((x) => x.kind === 'worker').length;
   const v = subs.filter((x) => x.kind === 'reviewer').length;
   const o = subs.length - w - v;
@@ -152,6 +196,9 @@ type NeedWithAlso = NeedItem & { alsoIn?: Source[] };
 
 export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
   const g = r.gauge;
+  if (g?.form === 'v2.7') {
+    return namedCard(r, g);
+  }
   const marks = gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew);
   const pct = g ? g.pct : null;
   return {
@@ -182,6 +229,76 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     oldtonew: r.oldtonew,
     seatSrc: r.seatSrc,
     windowSize: windowSize(g?.capacity),
+    form: g ? 'earlier' : undefined,
+    formText: g ? EARLIER_FORM : undefined,
+    lineText: `${r.handOffAt}% (notice at ${r.handOffAt - 5}%)`,
+  };
+}
+
+const EARLIER_FORM = 'earlier gauge (0.2-era): its lines are percents of the window, from the project\'s hand_off_at';
+const V27_FORM = 'v2.7 gauge: its own lines, named, in tokens, and a cycle state with an event log';
+
+/**
+ * A v2.7 seat's card: the gauge's own lines by name and in tokens, the reading in tokens, the cycle and its last moves.
+ * No percent is printed anywhere on it; `pct`, `soonAt` and `lineAt` are places on the bar, for its fill and colour.
+ * atrio.heavyWorkAt does not apply: the short-step line is the gauge's own now.
+ */
+function namedCard(r: RoleView, g: GaugeReading): RoleCard {
+  const scale = barScale(g);
+  const marks = namedMarks(g.lines, scale, r.oldtonew);
+  const used = currentTokens(g);
+  const place = (n: number | undefined) => (n === undefined || !scale ? undefined : Math.round(Math.min(100, (n / scale) * 100) * 10) / 10);
+  const pct = place(used) ?? null;
+  const ln = g.lines ?? {};
+  const named = (n: number | undefined, name: string) => (n === undefined ? undefined : `${name} at ${groupedTokens(n)} tokens`);
+  const window = g.capacity?.window;
+  return {
+    seat: r.seat,
+    kind: r.kind,
+    label: r.label,
+    activity: r.activity,
+    activityLabel: activityLabel(r),
+    status: cut(r.status, 400),
+    statusSrc: r.statusSrc,
+    pct,
+    soonAt: place(ln.warning) ?? 101,
+    lineAt: place(ln.handOver) ?? 101,
+    marks,
+    past: crossedTokens(used, marks)?.past,
+    tokens: used === undefined ? undefined : window ? `${shortTokens(used)} of ${shortTokens(window)} tokens in use` : `${shortTokens(used)} tokens in use; the reading gives no window size`,
+    handedOff: g.handedOff,
+    alarm: g.alarm,
+    fault: g.fault?.why,
+    readAt: g.readAt,
+    session: r.sessionId?.slice(0, 8),
+    generation: r.generation,
+    model: r.transcript?.model,
+    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({ kind: a.kind, title: cut(a.title, 160), startedAt: a.startedAt, background: a.background })),
+    recentSubAgentFiles: r.transcript?.recentSubAgentFiles ?? 0,
+    compactions: r.transcript?.compactions ?? 0,
+    oldtonew: r.oldtonew,
+    seatSrc: r.seatSrc,
+    windowSize: windowSize(g.capacity),
+    form: 'v2.7',
+    formText: V27_FORM,
+    readingText: used === undefined ? undefined : `${shortTokens(used)} tokens`,
+    noReadingText: used !== undefined ? undefined : g.cycle && g.cycle !== 'working' ? CYCLE_WORDS[g.cycle] : 'no reading',
+    gaugeHead: used !== undefined
+      ? `${groupedTokens(used)} tokens in use${window ? ` of a ${groupedTokens(window)}-token window` : ''}, by the v2.7 gauge`
+      : g.staleReading
+        ? `No reading since the compaction (${g.cycle ? CYCLE_WORDS[g.cycle] : 'compacting'})`
+        : 'No reading yet',
+    lineText: [named(ln.handOver, LINE_NAMES.hand_over), named(ln.warning, LINE_NAMES.warning), named(ln.compaction, LINE_NAMES.compaction), named(ln.setting, LINE_NAMES.setting)]
+      .filter((x): x is string => !!x)
+      .map((x, i) => (i === 0 ? x[0].toUpperCase() + x.slice(1) : x))
+      .join('; ') + (ln.belowFloor ? '. Below the floor: the gauge keeps the lines as far as the setting allows' : '') || 'No lines yet: the gauge places them at its first reading',
+    prepareHint: `The short-step line's notice by hand: start no long step. Shows the text before it goes.`,
+    saveHint: `Sends /${r.oldtonew}: the hand-over, as at the hand-over line. Shows the text before it goes.`,
+    cycle: g.cycle,
+    cycleWord: g.cycle ? CYCLE_WORDS[g.cycle] : undefined,
+    moves: (g.moves ?? []).map((m) => ({ at: m.at, to: m.to, word: CYCLE_WORDS[m.to] ?? m.to, event: m.event })),
+    movesNote: g.movesNote,
+    movesSrc: g.eventsSrc,
   };
 }
 

@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { PanelModel } from '../model';
 import { RoleView, Snapshot } from '../data/types';
 import { readSettings } from '../settings';
-import { crossed, gaugeMarks, tokensText } from './gaugeLines';
+import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, shortTokens, groupedTokens, tokensText } from './gaugeLines';
 import { activityLabel } from './viewModel';
 
 export function roleText(r: RoleView, heavyWorkAt = 55): string {
@@ -14,6 +14,16 @@ export function roleText(r: RoleView, heavyWorkAt = 55): string {
   const g = r.gauge;
   if (!r.sessionId) {
     return `${short} -`;
+  }
+  if (g?.form === 'v2.7') {
+    // The v2.7 gauge keeps no percent: the reading in tokens, and the mark of the named line it is past.
+    const used = currentTokens(g);
+    if (used === undefined) {
+      return `${short} ${g.cycle && g.cycle !== 'working' ? CYCLE_WORDS[g.cycle] : '?'}`;
+    }
+    const past = crossedTokens(used, namedMarks(g.lines, barScale(g), r.oldtonew))?.kind;
+    const mark = g.alarm || (past && past !== 'soon') ? ' $(warning)' : past === 'soon' ? ' $(clock)' : '';
+    return `${short} ${shortTokens(used)}${mark}`;
   }
   if (!g || g.pct === null) {
     return g?.handedOff ? `${short} handed over` : `${short} ?`;
@@ -69,6 +79,10 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   }
   for (const r of s.roles) {
     const g = r.gauge;
+    if (g?.form === 'v2.7') {
+      lines.push(`- ${r.label}: ${activityLabel(r)}, ${namedLine(r)}`);
+      continue;
+    }
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';
     const tokens = g ? tokensText(g.pct, g.usedTokens, g.capacity?.window) : undefined;
     const past = g ? crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew))?.past : undefined;
@@ -81,6 +95,39 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   lines.push('', 'Click to open the panel.');
   md.appendText(lines.join('\n'));
   return md;
+}
+
+/** A v2.7 seat's line in the tooltip: the reading in tokens, its hand-over line by name, and the line it is past. */
+function namedLine(r: RoleView): string {
+  const g = r.gauge;
+  if (!g) {
+    return 'no reading';
+  }
+  const used = currentTokens(g);
+  const hand = g.lines?.handOver;
+  const handText = hand !== undefined ? ` (${LINE_NAMES.hand_over} at ${groupedTokens(hand)} tokens)` : '';
+  if (used === undefined) {
+    return `no current reading${g.cycle && g.cycle !== 'working' ? ` (${CYCLE_WORDS[g.cycle]})` : ''}${handText}`;
+  }
+  const window = g.capacity?.window;
+  const past = crossedTokens(used, namedMarks(g.lines, barScale(g), r.oldtonew))?.past;
+  return `${shortTokens(used)}${window ? ` of ${shortTokens(window)}` : ''} tokens in use${handText}${past ? `. ${past}` : ''}`;
+}
+
+/** Whether a role's window is at or past its hand-over line, or its gauge raised the alarm: the bar turns amber. */
+export function isHot(r: RoleView): boolean {
+  const g = r.gauge;
+  if (!g) {
+    return false;
+  }
+  if (g.alarm) {
+    return true;
+  }
+  if (g.form === 'v2.7') {
+    const used = currentTokens(g);
+    return used !== undefined && g.lines?.handOver !== undefined && used >= g.lines.handOver;
+  }
+  return (g.pct ?? 0) >= r.handOffAt;
 }
 
 export class StatusBar implements vscode.Disposable {
@@ -101,7 +148,7 @@ export class StatusBar implements vscode.Disposable {
     const heavy = readSettings().heavyWorkAt;
     this.item.text = statusText(s, heavy);
     this.item.tooltip = statusTooltip(s, heavy);
-    const hot = s.roles.some((r) => r.gauge?.alarm || (r.gauge?.pct ?? 0) >= r.handOffAt);
+    const hot = s.roles.some(isHot);
     this.item.backgroundColor = hot ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     this.item.show();
   }

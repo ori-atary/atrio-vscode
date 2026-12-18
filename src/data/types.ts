@@ -18,8 +18,42 @@ export interface Capacity {
   note?: string;
 }
 
+/** The cycle's states the v2.7 gauge keeps (roleopt_gauge.py CYCLE). */
+export type GaugeCycle = 'working' | 'warned' | 'at the line' | 'handed off' | 'compacting' | 'booting';
+
+/**
+ * The v2.7 gauge's lines, in tokens (roleopt_gauge.py, the state's `lines`). The identifiers are the gauge's; the
+ * names the views print are the CEO's (gaugeLines.ts LINE_NAMES): `warning` is the short-step line.
+ */
+export interface GaugeLines {
+  warning?: number;
+  handOver?: number;
+  compaction?: number;
+  setting?: number;
+  gap?: number;
+  belowFloor?: boolean;
+}
+
+/** One move of the cycle, from the gauge's event log: the state it went to, when, and the event that moved it. */
+export interface GaugeMove {
+  at: number;
+  event: string;
+  from?: GaugeCycle;
+  to: GaugeCycle;
+  /** The reading at that moment, in tokens. */
+  reading?: number;
+}
+
 export interface GaugeReading {
-  /** Percent of the model's window in use at the last reading; null after a compaction until the next reading. */
+  /**
+   * Which gauge wrote the state: 'v2.7' keeps named lines in tokens and a cycle state; 'earlier' (the 0.2-era gauge)
+   * keeps a percent, and its lines are the project's hand_off_at.
+   */
+  form: 'v2.7' | 'earlier';
+  /**
+   * Percent of the model's window in use at the last reading; null after a compaction until the next reading. Always
+   * null for a v2.7 seat: that gauge keeps no percent, and the views place its reading by tokens.
+   */
   pct: number | null;
   /** When the gauge last read the transcript (epoch ms). */
   readAt?: number;
@@ -34,6 +68,21 @@ export interface GaugeReading {
   fault?: { at?: number; why: string };
   /** Path label of the state file, never an absolute path in the UI. */
   src: Source;
+  /** v2.7: the gauge's lines, in tokens. */
+  lines?: GaugeLines;
+  /** v2.7: the cycle's state. */
+  cycle?: GaugeCycle;
+  /**
+   * v2.7: the reading is from before a compaction that has come since (the gauge keeps the last one until a hook reads
+   * the transcript again), so it is not shown as the window's context now.
+   */
+  staleReading?: boolean;
+  /** v2.7: the last moves of the cycle, oldest first, from the session's event log. */
+  moves?: GaugeMove[];
+  /** v2.7: why the moves are missing or fewer than the log holds (no log yet, lines that could not be read). */
+  movesNote?: string;
+  /** v2.7: the event log's label, never an absolute path. */
+  eventsSrc?: Source;
 }
 
 export interface TranscriptMessage {
@@ -75,6 +124,14 @@ export type RoleActivity =
   | 'idle'
   | 'handed over'
   | 'booting'
+  /** v2.7: the gauge's cycle state 'compacting'. */
+  | 'compacting'
+  /** v2.7: the gauge's cycle state 'warned': past the short-step line, start no long step. */
+  | 'past the short-step line'
+  /** v2.7: the gauge's cycle state 'at the line': past the hand-over line, hand over at the next safe step. */
+  | 'at the hand-over line'
+  /** v2.7: a Team Lead past the short-step line with live sub-agents: gate 4 bars new ones, and it drains them. */
+  | 'draining'
   | 'gauge fault';
 
 export interface StateFileSummary {

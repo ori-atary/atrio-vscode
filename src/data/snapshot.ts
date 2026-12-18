@@ -13,7 +13,7 @@ import { ProjectConfig, readProject } from './project';
 import { readSeats, Seat } from './seats';
 import { fromBoard, fromRoadmap } from './timeline';
 import { findTranscript, readTranscriptView } from './transcripts';
-import { GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
+import { GaugeReading, GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
 export interface SnapshotOptions {
   root: string;
@@ -222,6 +222,9 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
   if (g?.fault) {
     return { activity: 'gauge fault', status: `The gauge reports a fault: ${g.fault.why}.`, src: g.src };
   }
+  if (g?.form === 'v2.7' && g.cycle) {
+    return cycleActivity(role, g, now, workingSeconds, fromRecord);
+  }
   if (g?.handedOff) {
     const at = g.handedOffAt ? ` at ${clock(g.handedOffAt)}` : '';
     return { activity: 'handed over', status: `Handed over in place${at}; the compaction comes next.`, src: g.src };
@@ -243,6 +246,49 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
     return { activity: 'supervising', status: r.status, src: r.src };
   }
   return { activity: 'idle', status: r.status, src: r.src };
+}
+
+type Activity = { activity: RoleActivity; status: string; src?: RoleView['statusSrc'] };
+
+/**
+ * A v2.7 seat's activity: the gauge records its cycle, so the word is the gauge's, not a guess from the seat file and
+ * the transcript. Only a window in the 'working' state is told apart further, by its transcript, as before. Past the
+ * short-step line a Team Lead with live sub-agents is draining them (gate 4 bars new ones until the hand-over).
+ */
+function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeconds: number, fromRecord: () => { status: string; src?: RoleView['statusSrc'] }): Activity {
+  const t = role.transcript;
+  const since = (to: string) => {
+    const m = (g.moves ?? []).filter((x) => x.to === to).pop();
+    return m ? ` at ${clock(m.at)}` : '';
+  };
+  switch (g.cycle) {
+    case 'handed off': {
+      const at = since('handed off') || (g.handedOffAt ? ` at ${clock(g.handedOffAt)}` : '');
+      return { activity: 'handed over', status: `Handed over in place${at}; the compaction comes next.`, src: g.src };
+    }
+    case 'compacting':
+      return { activity: 'compacting', status: `Compacting${since('compacting')}; the window boots again as the same role after it.`, src: g.src };
+    case 'booting':
+      return { activity: 'booting', status: `Booting${since('booting')}: the window reads its records and starts again as the role.`, src: g.src };
+    case 'warned':
+    case 'at the line': {
+      const r = fromRecord();
+      if (role.kind === 'tl' && t?.found && t.subAgents.length > 0) {
+        return { activity: 'draining', status: r.status, src: r.src };
+      }
+      return { activity: g.cycle === 'warned' ? 'past the short-step line' : 'at the hand-over line', status: r.status, src: r.src };
+    }
+    default: {
+      const r = fromRecord();
+      if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
+        return { activity: 'working', status: r.status, src: r.src };
+      }
+      if (t?.found && t.subAgents.length > 0) {
+        return { activity: 'supervising', status: r.status, src: r.src };
+      }
+      return { activity: 'idle', status: r.status, src: r.src };
+    }
+  }
 }
 
 function clock(ms: number): string {

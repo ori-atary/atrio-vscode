@@ -208,7 +208,7 @@ function tabBar() {
   bar.appendChild(tab('board', 'Board'));
   for (const t of ui.roles) {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
-    bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && r.pct !== null && r.pct !== undefined ? ' ' + r.pct + '%' : ''), true));
+    bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
   bar.appendChild(tab('ceo', 'CEO page' + ((data.needsTotal ?? data.needs.length) ? ' (' + (data.needsTotal ?? data.needs.length) + ')' : '')));
   bar.appendChild(tab('help', '?'));
@@ -227,7 +227,7 @@ function nodeState(id) {
     if (!r) {
       return { cls: '', sub: '' };
     }
-    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (r.pct !== null && r.pct !== undefined ? r.pct + '% \u00b7 ' : '') + activityWord(r), role: r };
+    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r), role: r };
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
@@ -545,12 +545,18 @@ function rolePage(page, seat) {
     h('span', { class: 'k' }, 'Generation'), h('span', {}, r.generation !== undefined ? String(r.generation) : '-'),
     h('span', { class: 'k' }, 'Compactions seen'), h('span', {}, String(r.compactions)),
     h('span', { class: 'k' }, 'Gauge read'), h('span', {}, r.readAt ? clock(r.readAt) + ' (' + ago(r.readAt, data.builtAt) + ')' : '-'),
-    h('span', { class: 'k' }, 'Hand-over line'), h('span', {}, r.lineAt + '% (notice at ' + r.soonAt + '%)'),
+    r.formText ? h('span', { class: 'k' }, 'Gauge') : null, r.formText ? h('span', { class: 'gauge-form' }, r.formText) : null,
+    h('span', { class: 'k' }, r.form === 'v2.7' ? 'Lines' : 'Hand-over line'), h('span', { class: 'lines' }, r.lineText || (r.lineAt + '% (notice at ' + r.soonAt + '%)')),
+    r.cycleWord ? h('span', { class: 'k' }, 'Cycle') : null, r.cycleWord ? h('span', {}, r.cycleWord) : null,
     r.windowSize ? h('span', { class: 'k' }, 'Window size') : null, r.windowSize ? h('span', {}, r.windowSize) : null,
     h('span', { class: 'k' }, 'Its hand-over'), h('span', { class: 'mono' }, '/' + r.oldtonew),
     r.model ? h('span', { class: 'k' }, 'Model') : null, r.model ? h('span', {}, r.model) : null));
   if (r.seatSrc) {
     right.appendChild(h('div', { class: 'note' }, 'Seat file: ', srcLink(r.seatSrc)));
+  }
+  if (r.form === 'v2.7') {
+    right.appendChild(h('h3', {}, 'The cycle\'s last moves'));
+    right.appendChild(cycleMoves(r));
   }
   if (r.subAgents.length || r.kind === 'tl') {
     right.appendChild(h('h3', {}, 'Sub-agents'));
@@ -575,6 +581,30 @@ function rolePage(page, seat) {
   }
   cols.appendChild(right);
   page.appendChild(cols);
+}
+
+/**
+ * A v2.7 seat's last moves, from the gauge's event log, each with its time: "handed off 22:57 \u2192 compacting 22:58
+ * \u2192 booting 23:02 \u2192 working 23:10". The log is on this machine, outside the project, so it is named, not linked.
+ */
+function cycleMoves(r) {
+  const moves = r.moves || [];
+  const box = h('div', { class: 'cycle-moves' });
+  if (moves.length) {
+    const line = h('p', { class: 'small moves' });
+    moves.forEach((m, i) => {
+      if (i) {
+        line.appendChild(h('span', { class: 'muted', 'aria-hidden': 'true' }, ' \u2192 '));
+      }
+      line.appendChild(h('span', { class: 'move', title: 'Event: ' + m.event + (m.at ? ', ' + new Date(m.at).toLocaleString() : '') }, m.word + (m.at ? ' ' + clock(m.at) : '')));
+    });
+    box.appendChild(line);
+  } else {
+    box.appendChild(h('p', { class: 'note' }, 'No moves on record.'));
+  }
+  const from = r.movesSrc ? 'From the ' + r.movesSrc.file + ' (on this machine, outside the project).' : '';
+  box.appendChild(h('div', { class: 'note' }, [from, r.movesNote || ''].filter(Boolean).join(' ')));
+  return box;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

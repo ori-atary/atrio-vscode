@@ -1,7 +1,7 @@
 // The rules behind the reset buttons, kept free of VS Code so the unit tests read them directly. The texts and the
 // reasons for each refusal and warning are described in resetSteps.ts.
 
-import { RoleView } from '../data/types';
+import { GaugeReading, RoleView } from '../data/types';
 
 export type StepKind = 'prepare' | 'save' | 'safeReset' | 'message';
 
@@ -18,7 +18,17 @@ export interface StepRecord {
   recordedAt?: number;
 }
 
-export function prepareText(handOffAt: number): string {
+/**
+ * The Prepare step's text. For a v2.7 seat it names the gauge's line and no percent: that gauge's short-step line is a
+ * named token amount (board/decisions/2026-12-18-named-context-lines.md). The earlier form keeps its percent text.
+ */
+export function prepareText(handOffAt: number, gauge?: Pick<GaugeReading, 'form'>): string {
+  if (gauge?.form === 'v2.7') {
+    return (
+      'Manual short-step notice from the CEO (the ATRIO panel in VS Code): from here, act as past your short-step line. ' +
+      'Start no long step and no big parallel reads. Finish the step in hand.'
+    );
+  }
   return (
     `Manual ${handOffAt - 5}% step from the CEO (the ATRIO panel in VS Code): start no long step and no big parallel reads ` +
     `from here, as at your ${handOffAt - 5}% line. Finish the step in hand.`
