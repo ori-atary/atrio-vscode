@@ -405,7 +405,7 @@ function definitionsOf(l: { raw: string; lines: { text: string; line: number }[]
   const take = (s: string, line: number, isPlain = false) => {
     const m = /^\s*(?:[-*]\s+)?\**([^:*]{1,60}?)\**\s*(?::|\s[-–—]\s)\s*(.{3,})$/.exec(s);
     if (m) {
-      out.push({ term: plain(m[1], 60), meaning: isPlain ? m[2].slice(0, 300) : plain(m[2], 300), line });
+      out.push({ term: isPlain ? m[1].trim().slice(0, 60) : plain(m[1], 60), meaning: isPlain ? m[2].slice(0, 300) : plain(m[2], 300), line });
     }
   };
   const lineOf = (s: string) => (l.lines.find((x) => x.text.includes(s.trim().slice(0, 20))) ?? l.lines[0]).line;

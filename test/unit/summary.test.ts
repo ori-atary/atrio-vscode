@@ -181,6 +181,14 @@ suite('Definitions written as a list', () => {
     assert.deepStrictEqual(g[0].src, { file: 'atrio-20261216-2.md', line: 16 });
   });
 
+  test('a term that is itself a placeholder in code keeps it as written', async () => {
+    const b = await parseBrief(ROOT, FILE, '# Brief x-1: t\n\n**Definitions.**\n- `<board>`: the folder that holds the board.\n- **Lane:** one worker\'s part.\n');
+    assert.deepStrictEqual(b.definitions?.map((d) => [d.term, d.meaning]), [
+      ['<board>', 'the folder that holds the board.'],
+      ['Lane', 'one worker\'s part.'],
+    ]);
+  });
+
   test('the run-on form "Term: meaning; Term: meaning" still gives one term each', async () => {
     const b = await parseBrief(ROOT, FILE, '# Brief x-1: t\n\n**Definitions.** Export: the one JSON file; Lane: one worker\'s part of a brief.\n');
     assert.deepStrictEqual(b.definitions?.map((d) => [d.term, d.meaning, d.line]), [
