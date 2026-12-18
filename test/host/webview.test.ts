@@ -8,6 +8,9 @@ import * as path from 'path';
 import { JSDOM } from 'jsdom';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
+import { needsLine } from '../../src/views/statusBar';
+import { toView } from '../../src/views/viewModel';
+import { readSettings } from '../../src/settings';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -78,6 +81,7 @@ suite('webview pages', () => {
   let ctx: ReturnType<typeof context>;
   let sideData: unknown;
   let mainData: unknown;
+  let sideSnapshot: unknown;
   const hostile = '<img src=x onerror="window.__owned=1">';
 
   suiteSetup(async () => {
@@ -93,7 +97,7 @@ suite('webview pages', () => {
     host.panels = [];
     ctx = context(EXT);
     const api = await ext.activate(ctx as never);
-    await api.refresh();
+    sideSnapshot = await api.refresh();
     const v = new FakeView();
     host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
     sideData = (v.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
@@ -596,6 +600,59 @@ suite('webview pages', () => {
     );
   });
 
+  test('Needs you: Decisions and Your next steps each counted; "nothing waiting" only when both are empty', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    d.ceoNext = [{ text: 'Open an /atrio window when the CTO says it is ready.', src: { file: 'board/BOARD.md', line: 12 } }];
+    d.ceoNextTotal = 1;
+    const n = d.needsTotal;
+    assert.ok(n >= 1);
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('section h2 .headline')?.textContent, n + (n === 1 ? ' decision' : ' decisions') + ' · 1 next step');
+    assert.deepStrictEqual([...doc.querySelectorAll('h3.group')].map((x) => x.firstChild?.textContent), ['Decisions', 'Your next steps']);
+    assert.strictEqual(doc.querySelectorAll('ul.next-ceo li').length, 1);
+    assert.ok(!p.text().includes('No record shows anything waiting on you.'));
+    const m = page('main.js');
+    m.send({ type: 'data', data: d, tab: 'ceo' });
+    const heads = [...m.dom.window.document.querySelectorAll('.page h3')].map((x) => x.textContent);
+    assert.ok(heads.includes('Decisions (' + n + ')') && heads.includes('Your next steps (1)'), heads.join(' | '));
+
+    const none = JSON.parse(JSON.stringify(d));
+    none.needs = [];
+    none.needsTotal = 0;
+    none.ceoNext = [];
+    none.ceoNextTotal = 0;
+    for (const script of ['sidebar.js', 'main.js'] as const) {
+      const q = page(script);
+      q.send({ type: 'data', data: none, tab: 'ceo' });
+      assert.ok(q.text().includes('No record shows anything waiting on you.'), script);
+      assert.strictEqual(q.dom.window.document.querySelector('h3.group, .needs-head .count'), null, script);
+      assert.deepStrictEqual(q.errors, []);
+    }
+    assert.deepStrictEqual([p.errors, m.errors], [[], []]);
+  });
+
+  test('a decision that other records also ask says "Also in", each a link to its record', () => {
+    // The data layer folds the same question asked in the CTO's state into the brief's card (NeedItem.alsoIn).
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
+    const view = toView(snap, [], readSettings());
+    assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
+    assert.strictEqual(view.needs[1]?.alsoIn, undefined);
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: view });
+    openNeed(p, view.needs[0].id);
+    const card = p.dom.window.document.querySelector('.card.exec:not(.folded)') as HTMLElement;
+    const line = card.querySelector('.also-in') as HTMLElement;
+    assert.ok(line, 'an Also in line');
+    assert.strictEqual(line.textContent, 'Also in cto.md:14');
+    p.posted.length = 0;
+    (line.querySelector('button') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/state/cto.md', line: 14 } }]);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
   test('preview pages, when asked for', function () {
     const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {
@@ -627,6 +684,8 @@ suite('webview pages on ATRIO main\'s own board', () => {
   let ctx: ReturnType<typeof context>;
   let side: unknown;
   let main: unknown;
+  let api: Awaited<ReturnType<typeof ext.activate>>;
+  let v: FakeView;
   suiteSetup(async () => {
     root = tmp('atrio-main-view-');
     fs.cpSync(path.join(EXT, 'test', 'fixtures', 'atrio-main'), root, { recursive: true });
@@ -635,9 +694,9 @@ suite('webview pages on ATRIO main\'s own board', () => {
     host.config = { 'atrio.claudeConfigDir': machine };
     host.panels = [];
     ctx = context(EXT);
-    const api = await ext.activate(ctx as never);
+    api = await ext.activate(ctx as never);
     await api.refresh();
-    const v = new FakeView();
+    v = new FakeView();
     host.viewProviders.get('atrio.sidebar')?.resolveWebviewView(v);
     side = (v.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
     await require('vscode').commands.executeCommand('atrio.openMap');
@@ -672,15 +731,28 @@ suite('webview pages on ATRIO main\'s own board', () => {
     assert.match(steps[0].textContent ?? '', /Standard and skills merge/);
   });
 
-  test('the CEO page and the sidebar: nothing to answer, and what comes to the CEO next', () => {
+  test('Needs you in two counted groups: 0 decisions, 3 next steps, in the sidebar, the CEO page and the status bar', () => {
     const p = page('main.js');
     p.send({ type: 'data', data: main, tab: 'ceo' });
     assert.deepStrictEqual(p.errors, []);
-    assert.match(p.text(), /Nothing waits on your answer now\./);
-    assert.match(p.text(), /Next for you, not asked yet \(3\)/);
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.needs-head .count')?.textContent, '0 decisions · 3 next steps');
+    const heads = [...doc.querySelectorAll('.page h3')].map((x) => x.textContent ?? '');
+    assert.ok(heads.includes('Your next steps (3)'), heads.join(' | '));
+    assert.ok(!heads.some((x) => /^Decisions/.test(x)), 'no Decisions group with nothing to decide');
+    assert.strictEqual(doc.querySelectorAll('ul.next-ceo li').length, 3);
+    assert.strictEqual(doc.querySelectorAll('ul.next-ceo textarea, ul.next-ceo .btn').length, 0, 'a next step has no answer box');
+    assert.ok(!p.text().includes('No record shows anything waiting on you.'), 'not "nothing waiting" while next steps wait');
+
     const s = page('sidebar.js');
     s.send({ type: 'data', data: side });
     assert.deepStrictEqual(s.errors, []);
-    assert.match(s.text(), /Next for you: One \/atrio window/);
+    const sd = s.dom.window.document;
+    assert.strictEqual(sd.querySelector('section h2 .headline')?.textContent, '0 decisions · 3 next steps');
+    assert.deepStrictEqual([...sd.querySelectorAll('h3.group')].map((x) => x.textContent), ['Your next steps3']);
+    assert.match(sd.querySelector('ul.next-ceo li')?.textContent ?? '', /^One \/atrio window/);
+    assert.ok(!s.text().includes('No record shows anything waiting on you.'));
+
+    assert.strictEqual(needsLine(api.snapshot() as never), 'Needs you: 0 decisions · 3 next steps.');
   });
 });

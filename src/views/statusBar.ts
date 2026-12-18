@@ -34,6 +34,23 @@ export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   return parts.join('  |  ');
 }
 
+function countOf(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * Needs you in two counted groups, as the sidebar and the CEO page show it: decisions to answer, and your next steps
+ * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when both are empty.
+ */
+export function needsLine(s: Snapshot): string {
+  const decisions = s.needs.length;
+  const next = (s.ceoNext ?? []).length;
+  if (!decisions && !next) {
+    return 'No record shows anything waiting on you.';
+  }
+  return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.`;
+}
+
 export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.isTrusted = false;
@@ -51,9 +68,7 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
   }
-  if (s.needs.length) {
-    lines.push('', `${s.needs.length} item${s.needs.length > 1 ? 's' : ''} for you.`);
-  }
+  lines.push('', needsLine(s));
   lines.push('', 'Click to open the panel.');
   md.appendText(lines.join('\n'));
   return md;

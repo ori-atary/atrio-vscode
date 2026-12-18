@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { BoardCard, Capacity, GlossaryTerm, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
+import { BoardCard, Capacity, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import { crossed, gaugeMarks, GaugeMark, tokensText } from './gaugeLines';
@@ -13,6 +13,8 @@ export interface RoleCard {
   kind: string;
   label: string;
   activity: string;
+  /** The activity in words: "supervising 1 worker, 1 reviewer" where the role has live sub-agents, else the activity. */
+  activityLabel: string;
   status: string;
   statusSrc?: Source;
   pct: number | null;
@@ -65,7 +67,8 @@ export interface ViewData {
   roles: RoleDetail[];
   /** Every need on record; `needs` holds the first twelve. */
   needsTotal: number;
-  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary }[];
+  /** alsoIn: the other records that ask the same question, folded into this card. */
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
   /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
   inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
@@ -84,6 +87,8 @@ export interface ViewData {
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
   ceoNext: { text: string; src: Source }[];
+  /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
+  ceoNextTotal: number;
   steps: StepRecord[];
   warnings: string[];
 }
@@ -115,6 +120,36 @@ export function windowSize(c: Capacity | undefined): string | undefined {
   return size + at + from;
 }
 
+/**
+ * The activity as the views word it. A role whose window is quiet while its sub-agents run reads "supervising",
+ * with the count from its transcript: "supervising 2 workers", "supervising 1 worker, 1 reviewer".
+ */
+export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): string {
+  // The data layer adds 'supervising' to RoleActivity; read as a string so this builds before and after.
+  const a: string = r.activity;
+  if (a !== 'supervising') {
+    return a;
+  }
+  const subs = r.transcript?.subAgents ?? [];
+  const w = subs.filter((x) => x.kind === 'worker').length;
+  const v = subs.filter((x) => x.kind === 'reviewer').length;
+  const o = subs.length - w - v;
+  const parts: string[] = [];
+  if (w) {
+    parts.push(`${w} worker${w > 1 ? 's' : ''}`);
+  }
+  if (v) {
+    parts.push(`${v} reviewer${v > 1 ? 's' : ''}`);
+  }
+  if (o) {
+    parts.push(`${o} other sub-agent${o > 1 ? 's' : ''}`);
+  }
+  return parts.length ? `supervising ${parts.join(', ')}` : 'supervising';
+}
+
+/** A need as the data layer gives it, with the records folded into it where the data layer names them. */
+type NeedWithAlso = NeedItem & { alsoIn?: Source[] };
+
 export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
   const g = r.gauge;
   const marks = gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew);
@@ -124,6 +159,7 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     kind: r.kind,
     label: r.label,
     activity: r.activity,
+    activityLabel: activityLabel(r),
     status: cut(r.status, 400),
     statusSrc: r.statusSrc,
     pct: g ? g.pct : null,
@@ -183,7 +219,16 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
         : undefined,
     })),
     needsTotal: s.needs.length,
-    needs: s.needs.slice(0, 12).map((n) => ({ id: n.id, question: cut(n.question, 400), detail: n.detail ? cut(n.detail, 1200) : undefined, askRole: n.askRole, inferred: !!n.inferred, src: n.src, summary: n.summary })),
+    needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
+      id: n.id,
+      question: cut(n.question, 400),
+      detail: n.detail ? cut(n.detail, 1200) : undefined,
+      askRole: n.askRole,
+      inferred: !!n.inferred,
+      src: n.src,
+      summary: n.summary,
+      alsoIn: n.alsoIn?.length ? n.alsoIn.slice(0, 6) : undefined,
+    })),
     glossary: (s.glossary ?? []).slice(0, 200),
     inFlight: shown.map((b) => {
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
@@ -204,6 +249,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     guard: s.guard,
     ceoPage: s.ceoPage,
     ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ text: cut(x.text, 400), src: x.src })),
+    ceoNextTotal: (s.ceoNext ?? []).length,
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

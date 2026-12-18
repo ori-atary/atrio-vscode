@@ -229,6 +229,44 @@ function stepLine(st) {
   return h('li', { class: cls }, h('b', {}, label), ' for the ', st.role, ' (' + clock(st.sentAt) + '): ', st.note);
 }
 
+/** "1 decision", "3 next steps". */
+function countOf(n, word) {
+  return n + ' ' + word + (n === 1 ? '' : 's');
+}
+
+const NOTHING_WAITING = 'No record shows anything waiting on you.';
+
+/**
+ * Needs you in two counted groups: decisions to answer, and your next steps (the CEO page's "Next for the CEO",
+ * which ask nothing yet). The headline names both, "0 decisions · 3 next steps"; null when both are empty.
+ */
+function needsCounts(d) {
+  const decisions = d.needsTotal ?? (d.needs || []).length;
+  const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
+  return { decisions, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
+}
+
+/** Your next steps: each line as the record writes it, with its source; no answer box, since nothing is asked yet. */
+function nextStepsList(items, cls) {
+  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap' }, x.text, ' ', srcLink(x.src, 'source'))));
+}
+
+/** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
+function alsoInLine(n) {
+  if (!n.alsoIn || !n.alsoIn.length) {
+    return null;
+  }
+  const links = [];
+  n.alsoIn.forEach((src, i) => {
+    if (i) {
+      links.push(', ');
+    }
+    links.push(srcLink(src, src.file.split('/').pop() + (src.line ? ':' + src.line : '')));
+  });
+  return h('div', { class: 'small also-in', title: 'The same question is asked in these records too; it is shown and counted once.' },
+    h('span', { class: 'muted' }, 'Also in '), links);
+}
+
 function roleName(kind) {
   return { cto: 'CTO', architect: 'Architect', tl: 'Team Lead' }[kind] || kind;
 }
@@ -471,6 +509,7 @@ function needCard(n, d, store, opts) {
       : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
       : null,
     row('Now what', nowWhat),
+    alsoInLine(n),
     h('div', { class: 'btns' },
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),
       srcLink(n.src)),

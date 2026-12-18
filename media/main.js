@@ -234,7 +234,8 @@ function nodeState(id) {
     const live = data.roles.filter((r) => r.kind === 'tl').flatMap((r) => r.subAgents.filter((a) => a.kind === kind));
     return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' : 'none running', live };
   }
-  return { cls: data.needs.length ? 'handed' : '', sub: data.needs.length ? data.needs.length + ' for you' : '' };
+  const c = needsCounts(data);
+  return { cls: c.decisions ? 'handed' : '', sub: c.decisions ? countOf(c.decisions, 'decision') : '' };
 }
 
 function curve(a, b, offset) {
@@ -580,18 +581,25 @@ function ceoPage(page) {
   } else {
     page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
   }
-  page.appendChild(h('h3', {}, 'Waiting on you (' + (data.needsTotal ?? data.needs.length) + ')'));
-  const next = data.ceoNext || [];
-  if (!data.needs.length) {
-    page.appendChild(h('p', { class: 'muted' }, next.length ? 'Nothing waits on your answer now.' : 'No record shows anything waiting on you.'));
+  // Needs you in two counted groups: Decisions (each with its answer box) and Your next steps (no box).
+  const c = needsCounts(data);
+  page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
+  if (!c.headline) {
+    page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
   }
-  for (const n of data.needs) {
-    page.appendChild(needCard(n, data, store));
+  if (c.decisions) {
+    page.appendChild(h('h3', {}, 'Decisions (' + c.decisions + ')'));
+    for (const n of data.needs) {
+      page.appendChild(needCard(n, data, store));
+    }
+    if (c.decisions > data.needs.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.needs.length + ' of ' + c.decisions + ' are shown here.'));
+    }
   }
-  if (next.length) {
+  if (c.next) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
-    page.appendChild(h('h3', {}, 'Next for you, not asked yet (' + next.length + ')'));
-    page.appendChild(h('ul', { class: 'plain next-ceo' }, next.map((x) => h('li', {}, x.text, ' ', srcLink(x.src)))));
+    page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
+    page.appendChild(nextStepsList(data.ceoNext));
   }
   page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
   glossaryPart(page);

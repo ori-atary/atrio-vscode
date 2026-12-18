@@ -262,3 +262,11 @@ section > h2 .more { text-transform: none; letter-spacing: 0; font-weight: 400; 
 [role=button][tabindex]:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: -1px; }
 .map .node[role=button]:focus-visible rect { stroke: var(--vscode-focusBorder, var(--acc)); stroke-width: 2; }
 .tag.src { margin-left: 6px; font-weight: 400; font-size: 0.8em; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; vertical-align: 1px; }
+
+/* Needs you: two counted groups, Decisions and Your next steps. */
+section > h2 .headline { text-transform: none; }
+section > h3.group { font-size: 0.85em; font-weight: 600; margin: 6px 0 3px; display: flex; align-items: center; gap: 6px; }
+section > h3.group .more { margin-left: auto; font-weight: 400; }
+.page h2.needs-head { font-size: 1.05em; margin: 16px 0 4px; display: flex; align-items: center; gap: 8px; }
+.next-ceo li { margin: 3px 0; }
+.also-in { margin: 4px 0 0; }
