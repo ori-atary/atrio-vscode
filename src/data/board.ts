@@ -735,13 +735,19 @@ function clip(s: string, max: number): string {
 const GENERIC = new Set(['question', 'decision', 'ask', 'brief']);
 
 /**
- * A sentence only points at a brief's question ("one question waits for the CEO") when its clause that waits on the
- * CEO, without the brief's id, the waiting phrase and stop words, has nothing left but generic words. Any word of
- * content left over may be an ask of its own, so the sentence is listed rather than hidden.
+ * A sentence only points at a brief's question ("one question waits for the CEO") when its first clause that waits on
+ * the CEO and every clause after it, without the brief's id, the waiting phrases and stop words, have nothing left but
+ * generic words. Clauses before the wait are status ("brief out to the TL") and are not read. Any word of content left
+ * over may be an ask of its own, so the sentence is listed rather than hidden.
  */
 function pointsOnly(sentence: string, id: string): boolean {
-  const clause = clauses(sentence).find((c) => CEO_WAIT.test(c)) ?? sentence;
-  const rest = clause.replace(new RegExp(escapeRe(id), 'gi'), ' ').replace(CEO_WAIT, ' ');
+  const cs = clauses(sentence);
+  const at = cs.findIndex((c) => CEO_WAIT.test(c));
+  const rest = cs
+    .slice(Math.max(at, 0))
+    .join(' ')
+    .replace(new RegExp(escapeRe(id), 'gi'), ' ')
+    .replace(new RegExp(CEO_WAIT.source, 'gi'), ' ');
   return [...keyWords(rest)].every((w) => GENERIC.has(w));
 }
 

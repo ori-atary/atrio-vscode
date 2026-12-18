@@ -226,12 +226,14 @@ suite('board records in ATRIO 2.6 template form', () => {
         { text: 'll-2: the CEO decides which cloud vendor we pay.', line: 5 },
         { text: 'll-2 needs the CEO to approve a second reviewer.', line: 6 },
         { text: 'll-2: Open for the CEO: whether we double the cloud budget.', line: 7 },
+        { text: 'll-2: one question waits for the CEO; the CEO decides the vendor.', line: 8 },
+        { text: 'll-2: one question waits for the CEO; the budget doubles in March, if he agrees.', line: 9 },
       ],
       received: [],
       openChecklist: [],
     });
     assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
-    assert.deepStrictEqual(needs.slice(1).map((n) => [n.src.line, n.inferred]), [[5, true], [6, true], [7, true]]);
+    assert.deepStrictEqual(needs.slice(1).map((n) => [n.src.line, n.inferred]), [[5, true], [6, true], [7, true], [8, true], [9, true]]);
   });
 
   test('the window size says what a percent is a percent of, and where the number came from', () => {
