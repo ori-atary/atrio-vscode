@@ -100,7 +100,7 @@ supervising (2ac0cdd); a placeholder in a state line keeps its brackets (7d851d1
 **Re-review, PASS-WITH-MINORS at 7d851d1**, with one should-fix on a rule the TL had accepted: a sentence naming the
 brief and asking something new without "?" or "whether" still folded. The TL turned the rule round so it fails safe:
 a pointer folds only when it says nothing but "a question waits" (21631db), and an ask after the pointer clause is
-listed too (see the commit that follows it).
+listed too (f15b13f), and so is an ask written before it (cce1bd8, the reviewer's own prescribed fix, merged on its tests).
 
 ## The views lane (`design/0.3.0-views`): PASS-WITH-MINORS
 
