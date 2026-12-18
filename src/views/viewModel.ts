@@ -83,6 +83,7 @@ export interface ViewData {
   timeline: Snapshot['timeline'];
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
+  ceoNext: { text: string; src: Source }[];
   steps: StepRecord[];
   warnings: string[];
 }
@@ -202,6 +203,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
+    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ text: cut(x.text, 400), src: x.src })),
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

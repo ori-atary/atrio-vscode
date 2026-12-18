@@ -178,6 +178,8 @@ export interface BriefView {
   budget?: string;
   /** The backlog items the brief says it does: its frontmatter's backlog or item(s) list, or "(backlog item N)" in its title. */
   items?: string[];
+  /** True when the items come from the brief's frontmatter list, not only its title: the brief has said all it carries. */
+  itemsListed?: boolean;
   /** The date of the CTO's acceptance, as the acceptance part writes it. */
   acceptedOn?: string;
   acceptSrc?: Source;
@@ -197,6 +199,8 @@ export interface BacklogRow {
   measured?: string;
   /** The brief that does the row, when the row says so: a Brief column, "(brief <id>)", or the id alone in brackets at its end. */
   briefId?: string;
+  /** The row's own words, plain, for reading what it says it is part of ("folded into v2.7's lane K"). */
+  said?: string;
   accepted: boolean;
   src: Source;
 }
@@ -233,6 +237,10 @@ export interface BoardCard {
   closedFrom?: 'record' | 'git';
   /** Calendar days from opened to closed, or to today while it is open. */
   days?: number;
+  /** In progress: the brief's lanes, each with the state line the lane file gives it. On the brief's own card only. */
+  lanes?: LaneItem[];
+  /** In progress: the row is not the brief's own item, but its words put it in one of the brief's lanes. */
+  carried?: { by: string; label: string; from: 'lane file' | 'row' };
   src: Source;
   links: { label: string; src: Source }[];
 }
@@ -289,11 +297,29 @@ export interface TimelineRow {
   src: Source;
 }
 
+/** One step of a roadmap plan that counts hours of running work, not dates: drawn in order, never on a day. */
+export interface TimelineStep {
+  id: string;
+  label: string;
+  /** The plan's lane the step is in ("The team builds", "Only you can do"). */
+  who: string;
+  kind: BarKind;
+  /** Hours from now where the step starts and ends; a milestone has only "at". */
+  from?: number;
+  to?: number;
+  at?: number;
+  milestone?: boolean;
+  key?: boolean;
+  text?: string;
+}
+
 export interface TimelineView {
   days: string[];
   rows: TimelineRow[];
   note?: string;
   source: 'roadmap' | 'board';
+  /** The roadmap plan's steps in order, when the plan counts hours rather than dates. */
+  order?: { unitLabel: string; asOf?: string; file: string; steps: TimelineStep[] };
 }
 
 export interface GuardView {
@@ -324,6 +350,8 @@ export interface Snapshot {
   timeline: TimelineView;
   guard?: GuardView;
   ceoPage?: { url?: string; file?: string; src: Source };
+  /** The CEO's page's "Next for the CEO": what comes to the CEO next, not yet asked; no answer box. */
+  ceoNext?: { text: string; src: Source }[];
   worktrees: { path: string; branch: string }[];
   warnings: string[];
 }

@@ -4,7 +4,7 @@
 
 import { isRecord, readJson, str } from './fsutil';
 import { plain } from './markdown';
-import { BarKind, BriefView, NeedItem, StateFileSummary, TimelineRow, TimelineView } from './types';
+import { BarKind, BriefView, NeedItem, StateFileSummary, TimelineRow, TimelineStep, TimelineView } from './types';
 import { inFlight } from './board';
 
 const DAY = 86_400_000;
@@ -49,7 +49,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
     return { days, rows: [], source: 'roadmap', note: 'The roadmap plan has no timeline, so it has no five-day form.' };
   }
   if (str(axis.mode) !== 'dates') {
-    return { days, rows: [], source: 'roadmap', note: 'The roadmap plan counts hours of running work, not dates, so it has no five-day form. The board\'s dated items are below.' };
+    return { days, rows: [], source: 'roadmap', order: inOrder(tl, axis, data, file), note: 'The roadmap plan counts hours of running work, not dates, so its steps are listed in order below the days, with no date on any. The days show what the board itself dates.' };
   }
   const rows: TimelineRow[] = [];
   const lanes = Array.isArray(tl.lanes) ? tl.lanes : [];
@@ -91,6 +91,51 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
   }
   const asOf = str(data.asOf);
   return { days, rows: rows.slice(0, 30), source: 'roadmap', note: asOf ? `From the CTO's roadmap plan as of ${asOf}.` : undefined };
+}
+
+/** A plan in hours of running work, as an ordered list: by where each step starts, milestones at their hour. */
+function inOrder(tl: Record<string, unknown>, axis: Record<string, unknown>, data: Record<string, unknown>, file: string): TimelineView['order'] {
+  const steps: TimelineStep[] = [];
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const lanes = Array.isArray(tl.lanes) ? tl.lanes : [];
+  for (const lane of lanes) {
+    if (!isRecord(lane) || !Array.isArray(lane.rows)) {
+      continue;
+    }
+    const who = plain(str(lane.name) ?? '', 60);
+    for (const r of lane.rows) {
+      if (!isRecord(r)) {
+        continue;
+      }
+      const label = plain(str(r.label) ?? str(r.id) ?? '', 100);
+      if (!label) {
+        continue;
+      }
+      if (r.milestone === true) {
+        steps.push({ id: `m:${str(r.id) ?? steps.length}`, label, who, kind: r.key === true ? 'you' : 'plan', at: num(r.at), milestone: true, key: r.key === true });
+        continue;
+      }
+      const from = num(r.start);
+      const len = num(r.length);
+      steps.push({
+        id: `r:${str(r.id) ?? steps.length}`,
+        label,
+        who,
+        kind: KIND[str(r.kind) ?? ''] ?? 'plan',
+        from,
+        to: from !== undefined && len !== undefined ? from + len : undefined,
+        text: str(r.sub) ? plain(str(r.sub) as string, 100) : undefined,
+      });
+    }
+  }
+  const pos = (s: TimelineStep) => s.from ?? s.at ?? Number.MAX_SAFE_INTEGER;
+  steps.sort((a, b) => pos(a) - pos(b) || (a.milestone ? 1 : 0) - (b.milestone ? 1 : 0));
+  return {
+    unitLabel: plain(str(axis.unitLabel) ?? 'Hours of running work from now', 80),
+    asOf: str(data.asOf),
+    file,
+    steps: steps.slice(0, 40),
+  };
 }
 
 /** Dates written in a line: 2026-12-16, or "Dec 16" / "16 Dec" taken in the current or next year. */
@@ -175,7 +220,7 @@ export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], s
     days,
     rows: rows.slice(0, 24),
     source: 'board',
-    note: 'No dated plan is set (the setting atrio.roadmapFile). Briefs in flight are drawn on today only, because their records give no end date; later days show only what a state file dates.',
+    note: 'No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json. Briefs in flight are drawn on today only, because their records give no end date; later days show only what a state file dates.',
   };
 }
 

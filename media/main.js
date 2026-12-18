@@ -429,9 +429,9 @@ function detail(e) {
 
 function timeline(page) {
   const t = data.timeline;
-  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, t.source === 'roadmap' ? 'From the dated plan set in atrio.roadmapFile' : 'From the board records')));
+  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, t.source === 'roadmap' ? 'From the CTO\'s dated roadmap plan' : t.order ? 'From the board records and the CTO\'s roadmap plan' : 'From the board records')));
   if (t.note) {
-    page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
+    page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' && !t.order ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
   }
   const grid = h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
   grid.appendChild(h('div', { class: 'hd' }, 'Work'));
@@ -448,6 +448,18 @@ function timeline(page) {
     grid.appendChild(row);
   }
   page.appendChild(grid);
+  // A plan that counts hours of running work: its steps in order, each at its hour, and no date on any of them.
+  if (t.order && t.order.steps.length) {
+    const hrs = (n) => (n === undefined ? '' : String(Math.round(n * 10) / 10));
+    page.appendChild(h('h3', {}, 'The plan, in order'));
+    page.appendChild(h('p', { class: 'note' }, t.order.unitLabel + ', from ', srcLink({ file: t.order.file }), t.order.asOf ? ' as of ' + t.order.asOf : '', '. No step has a date: the plan gives none.'));
+    page.appendChild(h('ol', { class: 'plain small plan-order' }, t.order.steps.map((st) =>
+      h('li', { class: st.milestone ? 'milestone' : '' },
+        h('span', { class: 'mono muted' }, st.milestone ? (st.at !== undefined ? 'at ' + hrs(st.at) : '') : st.from !== undefined ? hrs(st.from) + (st.to !== undefined ? ' to ' + hrs(st.to) : '') : ''),
+        ' ', h('span', { class: 'swatch bar ' + st.kind + (st.milestone ? ' milestone' : ''), style: { margin: '0 4px' } }),
+        h('span', { class: st.key ? 'strong' : '' }, st.label), ' ',
+        h('span', { class: 'muted' }, st.who + (st.text ? ' \u00b7 ' + st.text : ''))))));
+  }
   page.appendChild(h('div', { class: 'legend' },
     h('span', {}, h('span', { class: 'swatch bar run', style: { margin: 0 } }), 'running'),
     h('span', {}, h('span', { class: 'swatch', style: { border: '1.5px dashed var(--acc)' } }), 'planned'),
@@ -569,11 +581,17 @@ function ceoPage(page) {
     page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
   }
   page.appendChild(h('h3', {}, 'Waiting on you (' + (data.needsTotal ?? data.needs.length) + ')'));
+  const next = data.ceoNext || [];
   if (!data.needs.length) {
-    page.appendChild(h('p', { class: 'muted' }, 'No record shows anything waiting on you.'));
+    page.appendChild(h('p', { class: 'muted' }, next.length ? 'Nothing waits on your answer now.' : 'No record shows anything waiting on you.'));
   }
   for (const n of data.needs) {
     page.appendChild(needCard(n, data, store));
+  }
+  if (next.length) {
+    // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
+    page.appendChild(h('h3', {}, 'Next for you, not asked yet (' + next.length + ')'));
+    page.appendChild(h('ul', { class: 'plain next-ceo' }, next.map((x) => h('li', {}, x.text, ' ', srcLink(x.src)))));
   }
   page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
   glossaryPart(page);
@@ -699,12 +717,19 @@ function boardCard(c) {
       usual ? null : h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage)),
     h('div', { class: 'btitle' + (open ? '' : ' ellipsis') }, c.title),
     open && when ? h('div', { class: 'small muted' }, when) : null));
+  // In progress: a line per lane, with the state the lane file gives it, shown without opening the card.
+  if (c.lanes && c.lanes.length) {
+    box.appendChild(h('ul', { class: 'plain small lanes' }, c.lanes.map((l) =>
+      h('li', { class: 'ellipsis', title: l.name + ': ' + l.state, ...pressable(() => post({ type: 'open', src: l.src }), 'Open the lane file at ' + l.name) },
+        h('span', { class: 'mono' }, laneLabel(l.name)), ' ', h('span', { class: 'muted' }, l.state)))));
+  }
   if (open) {
     const kv = h('div', { class: 'kv small' });
     const row = (k, v) => { if (v) { kv.appendChild(h('span', { class: 'k' }, k)); kv.appendChild(h('span', {}, v)); } };
     row('Stage', c.stage);
     row('Level, size', [c.level, c.size].filter(Boolean).join(', '));
     row('Brief', c.brief);
+    row('Carried in', c.carried ? c.carried.label + (c.carried.from === 'lane file' ? ', which runs a lane for it (its lane file)' : ', as this row\'s own words say') : null);
     row('Class', c.cls);
     row('Given', c.budget || 'no estimate on record');
     row('Took', c.measured || (c.column === 'done' ? 'no measured cost on record' : null));
@@ -715,6 +740,13 @@ function boardCard(c) {
     box.appendChild(h('div', { class: 'btns' }, srcLink(c.src, 'open the record'), ...c.links.filter((l) => l.src.file !== c.src.file || l.src.line !== c.src.line).map((l) => srcLink(l.src, l.label))));
   }
   return box;
+}
+
+/** "S" reads as "Lane S"; "guard" as "Guard lane"; "item 83" as "Item 83's lane". */
+// As the lane file says it: "Lane T", "Lane Gauge", "Lane 83"; a lane known only from prose ("the guard lane",
+// "item 83's lane") keeps that form.
+function laneLabel(n) {
+  return /^item /i.test(n) ? 'Item ' + n.slice(5) + '\'s lane' : /^[a-z]/.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) + ' lane' : 'Lane ' + n;
 }
 
 function stageClass(s) {

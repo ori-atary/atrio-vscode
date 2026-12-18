@@ -2,7 +2,7 @@
   "name": "atrio-vscode",
   "displayName": "ATRIO for VS Code",
   "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the recent activity and the next five days. It writes no file and sends nothing for you.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "atriostandard",
   "license": "Apache-2.0",
   "repository": {
@@ -288,7 +288,7 @@
         "atrio.roadmapFile": {
           "type": "string",
           "default": "",
-          "markdownDescription": "The CTO's roadmap plan (the JSON that the roadmap page skill draws, `skills/roadmap-page/references/data.md`), as a path. When it is a dated plan, the timeline draws its rows for the next five days. Empty: the timeline draws only what the board dates."
+          "markdownDescription": "The CTO's roadmap plan (the JSON that the roadmap page skill draws, `skills/roadmap-page/references/data.md`), as a path. Empty: the plan ATRIO keeps at `board/roadmap/plan.json`, when there is one. A dated plan draws its rows for the next five days; a plan in hours is listed in order, with no date. With no plan, the timeline draws only what the board dates."
         },
         "atrio.delivery": {
           "type": "string",

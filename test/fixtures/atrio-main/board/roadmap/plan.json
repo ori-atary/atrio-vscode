@@ -1,0 +1,90 @@
+{
+  "title": "Road to publication",
+  "asOf": "2026-12-17",
+  "dateFormat": "dmy",
+  "lead": "**v2.7 is about 20 hours of running work away**, about two days at today's pace, by my forecast. Three of its main lanes are merged, and the standard and role skills are merging on your go. Your helper rule is now enforced and proven in live runs. **Three steps are yours before the tag:** one /atrio window, your go on the README, vision and manual wording, and your go on the release note. **The benchmark's driver** is being built beside it, and its first real round follows once ATRIO runs on Linux, right after the tag.",
+  "note": "One hour is an hour of agents running, read from the commit times (runs of commits no more than 2 hours apart, 30 minutes of lead per run). Today held about 15 such hours. Remaining hours are my forecast from the lanes' sizes. Work today ran 1.5 to 2 times over its estimates, mostly in review rounds. Everything striped is my own forecast, not granted.",
+  "today": [
+    {"title": "Release v2.6.1", "chip": "Out today", "state": "ok", "text": "The guard refuses the command forms your machine forbids. Tagged and installed from a fresh copy."},
+    {"title": "v2.7: the new start and the gauge", "chip": "Merged", "state": "ok", "text": "Roles hand over in place by your measured rule, on a fixed gap of 34,000 tokens."},
+    {"title": "v2.7: the helpers' guard", "chip": "Merged, proven live", "state": "ok", "text": "A helper talks only to its role. Six live tests showed messages, connectors and wrong-role starts refused."},
+    {"title": "v2.7: the standard and role skills", "chip": "Merging on your go", "state": "now", "text": "Helpers, your compaction rule, the charter and your budget envelope in the standard. /atrio's new start and the 684k window for every sub-agent."},
+    {"title": "v2.7: guard hardening", "chip": "Next", "state": "next", "text": "Line continuations, PowerShell forms and seven smaller gaps, closed in one lane, with a safe design that can never allow what today's guard refuses."},
+    {"title": "v2.7: the start-load check", "chip": "Next", "state": "next", "text": "/atrio measures what a project loads before its first word and offers a safe trim. Your finding from one of your projects."},
+    {"title": "v2.7: rehearsals and the manual", "chip": "Planned", "state": "next", "text": "Two drills on the assembled version, then a manual for working with a trio, tested by a newcomer agent."},
+    {"title": "Benchmark: the driver", "chip": "Building", "state": "now", "text": "The isolated Linux lab passed its first test half. Your sign-in is done and the full isolation test is running. The driver's core is merged, and the main benchmark's adapter is being fixed."},
+    {"title": "VS Code extension", "chip": "Fixed tonight", "state": "mid", "text": "Its CEO tab was empty because the board page it reads did not exist. That page now exists and stays current. A check against v2.7 follows the tag."}
+  ],
+  "built": "**Already built:** the standard, three roles that hand over in place, the guards and the merge tool, releases v2.6 and v2.6.1, the public README, and in v2.7 so far the new start, the gauge and the helpers' guard. The benchmark has its isolated lab, its studied sources, its draft test plan and its driver's core.",
+  "shape": "timeline",
+  "timeline": {
+    "title": "The next two days",
+    "axis": {"mode": "units", "max": 48, "tickEvery": 4, "now": 0, "unitLabel": "Hours of running work from now", "nowLabel": "Now"},
+    "legend": {"scoped": "Granted and planned", "estimate": "The CTO's own forecast, not granted", "owner": "Your step, at that point", "window": "Your step, any time in this window"},
+    "lanes": [
+      {"name": "v2.7", "rows": [
+        {"id": "sk", "label": "Standard and skills merge", "sub": "Granted. On your go", "kind": "scoped", "start": 0, "length": 1},
+        {"id": "pass2", "label": "Helpers tested in this repo", "sub": "Granted. After your /atrio window", "kind": "scoped", "start": 2, "length": 1},
+        {"id": "g83", "label": "Guard hardening", "sub": "Granted. Likely two rounds", "kind": "scoped", "start": 1, "length": 6},
+        {"id": "i107", "label": "The start-load check", "sub": "Granted", "kind": "scoped", "start": 1, "length": 2},
+        {"id": "drills", "label": "Rehearsals on the whole", "sub": "Granted. Two drills", "kind": "scoped", "start": 7, "length": 6},
+        {"id": "docs", "label": "Docs, manual, newcomer test", "sub": "Granted. Written alongside, tested last", "kind": "scoped", "start": 3, "length": 14},
+        {"id": "note", "label": "Release note and tag", "sub": "Granted", "kind": "scoped", "start": 18, "length": 2},
+        {"id": "m-v27", "label": "v2.7 released", "milestone": true, "key": true, "at": 20}
+      ]},
+      {"name": "Benchmark", "rows": [
+        {"id": "iso", "label": "Full isolation test", "sub": "Granted. With your key", "kind": "scoped", "start": 0, "length": 1},
+        {"id": "d2", "label": "Adapter fix, the last piece, a trial run", "sub": "Granted", "kind": "scoped", "start": 0, "length": 6},
+        {"id": "linux", "label": "ATRIO runs on Linux", "sub": "Forecast. Needed for the ATRIO arm", "kind": "estimate", "start": 20, "length": 18},
+        {"id": "smoke", "label": "First real round, 3 tasks", "sub": "Forecast. About 110M tokens", "kind": "estimate", "start": 38, "length": 8}
+      ]},
+      {"name": "After the tag", "rows": [
+        {"id": "ext", "label": "Extension checked against v2.7", "sub": "Forecast", "kind": "estimate", "start": 20, "length": 2},
+        {"id": "i108", "label": "Sub-agents' own compaction lines", "sub": "Forecast. First lane after the tag", "kind": "estimate", "start": 20, "length": 6},
+        {"id": "fixes", "label": "Fixes from your adoption", "sub": "Forecast. Each rough edge a backlog line", "kind": "estimate", "start": 24, "length": 24}
+      ]},
+      {"name": "Only you can do", "rows": [
+        {"id": "o-atrio", "label": "One /atrio window", "sub": "When I ping you", "kind": "owner", "start": 1, "length": 1},
+        {"id": "o-docs", "label": "Your go on README, vision, manual", "sub": "One go on the wording", "kind": "owner", "start": 17, "length": 1},
+        {"id": "o-note", "label": "Your go on the release note", "sub": "Before the tag", "kind": "owner", "start": 19, "length": 1},
+        {"id": "o-adopt", "label": "Adopt v2.7 in your projects", "sub": "One /atrio window each", "kind": "window", "start": 20, "length": 28},
+        {"id": "o-size", "label": "Size the benchmark pilot", "sub": "After the first real round", "kind": "owner", "start": 46, "length": 2}
+      ]}
+    ]
+  },
+  "spend": {
+    "title": "Spend against the grant",
+    "unit": "tokens",
+    "note": "Granted rows: the ceiling is the most that can be spent without asking you again. v2.7's forecast to the tag is about 450M. The benchmark quest ends near its 175M grant. Forecast rows are my own and not granted. The first real benchmark round is the design's estimate, to be replaced by the trial run's measured cost.",
+    "rows": [
+      {"label": "v2.7, everything in it", "kind": "granted", "amount": 450000000, "spent": 329000000, "ceiling": 675000000},
+      {"label": "Benchmark: lab, study, driver", "kind": "granted", "amount": 175000000, "spent": 160000000, "ceiling": 187500000},
+      {"label": "ATRIO on Linux and macOS", "kind": "forecast", "amount": 80000000},
+      {"label": "First real benchmark round", "kind": "forecast", "amount": 110000000},
+      {"label": "Fixes from your adoption", "kind": "forecast", "amount": 40000000}
+    ]
+  },
+  "stops": [
+    {"title": "Your /atrio window", "sub": "Within hours", "see": "The three helpers installed here, each held to its role by the guard.", "needs": "One window, when I ping you. Fable is fine if your usage lasts the sitting."},
+    {"title": "v2.7 released", "sub": "About two days", "see": "The new start on any folder, roles that hand over by your rule, a helper per role that talks to no one else, a hardened guard, and a manual.", "needs": "Your go on the wording and on the release note.", "mark": true},
+    {"title": "Your projects on v2.7", "sub": "Right after the tag", "see": "Each project gets its charter, its helpers and its start-load check. A project with an oversized instruction file gets a safe trim offer.", "needs": "One /atrio window per project, and your answers."},
+    {"title": "First real benchmark round", "sub": "After ATRIO runs on Linux", "see": "Three tasks, three setups, every record kept in the public repository.", "needs": "Nothing. Then you size the pilot.", "mark": true}
+  ],
+  "checklist": {
+    "title": "Your list",
+    "note": "Your benchmark sign-in is done. Thank you.",
+    "items": [
+      "Open one /atrio window when I ping you",
+      "Your go on the README, vision and manual wording",
+      "Your go on the v2.7 release note",
+      "After the tag, adopt v2.7 in your projects and tell me what feels wrong",
+      "After the first benchmark round, set the pilot's size"
+    ]
+  },
+  "notes": [
+    {"bold": "Your helper rule, proven:", "text": "a helper has no tool that reaches anyone, and the guard refuses any call outside its list. Live runs refused a message, a connector and a wrong-role start. The one soft spot is the shell, held by the guard's text rules, until Linux brings a real sandbox."},
+    {"bold": "Every sub-agent now gets the roles' window:", "text": "684k on a 1M model, compacting near 65 % as you asked. Their own warning and hand-over lines come first after the tag."},
+    {"bold": "The benchmark compares like with like:", "text": "the same model in all three setups, so a result speaks about the way of working, not the model. It also measures whether the AI asked you when a decision was yours."},
+    {"bold": "Spend:", "text": "both quests ran over their first estimates, mostly in review rounds and long-running agents. Fresh, narrow agents now do each fix, and each overrun reached you the same hour."}
+  ]
+}

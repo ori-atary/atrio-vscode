@@ -159,7 +159,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
 | `atrio.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
-| `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. |
+| `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. Empty: `board/roadmap/plan.json` when the project keeps one. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
 | `atrio.heavyWorkAt` | 55 | Your line on each gauge, in percent: from here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |

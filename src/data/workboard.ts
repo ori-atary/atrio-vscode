@@ -3,7 +3,7 @@
 // records; dates the records do not hold come from git, and the card says so.
 
 import * as path from 'path';
-import { inFlight } from './board';
+import { inFlight, laneMentions, sentencesOf } from './board';
 import { git } from './git';
 import { BacklogRow, BoardCard, BoardColumn, BriefView } from './types';
 import { cap } from './summary';
@@ -36,6 +36,9 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
   const used = new Set<string>();
   const cards: BoardCard[] = [];
 
+  const running = live.filter((b) => !b.accepted && inFlight(b));
+  const lanesShown = new Set<string>();
+  const firstOf = new Map<string, BoardCard>();
   for (const r of rows) {
     // A row belongs to a brief only when the row says so ("(brief <id>)") or the brief claims the row. An id the row
     // only mentions, such as the brief a finding came from, is a reference and moves nothing.
@@ -44,6 +47,30 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     if (b) {
       used.add(b.id);
       joinBrief(card, b, dates);
+      // The brief's lanes go on its own item's card, once: the item its title or items: line names first.
+      if (card.column === 'progress' && b.lanes.length && !lanesShown.has(b.id)) {
+        const own = b.items?.length ? itemKey(b.items[0]) : undefined;
+        if (!own || (r.num && itemKey(r.num) === own)) {
+          card.lanes = b.lanes;
+          lanesShown.add(b.id);
+        } else if (!firstOf.has(b.id)) {
+          firstOf.set(b.id, card);
+        }
+      }
+    } else if (!r.accepted && (r.said || r.num)) {
+      // A row the brief does not claim, but the brief's lane file runs a lane for ("item 83's lane"), or whose own words
+      // put it in a lane of a brief in flight ("folded into v2.7's lane K"). It shows in progress, marked as carried,
+      // so the CEO sees the work the brief took on.
+      const byLane = laneFor(r.num, running);
+      const by = byLane ?? (r.said ? carriedBy(r.said, running) : undefined);
+      if (by) {
+        const from = fromBrief(by.brief, dates);
+        card.brief = by.brief.id;
+        card.column = 'progress';
+        card.stage = `${from.stage}, inside ${by.label}`;
+        card.carried = { by: by.brief.id, label: by.label, from: byLane ? 'lane file' : 'row' };
+        card.links.push({ label: 'brief', src: by.brief.src });
+      }
     }
     // The backlog's estimate is what the item was given; the brief's budget is the fallback.
     if (r.estimate) {
@@ -58,9 +85,21 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     }
     cards.push(card);
   }
+  // A brief whose own item has no card in progress shows its lanes on the first card it does have there.
+  for (const [id, c] of firstOf) {
+    const b = byId.get(id);
+    if (b && !lanesShown.has(id)) {
+      c.lanes = b.lanes;
+      lanesShown.add(id);
+    }
+  }
   for (const b of live) {
     if (!used.has(b.id)) {
-      cards.push(fromBrief(b, dates));
+      const c = fromBrief(b, dates);
+      if (c.column === 'progress' && b.lanes.length && !lanesShown.has(b.id)) {
+        c.lanes = b.lanes;
+      }
+      cards.push(c);
     }
   }
   for (const c of cards) {
@@ -75,6 +114,58 @@ export function buildBoard(briefs: BriefView[], rows: BacklogRow[], now: number,
     }
   }
   return cards.slice(0, MAX_CARDS);
+}
+
+/** The brief in flight whose lane file names a lane for this item ("item 83's lane"). */
+export function laneFor(num: string, running: BriefView[]): { brief: BriefView; label: string } | undefined {
+  const key = itemKey(num);
+  if (!key) {
+    return undefined;
+  }
+  // "item 83's lane" in prose, or a lane the lane file lists under the item's number ("**Lane 83**: backlog item 83").
+  const b = running.find((x) => x.lanes.some((l) => l.name.toLowerCase() === 'item ' + key || l.name === key));
+  return b ? { brief: b, label: /\bv\d+\.\d+(?:\.\d+)?\b/.exec(b.title)?.[0] ?? b.id } : undefined;
+}
+
+/**
+ * The brief in flight a row's own words put it in: a sentence that names one of the brief's lanes ("lane K", "a small
+ * lane") together with the brief, by its id or by the version its title carries ("v2.7's lane K", "brief <id> lane S",
+ * "a small lane before the v2.7 tag"). Words in brackets are references (who found it, where it was filed), so they
+ * place nothing, and a sentence that says the item was cut from the brief places nothing. A version label counts only
+ * when one brief in flight carries it.
+ */
+export function carriedBy(said: string, running: BriefView[]): { brief: BriefView; label: string } | undefined {
+  const version = (b: BriefView) => /\bv\d+\.\d+(?:\.\d+)?\b/.exec(b.title)?.[0];
+  // A brief that lists its items (frontmatter "items:") has said what it carries; its version is not guessed from rows.
+  running = running.filter((b) => !b.itemsListed);
+  const counts = new Map<string, number>();
+  for (const b of running) {
+    const v = version(b);
+    if (v) {
+      counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
+  }
+  const text = said.replace(/\([^()]*\)/g, ' ').replace(/\([^()]*\)/g, ' ');
+  for (const s of sentencesOf(text)) {
+    // Cut from it, waiting for it, or after it: the row only points at the brief.
+    if (/\b(?:cut|dropped|removed|taken)\s+(?:out\s+)?(?:from|of)\b|\bafter\b|\bwaits?\b|\bwaiting\b|\bnext brief\b|\btouches\b|\bonce\b/i.test(s)) {
+      continue;
+    }
+    const laneish = laneMentions(s).length > 0 || /\blanes?\b(?!\s*(?:'s\s+)?files?\b|\.md)/i.test(s);
+    if (!laneish) {
+      continue;
+    }
+    for (const b of running) {
+      const v = version(b);
+      if (new RegExp('(^|[^\\w-])' + b.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\w-])').test(s)) {
+        return { brief: b, label: v ?? b.id };
+      }
+      if (v && counts.get(v) === 1 && new RegExp('(^|[^\\w.])' + v.replace(/\./g, '\\.') + '(?![\\w]|\\.\\d)').test(s)) {
+        return { brief: b, label: v };
+      }
+    }
+  }
+  return undefined;
 }
 
 /** How a backlog item number is compared: "#74", "74" and " 74 " are the same item. */
@@ -157,7 +248,8 @@ export function stageOf(b: BriefView): string {
   if (b.report) {
     return 'reported, waiting on the CTO\'s acceptance';
   }
-  const states = b.lanes.map((l) => l.state.toLowerCase());
+  // A path in a state line ("board/reviews/...") says where a record is, not what the lane is doing.
+  const states = b.lanes.map((l) => l.state.toLowerCase().replace(/\S*\/\S*/g, ' '));
   if (!b.lanes.length) {
     return 'briefed';
   }
