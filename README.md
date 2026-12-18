@@ -139,6 +139,9 @@ session. The Safe reset, the terminal typing into a live role window and the Cla
 tried against a live role.
 
 1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.1.vsix`.
+   **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
+   extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.
+   No role is left to notice that the others stopped (ATRIO backlog item 110).
 2. Open the folder of an ATRIO project: the one that holds `.claude` and `board`. The ATRIO icon is in the
    activity bar in every window. The panel shows the first open folder, or folder one level below it, that holds
    `.claude/roleopt.json`, `.claude/atrio.json` or `board/BACKLOG.md`, or the folder `atrio.projectFolder` names.
