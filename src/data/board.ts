@@ -400,16 +400,25 @@ export function decisionItems(text: string, label: RegExp = /Decisions for the C
 /** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
 function definitionsOf(l: { raw: string; lines: { text: string; line: number }[] }): { term: string; meaning: string; line: number }[] {
   const out: { term: string; meaning: string; line: number }[] = [];
-  const take = (s: string, line: number) => {
+  // A list item is plain already (decisionItems); plain twice would read a placeholder left from code as a tag.
+  const take = (s: string, line: number, isPlain = false) => {
     const m = /^\s*(?:[-*]\s+)?\**([^:*]{1,60}?)\**\s*(?::|\s[-–—]\s)\s*(.{3,})$/.exec(s);
     if (m) {
-      out.push({ term: plain(m[1], 60), meaning: plain(m[2], 300), line });
+      out.push({ term: plain(m[1], 60), meaning: isPlain ? m[2].slice(0, 300) : plain(m[2], 300), line });
     }
   };
   const lineOf = (s: string) => (l.lines.find((x) => x.text.includes(s.trim().slice(0, 20))) ?? l.lines[0]).line;
-  const items = decisionItems('**Definitions.**\n' + l.lines.map((x) => x.text).join('\n'), /Definitions/i);
-  const chunks = items.length ? items.map((i) => i.text) : l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/);
-  for (const c of chunks) {
+  // A list: one term per item, each on its own line. The label's own line may be empty ("**Definitions.**" then the
+  // list), and a blank line there would end the list before it starts, so empty lines are left out first.
+  const filled = l.lines.filter((x) => x.text.trim());
+  const items = decisionItems('**Definitions.**\n' + filled.map((x) => x.text).join('\n'), /Definitions/i);
+  if (items.length) {
+    for (const i of items) {
+      take(i.text, filled[i.line - 2]?.line ?? l.lines[0].line, true);
+    }
+    return out.slice(0, 40);
+  }
+  for (const c of l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/)) {
     take(c, lineOf(c));
   }
   return out.slice(0, 40);

@@ -43,6 +43,7 @@ suite('markdown', () => {
   test('plain strips emphasis, links and code, and cuts long text', () => {
     assert.strictEqual(plain('**Bold** and `code` and [a link](https://example.invalid)'), 'Bold and code and a link');
     assert.ok(plain('x'.repeat(50), 10).length <= 10);
+    assert.strictEqual(plain('the page at `<board>/CHARTER.md`, <b>not</b> markup'), 'the page at <board>/CHARTER.md, not markup', 'a placeholder in code stays; a tag outside code goes');
   });
 
   test('firstSentence stops at the first full stop', () => {

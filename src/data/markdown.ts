@@ -152,8 +152,8 @@ export function plain(md: string, max = 400): string {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1$2')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/<[^>]+>/g, '')
+    // A code span keeps its text as written (a placeholder such as `<board>/CHARTER.md`); a tag outside one is dropped.
+    .replace(/`([^`]*)`|<[^>]+>/g, (_m, code: string | undefined) => code ?? '')
     .replace(/\s+/g, ' ')
     .trim();
   if (s.length > max) {
