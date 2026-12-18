@@ -22,7 +22,7 @@ suite('snapshot', () => {
     assert.deepStrictEqual(s.roles.map((r) => [r.label, r.gauge?.pct, r.activity]), [
       ['CTO', 42, 'idle'],
       ['Architect', 18, 'idle'],
-      ['Team Lead', 57, 'idle'],
+      ['Team Lead', 57, 'supervising'],
     ]);
     assert.strictEqual(s.roles[0].status, 'The export brief is out.');
     assert.strictEqual(s.roles[2].transcript?.subAgents.length, 2);
@@ -54,6 +54,19 @@ suite('snapshot', () => {
     assert.strictEqual(activityOf(role({ pct: null, seen: { 'session-start': NOW - 60_000 } }), NOW, 90).activity, 'booting');
     assert.strictEqual(activityOf(role(undefined), NOW, 90).activity, 'no reading');
     assert.strictEqual(activityOf({ ...role(undefined), sessionId: undefined }, NOW, 90).activity, 'no seat');
+  });
+
+  test('activity: a quiet window with a live sub-agent is supervising; working wins; idle only with nothing open', () => {
+    const agent = { id: 'a1', kind: 'worker' as const, title: 'Lane E1', background: true, src: { file: 'transcript (this machine)' } };
+    const role = (lastActivity: number, subAgents: (typeof agent)[]): RoleView =>
+      ({
+        seat: 'tl', kind: 'tl', skill: 'atrio-tl', label: 'Team Lead', sessionId: 'abcdefgh', handOffAt: 60, oldtonew: 'x', activity: 'no seat', status: '',
+        gauge: { pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' } },
+        transcript: { found: true, lastActivity, messages: [], subAgents, recentSubAgentFiles: subAgents.length, compactions: 0 },
+      }) as RoleView;
+    assert.strictEqual(activityOf(role(NOW - 600_000, [agent]), NOW, 90).activity, 'supervising');
+    assert.strictEqual(activityOf(role(NOW - 10_000, [agent]), NOW, 90).activity, 'working', 'the window itself is active');
+    assert.strictEqual(activityOf(role(NOW - 600_000, []), NOW, 90).activity, 'idle');
   });
 
   test('a broken record is a warning, never a failed snapshot', async () => {

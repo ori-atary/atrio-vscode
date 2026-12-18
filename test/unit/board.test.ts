@@ -69,9 +69,53 @@ suite('board records', () => {
     assert.match(needs[0].question, /^Brief demo-20261215-1: Whether the export includes the reviews/);
     assert.ok(!needs[0].inferred);
     const inferred = needs.filter((n) => n.inferred).map((n) => n.question);
-    assert.ok(inferred.some((q) => /Open for the CEO/.test(q)));
-    assert.ok(inferred.some((q) => /waits for him/.test(q)));
+    assert.ok(inferred.some((q) => /waits for you/.test(q)));
     assert.ok(!inferred.some((q) => /go 2026-12-14-go-release/.test(q)), 'a go already given is history, not a wait');
+  });
+
+  test('needs: a state line that asks the brief\'s own question folds into the brief\'s card, which names it', async () => {
+    const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
+    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:12:0']);
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 10 }]);
+    assert.strictEqual(needs[1].alsoIn, undefined);
+  });
+
+  test('needs: a sentence that names the brief but asks a question of its own is listed, not folded', async () => {
+    const briefs = await readBriefs(root);
+    const cto = await readStateFile(root, 'cto');
+    assert.ok(cto);
+    cto.inFlight.push({ text: 'demo-20261215-1: Open for the CEO: whether we double the cloud budget for March.', line: 13 });
+    const needs = await readNeeds(root, briefs, cto);
+    assert.strictEqual(needs.length, 3);
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 10 }]);
+    const own = needs.find((n) => n.src.line === 13);
+    assert.ok(own?.inferred);
+    assert.match(own.question, /double the cloud budget/);
+    assert.strictEqual(own.summary?.feature?.briefId, 'demo-20261215-1');
+  });
+
+  test('needs: a bullet naming the brief with an unrelated question stays its own inferred item', async () => {
+    const briefs = await readBriefs(root);
+    const needs = await readNeeds(root, briefs, {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'demo-20261215-1 (the export): lane E1 built. Open for the CEO: the docs page wording.', line: 10 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:10:0']);
+    assert.strictEqual(needs[0].alsoIn, undefined);
+    assert.strictEqual(needs[1].question, 'Open for the CEO: the docs page wording.');
+  });
+
+  test('needs: "him" and "his" read "you" and "your" only inside the waiting phrase, and never in the record\'s words', async () => {
+    const needs = await readNeeds(root, [], {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'Ask him about the docs; the tag waits for him. His evening list has the tag.', line: 4 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs.map((n) => n.question), ['Ask him about the docs; the tag waits for you.', 'Your evening list has the tag.']);
+    assert.strictEqual(needs[0].detail, 'Ask him about the docs; the tag waits for him. His evening list has the tag.');
   });
 
   test('needs: a whole sentence, never a clause cut off at a semicolon or a file name', async () => {
@@ -86,7 +130,7 @@ suite('board records', () => {
       received: [],
       openChecklist: [],
     } as never);
-    assert.deepStrictEqual(needs.map((n) => n.question), ['Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for him.']);
+    assert.deepStrictEqual(needs.map((n) => n.question), ['Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for you.']);
   });
 
   test('the CEO page: the CTO\'s "CEO pages" line when there is no BOARD.md', async () => {
@@ -138,11 +182,58 @@ suite('board records in ATRIO 2.6 template form', () => {
     ]);
   });
 
+  test('a placeholder in code in a state line keeps its brackets in the question, the record\'s words and the summary', async () => {
+    put('board/state/tl-x.md', '# State\n\n## Work in flight\n- The installer at `<root>/install.py` waits for his go, because the old one breaks `<root>/skills/`.\n');
+    const needs = await readNeeds(root, [], await readStateFile(root, 'tl-x'));
+    assert.strictEqual(needs[0].question, 'The installer at <root>/install.py waits for your go, because the old one breaks <root>/skills/.');
+    assert.strictEqual(needs[0].detail, 'The installer at <root>/install.py waits for his go, because the old one breaks <root>/skills/.');
+    assert.match(needs[0].summary?.what ?? '', /<root>\/install\.py/);
+  });
+
+  test('a lane file that lists no lanes: a lane of another brief named in its prose is not one of its lanes', async () => {
+    put('board/briefs/ll-5.md', '---\nid: ll-5\nkind: brief\n---\n# Brief ll-5: the yearly view\n');
+    put('board/briefs/ll-5/lanes.md', '# Lanes of brief ll-5\n\n## Lane states\n- A: built, review running.\n- A merged. Lane P of brief 2 rebases onto it before it merges.\n- Lane Q (brief 3) waits for it too.\n');
+    const b = (await readBriefs(root)).find((x) => x.id === 'll-5') as BriefView;
+    assert.deepStrictEqual(b.lanes.map((l) => l.name), ['A']);
+  });
+
   test('a state line that only repeats a brief\'s own question is not a second need; an id keeps its case', async () => {
     const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
     assert.deepStrictEqual(needs.map((n) => n.id), ['brief:ll-2', needs[1]?.id]);
     assert.strictEqual(needs.length, 2);
-    assert.match(needs[1].question, /^ll-9 waits for him/);
+    assert.match(needs[1].question, /^ll-9 waits for you/);
+  });
+
+  test('a state line that names a brief whose question is on a card is named on that card, once per line', async () => {
+    const briefs = await readBriefs(root);
+    const needs = await readNeeds(root, briefs, await readStateFile(root, 'cto'));
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
+    const twice = await readNeeds(root, briefs, {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'll-2 waits for the CEO. The ll-2 decision still waits on the CEO.', line: 6 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(twice.map((n) => n.id), ['brief:ll-2']);
+    assert.deepStrictEqual(twice[0].alsoIn, [{ file: 'board/state/cto.md', line: 6 }]);
+  });
+
+  test('a sentence naming a brief folds as a pointer only when nothing but generic words is left; else it is listed', async () => {
+    const needs = await readNeeds(root, await readBriefs(root), {
+      file: 'board/state/cto.md',
+      inFlight: [
+        { text: 'll-2: one question waits for the CEO.', line: 4 },
+        { text: 'll-2: the CEO decides which cloud vendor we pay.', line: 5 },
+        { text: 'll-2 needs the CEO to approve a second reviewer.', line: 6 },
+        { text: 'll-2: Open for the CEO: whether we double the cloud budget.', line: 7 },
+        { text: 'll-2: one question waits for the CEO; the CEO decides the vendor.', line: 8 },
+        { text: 'll-2: one question waits for the CEO; the budget doubles in March, if he agrees.', line: 9 },
+      ],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
+    assert.deepStrictEqual(needs.slice(1).map((n) => [n.src.line, n.inferred]), [[5, true], [6, true], [7, true], [8, true], [9, true]]);
   });
 
   test('the window size says what a percent is a percent of, and where the number came from', () => {

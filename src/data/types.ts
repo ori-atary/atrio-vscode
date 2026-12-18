@@ -70,6 +70,8 @@ export type RoleActivity =
   | 'no seat'
   | 'no reading'
   | 'working'
+  /** The window is quiet, but its transcript shows sub-agents not yet finished (`transcript.subAgents`). */
+  | 'supervising'
   | 'idle'
   | 'handed over'
   | 'booting'
@@ -107,8 +109,12 @@ export interface RoleView {
 
 export interface NeedItem {
   id: string;
+  /** For an inferred item, the panel's wording, which may speak to the CEO as "you"; `detail` keeps the record's words. */
   question: string;
+  /** The record's own words, as written. */
   detail?: string;
+  /** The other records that ask the same question, folded into this card. Empty or absent when none. */
+  alsoIn?: Source[];
   /** The role whose window takes the CEO's answer. */
   askRole: RoleKind;
   src: Source;
@@ -146,6 +152,8 @@ export interface GlossaryTerm {
 
 export interface LaneItem {
   name: string;
+  /** The backlog item the lane's own line in the lane file names ("**Lane 83**: backlog item 83"), when it names one. */
+  item?: string;
   state: string;
   src: Source;
 }

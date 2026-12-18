@@ -49,6 +49,30 @@ suite('transcripts', () => {
     assert.deepStrictEqual(parseLines(lines).toolUses.map((u) => u.id), ['b']);
   });
 
+  test('a foreground call with its result in the transcript is over, though its file is still fresh', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const call = (id: string, prompt: string) => ({ type: 'tool_use', id, name: 'Agent', input: { description: prompt, prompt, subagent_type: 'atrio-worker' } });
+      fs.writeFileSync(
+        file,
+        [
+          { type: 'assistant', timestamp: at, message: { content: [call('toolu_1', 'Build lane R1'), call('toolu_2', 'Build lane R2')] } },
+          { type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'Lane R1 built; tests pass.' }] } },
+        ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+      );
+      fs.mkdirSync(path.join(dir, 'tl-session', 'subagents'), { recursive: true });
+      for (const [n, prompt] of [['1', 'Build lane R1'], ['2', 'Build lane R2']]) {
+        fs.writeFileSync(path.join(dir, 'tl-session', 'subagents', `agent-${n}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, message: { role: 'user', content: prompt } }) + '\n');
+      }
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => a.title), ['Build lane R2']);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test('a task notification ends the background agent it names, though its file is still fresh', async () => {
     const dir = tmp('transcript');
     try {

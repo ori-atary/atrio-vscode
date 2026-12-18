@@ -108,6 +108,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     // "## Lanes" is a plan; the file's own title ("# Lanes of brief <id>") is not, or every bold word in it would be a lane.
     const plan = findSection(lanesText, /^(The plan|Plan|Order)\b/i) ?? findSection(lanesText, /^Lanes?\s*:?\s*$/i);
     const all = sections(lanesText);
+    const lineText = new Map(lines(lanesText).map((l) => [l.line, l.text] as const));
     const names = new Map<string, number>();
     const note = (name: string, line: number) => {
       if (!names.has(name) && !/^(state|states|plan)$/i.test(name)) {
@@ -174,7 +175,8 @@ export async function parseBrief(root: string, file: string, text: string): Prom
           note(lab, b.line);
         }
         // Lanes named in the state lines' own prose: "lane T merged", "lanes S and K", "the guard lane", "item 83's lane".
-        for (const m of laneMentions(stripDate(b.text))) {
+        // A lane of another brief ("Lane P of brief 2", "Lane P (brief 2)") is not one of this brief's lanes.
+        for (const m of laneMentions(stripDate(b.text).replace(/\b[Ll]anes?\s+[\w.-]+\s*(?:of\s+(?:the\s+)?brief\b|\(\s*brief\b)/g, ' '))) {
           note(m, b.line);
         }
       }
@@ -193,8 +195,13 @@ export async function parseBrief(root: string, file: string, text: string): Prom
           ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
           : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
         : undefined;
+      // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83", or after a short run of
+      // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
+      const own = lineText.get(line) ?? '';
+      const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?[^.;\\n]{0,60}?\\bbacklog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
       brief.lanes.push({
         name,
+        ...(item ? { item } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
@@ -394,16 +401,25 @@ export function decisionItems(text: string, label: RegExp = /Decisions for the C
 /** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
 function definitionsOf(l: { raw: string; lines: { text: string; line: number }[] }): { term: string; meaning: string; line: number }[] {
   const out: { term: string; meaning: string; line: number }[] = [];
-  const take = (s: string, line: number) => {
+  // A list item is plain already (decisionItems); plain twice would read a placeholder left from code as a tag.
+  const take = (s: string, line: number, isPlain = false) => {
     const m = /^\s*(?:[-*]\s+)?\**([^:*]{1,60}?)\**\s*(?::|\s[-–—]\s)\s*(.{3,})$/.exec(s);
     if (m) {
-      out.push({ term: plain(m[1], 60), meaning: plain(m[2], 300), line });
+      out.push({ term: isPlain ? m[1].trim().slice(0, 60) : plain(m[1], 60), meaning: isPlain ? m[2].slice(0, 300) : plain(m[2], 300), line });
     }
   };
   const lineOf = (s: string) => (l.lines.find((x) => x.text.includes(s.trim().slice(0, 20))) ?? l.lines[0]).line;
-  const items = decisionItems('**Definitions.**\n' + l.lines.map((x) => x.text).join('\n'), /Definitions/i);
-  const chunks = items.length ? items.map((i) => i.text) : l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/);
-  for (const c of chunks) {
+  // A list: one term per item, each on its own line. The label's own line may be empty ("**Definitions.**" then the
+  // list), and a blank line there would end the list before it starts, so empty lines are left out first.
+  const filled = l.lines.filter((x) => x.text.trim());
+  const items = decisionItems('**Definitions.**\n' + filled.map((x) => x.text).join('\n'), /Definitions/i);
+  if (items.length) {
+    for (const i of items) {
+      take(i.text, filled[i.line - 2]?.line ?? l.lines[0].line, true);
+    }
+    return out.slice(0, 40);
+  }
+  for (const c of l.raw.split(/;\s+(?=\**[A-Za-z][^:;]{0,58}:)/)) {
     take(c, lineOf(c));
   }
   return out.slice(0, 40);
@@ -597,12 +613,14 @@ const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|
 export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
-  const add = (n: NeedItem) => {
+  const add = (n: NeedItem): NeedItem | undefined => {
     const key = n.question.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(n);
+    if (seen.has(key)) {
+      return undefined;
     }
+    seen.add(key);
+    out.push(n);
+    return n;
   };
   // 1. The CEO's page on the board, where the project keeps one (STANDARD §13 rule 6).
   const boardFile = path.join(root, 'board', 'BOARD.md');
@@ -619,19 +637,24 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
   const asked: string[] = [];
+  // Each brief's cards, one per decision in the brief's order (undefined where the same question was already listed).
+  const cards = new Map<string, (NeedItem | undefined)[]>();
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
       asked.push(b.id);
       const items = b.decisionItems ?? [b.decisionsForCeo];
-      items.forEach((d, i) => {
-        add({
-          id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
-          question: `Brief ${b.id}: ${d.text}`,
-          askRole: 'cto',
-          src: { file: b.src.file, line: d.line },
-          summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
-        });
-      });
+      cards.set(
+        b.id,
+        items.map((d, i) =>
+          add({
+            id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
+            question: `Brief ${b.id}: ${d.text}`,
+            askRole: 'cto',
+            src: { file: b.src.file, line: d.line },
+            summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+          }),
+        ),
+      );
     }
   }
   // 3. Lines in the CTO's state that say something waits on the CEO. A whole sentence, not the whole bullet: a
@@ -641,17 +664,142 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     let n = 0;
     for (const item of pool) {
       for (const sentence of sentencesOf(item.text)) {
-        // A sentence about a brief whose question is listed from the brief itself says the same thing again.
-        const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
-        if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
-          const q = asQuestion(plain(sentence, 280));
-          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs, inferred: true }) });
+        if (!CEO_WAIT.test(sentence)) {
+          continue;
+        }
+        const src = { file: cto.file, line: item.line };
+        // A folded line is never invisible: the card names it, once per line.
+        const fold = (card: NeedItem) => {
+          if (!(card.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
+            card.alsoIn = [...(card.alsoIn ?? []), src];
+          }
+        };
+        const askMatch = (b: BriefView) =>
+          (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
+        // A sentence about a brief whose question is listed from the brief itself: when it asks that question (the words
+        // match), it folds into that card. When it only points at it ("one question waits for the CEO"), it folds into
+        // the brief's first card. Anything else ("the CEO decides which cloud vendor we pay") is listed: fail safe.
+        const repeated = briefs.find((b) => asked.includes(b.id) && namesId(sentence, b.id));
+        if (repeated) {
+          const list = cards.get(repeated.id) ?? [];
+          const m = askMatch(repeated);
+          if (m >= 0 || pointsOnly(sentence, repeated.id)) {
+            const card = m >= 0 ? list[m] : list.find((c) => c);
+            if (card) {
+              fold(card);
+            }
+            continue;
+          }
+        }
+        if (n >= 6) {
+          continue;
+        }
+        // The brief the line is about: one its sentence names, else one its bullet names.
+        const brief = briefs.find((b) => namesId(sentence, b.id)) ?? briefs.find((b) => namesId(item.text, b.id));
+        const decisions = brief ? brief.decisionItems ?? (brief.decisionsForCeo ? [brief.decisionsForCeo] : []) : [];
+        const match = brief ? askMatch(brief) : -1;
+        // The same ask as a decision already on a card: the card names this line too, and it is not listed again.
+        const card = brief && match >= 0 ? cards.get(brief.id)?.[match] : undefined;
+        if (card) {
+          fold(card);
+          continue;
+        }
+        const q = toYou(asQuestion(clip(sentence, 280)));
+        const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
+        if (brief && match >= 0) {
+          // The brief's own decision gives the options the line does not.
+          const d = decisions[match];
+          const own = summarise(d.text, { briefs, briefId: brief.id, shaped: /\bDefault\s*:/i.test(d.text) });
+          summary.options = own.options;
+          summary.recommendation = own.recommendation;
+          summary.soWhatMissing = !summary.soWhat;
+        }
+        if (add({ id: `cto:${item.line}:${n}`, question: q, detail: clip(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
           n++;
         }
       }
     }
   }
   return out;
+}
+
+/**
+ * Cut text that is plain already (a state file's lines are made plain when read). A second plain() would read a
+ * placeholder kept from code, such as "<root>/install.py", as a tag and drop it.
+ */
+function clip(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
+}
+
+/** Words that say a question exists without saying what it is. */
+const GENERIC = new Set(['question', 'decision', 'ask', 'brief']);
+
+/**
+ * A sentence only points at a brief's question ("one question waits for the CEO") when its first clause that waits on
+ * the CEO and every clause after it, without the brief's id, the waiting phrases and stop words, have nothing left but
+ * generic words. Clauses before the wait are status ("brief out to the TL") and are not read. Any word of content left
+ * over may be an ask of its own, so the sentence is listed rather than hidden.
+ */
+function pointsOnly(sentence: string, id: string): boolean {
+  const cs = clauses(sentence);
+  const at = cs.findIndex((c) => CEO_WAIT.test(c));
+  const rest = cs
+    .slice(Math.max(at, 0))
+    .join(' ')
+    .replace(new RegExp(escapeRe(id), 'gi'), ' ')
+    .replace(new RegExp(CEO_WAIT.source, 'gi'), ' ');
+  return [...keyWords(rest)].every((w) => GENERIC.has(w));
+}
+
+function namesId(text: string, id: string): boolean {
+  return new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(text);
+}
+
+const STOP = new Set(
+  ('the and for with that this these those whether from into onto about after before then than when what which who whom ' +
+    'how why where are was were has have had not but its his him her their them they you your our ceo cto open wait waits ' +
+    'waiting decide decides needs need only also just yet still all any some one two can could will would should may might ' +
+    'does did done being been there here such').split(' '),
+);
+
+/** A sentence's content words: three letters or more, not a stop word, a plain plural taken as its singular. */
+function keyWords(s: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of s.toLowerCase().match(/[a-z][a-z0-9'-]*/g) ?? []) {
+    const k = w.replace(/'s$/, '').replace(/(?<=[a-z]{3})s$/, '');
+    if (k.length >= 3 && !STOP.has(k) && !STOP.has(w)) {
+      out.add(k);
+    }
+  }
+  return out;
+}
+
+/**
+ * Two sentences ask the same thing when most content words of the shorter are in the longer (at least two). Kept
+ * strict on purpose: a loose match that hides a real ask is worse than a duplicate the CEO can see.
+ */
+export function sameAsk(a: string, b: string): boolean {
+  const [x, y] = [keyWords(a), keyWords(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  const shared = [...short].filter((w) => long.has(w)).length;
+  return shared >= 2 && shared * 2 > short.size;
+}
+
+/**
+ * The panel's own wording of an inferred line speaks to the CEO: inside the span CEO_WAIT matched, and only there,
+ * "him" and "his" are the CEO by construction, so they read "you" and "your". The record's words (`detail`) are
+ * never changed.
+ */
+export function toYou(q: string): string {
+  const m = CEO_WAIT.exec(q);
+  if (!m) {
+    return q;
+  }
+  const span = m[0].replace(/\b(him|his)\b/gi, (w) => {
+    const to = /^him$/i.test(w) ? 'you' : 'your';
+    return w[0] === w[0].toUpperCase() ? to.charAt(0).toUpperCase() + to.slice(1) : to;
+  });
+  return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
 /**

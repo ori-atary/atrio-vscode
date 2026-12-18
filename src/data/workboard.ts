@@ -122,8 +122,11 @@ export function laneFor(num: string, running: BriefView[]): { brief: BriefView; 
   if (!key) {
     return undefined;
   }
-  // "item 83's lane" in prose, or a lane the lane file lists under the item's number ("**Lane 83**: backlog item 83").
-  const b = running.find((x) => x.lanes.some((l) => l.name.toLowerCase() === 'item ' + key || l.name === key));
+  // "item 83's lane" in prose, or a lane whose own line names the item ("**Lane 83**: backlog item 83"). A lane named
+  // only by a number ("**Lane 2** (brief -2)") is not item 2's. A brief that lists its items has said what it carries.
+  const b = running
+    .filter((x) => !x.itemsListed)
+    .find((x) => x.lanes.some((l) => l.name.toLowerCase() === 'item ' + key || (l.item !== undefined && itemKey(l.item) === key)));
   return b ? { brief: b, label: /\bv\d+\.\d+(?:\.\d+)?\b/.exec(b.title)?.[0] ?? b.id } : undefined;
 }
 
@@ -248,8 +251,10 @@ export function stageOf(b: BriefView): string {
   if (b.report) {
     return 'reported, waiting on the CTO\'s acceptance';
   }
-  // A path in a state line ("board/reviews/...") says where a record is, not what the lane is doing.
-  const states = b.lanes.map((l) => l.state.toLowerCase().replace(/\S*\/\S*/g, ' '));
+  // A path in a state line ("board/reviews/x.md", "board/reviews/") says where a record is, not what the lane is doing.
+  // Only a token with a dot, a closing slash or the mark of a cut ("board/reviews/is…", where the state line was cut
+  // short) is a path: "blocked/held" is two states, not a path.
+  const states = b.lanes.map((l) => l.state.toLowerCase().replace(/\S*\/\S*/g, (t) => (/[.\u2026]|\/$/.test(t) ? ' ' : t)));
   if (!b.lanes.length) {
     return 'briefed';
   }

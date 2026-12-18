@@ -7,16 +7,20 @@
 // record asks the CEO something and gives no reason, the summary says so (`soWhatMissing`) instead of filling it in.
 
 import { BriefView, NeedSummary } from './types';
-import { plain } from './markdown';
 
 const OPEN_WORDS = /^(which|what|how|when|where|who|whom|whose|why)\b/i;
 
-/** Sentences, not split on "e.g." or a file name's dot. */
+/** Sentences, not split on "e.g." or a file name's dot; each without a stray emphasis mark at its end. */
 function sentences(text: string): string[] {
   return text
     .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(\[*`])/)
-    .map((s) => s.trim())
+    .map((s) => tidy(s))
     .filter(Boolean);
+}
+
+/** A part never ends in a stray "*": the half of a bold or italic mark that a sentence break left behind. */
+function tidy(s: string): string {
+  return s.replace(/\s*\*+(?=[.,;:!?…]*\s*$)/, '').trim();
 }
 
 function cut(s: string, max: number): string {
@@ -100,7 +104,7 @@ export function summarise(
     }
   }
   const feature = brief
-    ? { name: cap(brief.title), impact: brief.short ? cut(sentences(brief.short)[0] ?? brief.short, 220) : undefined, briefId: brief.id, src: brief.short ? brief.shortSrc ?? brief.src : brief.src }
+    ? { name: cap(tidy(brief.title)), impact: brief.short ? cut(sentences(brief.short)[0] ?? tidy(brief.short), 220) : undefined, briefId: brief.id, src: brief.short ? brief.shortSrc ?? brief.src : brief.src }
     : undefined;
 
   // What: the first sentence that asks, else the first sentence.
@@ -108,7 +112,7 @@ export function summarise(
   if (qi < 0) {
     qi = parts.findIndex((s) => /^whether\b/i.test(s));
   }
-  const what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? text, 240));
+  const what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 240));
   if (qi < 0) {
     derived.push('what');
     qi = 0;
@@ -124,16 +128,16 @@ export function summarise(
   if (!labels && what.endsWith('?') && !OPEN_WORDS.test(what)) {
     labels = ['Yes', 'No'];
   }
-  const recommendation = def ? cut(def.text, 200) : undefined;
-  const options = (labels ?? []).map((label) => {
+  const recommendation = def ? cut(tidy(def.text), 200) : undefined;
+  const options = (labels ?? []).map(tidy).map((label) => {
     const lc = label.toLowerCase();
-    const d = def?.text.toLowerCase() ?? '';
+    const d = def ? tidy(def.text).toLowerCase() : '';
     const recommended = !!def && ((lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
     return { label: cap(cut(label, 80)), recommended };
   });
 
   // So what: the reason given, else the record's other sentences, without the question, options and default.
-  let soWhat = def?.why;
+  let soWhat = def?.why ? tidy(def.why) || undefined : undefined;
   if (!soWhat) {
     const rest = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
     soWhat = rest || undefined;
@@ -141,19 +145,20 @@ export function summarise(
   if (soWhat && !(opts.shaped && def?.why)) {
     derived.push('soWhat');
   }
-  if (feature && !opts.briefId) {
+  // A feature found by a cited id, or borrowed by a line inferred from a state file, is not the brief's own decision.
+  if (feature && (!opts.briefId || opts.inferred)) {
     derived.push('feature');
   }
   // A missing reason is shown, so the CEO sees the gap. The one exception is a sentence read from a state file's
   // prose that asks nothing and offers nothing: it may be a status note, not an ask, so the panel cannot tell
   // whether a reason was owed.
-  const asks = what.endsWith('?') || options.length > 0 || !!def;
+  const asks = what.endsWith('?') || /^whether\b/i.test(what) || options.length > 0 || !!def;
   const soWhatMissing = !soWhat && (!opts.inferred || asks);
 
   return {
     feature,
     what,
-    soWhat: soWhat ? cap(cut(plain(soWhat, 600), 320)) : undefined,
+    soWhat: soWhat ? cap(cut(soWhat.replace(/\s+/g, ' '), 320)) : undefined,
     soWhatMissing,
     options,
     recommendation,

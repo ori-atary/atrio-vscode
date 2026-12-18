@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { decisionItems, readBriefs, readGlossary, readNeeds } from '../../src/data/board';
+import { decisionItems, parseBrief, readBriefs, readGlossary, readNeeds } from '../../src/data/board';
 import { summarise } from '../../src/data/summary';
 import { BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
@@ -61,6 +61,22 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(given.soWhatMissing, false);
   });
 
+  test('a state line that asks "whether" and gives no reason shows So what as not given', () => {
+    const s = summarise('Open for the CEO: whether the export includes the reviews.', { briefs: [], inferred: true });
+    assert.strictEqual(s.what, 'Whether the export includes the reviews.');
+    assert.strictEqual(s.soWhat, undefined);
+    assert.strictEqual(s.soWhatMissing, true);
+  });
+
+  test('no part ends in a stray "*" left by a broken bold or italic mark', () => {
+    const s = summarise('Which export ships first? Options: CSV first; PDF first*. Default: CSV first*, because it is half the work*.', { briefs: [brief({ title: 'Monthly report exports*', short: 'You get the month as a file*. Two briefs wait on it.' })], briefId: 'll-20261216-3', shaped: true });
+    assert.strictEqual(s.feature?.name, 'Monthly report exports');
+    assert.strictEqual(s.feature?.impact, 'You get the month as a file.');
+    assert.deepStrictEqual(s.options, [{ label: 'CSV first', recommended: true }, { label: 'PDF first', recommended: false }]);
+    assert.strictEqual(s.recommendation, 'CSV first');
+    assert.strictEqual(s.soWhat, 'It is half the work');
+  });
+
   test('a list under "Decisions for the CEO" is one decision per item', () => {
     const items = decisionItems('**Decisions for the CEO.**\n- Which export first? Options: CSV; PDF. Default: CSV.\n- Keep the old flag or drop it?\n  It costs a day.\n\n**Out of scope.** x');
     assert.deepStrictEqual(items.map((i) => i.text), ['Which export first? Options: CSV; PDF. Default: CSV.', 'Keep the old flag or drop it? It costs a day.']);
@@ -90,6 +106,43 @@ suite('the summary and glossary on a project', () => {
     assert.deepStrictEqual(s.derived, []);
   });
 
+  test('an inferred line whose bullet names a brief borrows its feature and effect, marked as borrowed', async () => {
+    const briefs = await readBriefs(root);
+    const needs = await readNeeds(root, briefs, {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'demo-20261215-1 (the export): lane E1 built. Open for the CEO: the docs page wording.', line: 10 }],
+      received: [],
+      openChecklist: [],
+    });
+    const s = needs.find((n) => n.id === 'cto:10:0')?.summary;
+    assert.strictEqual(s?.feature?.briefId, 'demo-20261215-1');
+    assert.strictEqual(s?.feature?.name, 'The export command');
+    assert.match(s?.feature?.impact ?? '', /^You can hand the whole board/);
+    assert.ok(s?.derived.includes('feature'));
+    assert.deepStrictEqual(s?.options, [], 'an unrelated question borrows no options');
+  });
+
+  test('when its sentence matches one of that brief\'s decisions, it borrows the options too; So what stays not given', async () => {
+    const b = brief({
+      accepted: true,
+      decisionsForCeo: { text: 'Which export ships first? Options: CSV first; PDF first. Default: CSV first.', line: 12 },
+      short: 'You get the month as a file your accountant can open.',
+    });
+    const needs = await readNeeds(root, [b], {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'll-20261216-3 is accepted. Open for the CEO: which export ships first, CSV or PDF.', line: 7 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.strictEqual(needs.length, 1);
+    const s = needs[0].summary;
+    assert.strictEqual(s?.feature?.name, 'Monthly report exports');
+    assert.deepStrictEqual(s?.options, [{ label: 'CSV first', recommended: true }, { label: 'PDF first', recommended: false }]);
+    assert.ok(s?.derived.includes('options'), 'borrowed, so marked');
+    assert.strictEqual(s?.soWhat, undefined);
+    assert.strictEqual(s?.soWhatMissing, true);
+  });
+
   test('the glossary: board/GLOSSARY.md first, then the in-flight briefs\' Definitions, each with its line', async () => {
     const briefs = await readBriefs(root);
     const g = await readGlossary(root, briefs);
@@ -103,5 +156,44 @@ suite('the summary and glossary on a project', () => {
     fs.writeFileSync(path.join(root, 'board', 'GLOSSARY.md'), '# Glossary\n\n- **<term>**: <meaning>\n');
     const g = await readGlossary(root, []);
     assert.deepStrictEqual(g, []);
+  });
+});
+
+// An excerpt of ATRIO's own v2.7 brief, whose Definitions are a list under a label on a line of its own.
+suite('Definitions written as a list', () => {
+  const ROOT = path.join(__dirname, '..', '..', '..', 'test', 'fixtures', 'definitions');
+  const FILE = path.join(ROOT, 'atrio-20261216-2.md');
+
+  test('one term per item, each with its own line, and a placeholder in code kept as written', async () => {
+    const b = await parseBrief(ROOT, FILE, fs.readFileSync(FILE, 'utf8'));
+    assert.deepStrictEqual(b.definitions?.map((d) => [d.term, d.line]), [
+      ['Charter', 16],
+      ['Case', 17],
+      ['The study\'s guess', 18],
+      ['The one page', 19],
+      ['Assembled tree', 20],
+      ['Drill', 21],
+    ]);
+    assert.strictEqual(b.definitions?.[0].meaning, 'the one page at <board>/CHARTER.md (consult part 2, "The charter").');
+    const g = await readGlossary(ROOT, [b]);
+    assert.strictEqual(g.length, 6);
+    assert.strictEqual(g[0].meaning, 'The one page at <board>/CHARTER.md (consult part 2, "The charter").');
+    assert.deepStrictEqual(g[0].src, { file: 'atrio-20261216-2.md', line: 16 });
+  });
+
+  test('a term that is itself a placeholder in code keeps it as written', async () => {
+    const b = await parseBrief(ROOT, FILE, '# Brief x-1: t\n\n**Definitions.**\n- `<board>`: the folder that holds the board.\n- **Lane:** one worker\'s part.\n');
+    assert.deepStrictEqual(b.definitions?.map((d) => [d.term, d.meaning]), [
+      ['<board>', 'the folder that holds the board.'],
+      ['Lane', 'one worker\'s part.'],
+    ]);
+  });
+
+  test('the run-on form "Term: meaning; Term: meaning" still gives one term each', async () => {
+    const b = await parseBrief(ROOT, FILE, '# Brief x-1: t\n\n**Definitions.** Export: the one JSON file; Lane: one worker\'s part of a brief.\n');
+    assert.deepStrictEqual(b.definitions?.map((d) => [d.term, d.meaning, d.line]), [
+      ['Export', 'the one JSON file', 3],
+      ['Lane', 'one worker\'s part of a brief.', 3],
+    ]);
   });
 });
