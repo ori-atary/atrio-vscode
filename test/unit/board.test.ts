@@ -80,6 +80,20 @@ suite('board records', () => {
     assert.strictEqual(needs[1].alsoIn, undefined);
   });
 
+  test('needs: a sentence that names the brief but asks a question of its own is listed, not folded', async () => {
+    const briefs = await readBriefs(root);
+    const cto = await readStateFile(root, 'cto');
+    assert.ok(cto);
+    cto.inFlight.push({ text: 'demo-20261215-1: Open for the CEO: whether we double the cloud budget for March.', line: 13 });
+    const needs = await readNeeds(root, briefs, cto);
+    assert.strictEqual(needs.length, 3);
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 10 }]);
+    const own = needs.find((n) => n.src.line === 13);
+    assert.ok(own?.inferred);
+    assert.match(own.question, /double the cloud budget/);
+    assert.strictEqual(own.summary?.feature?.briefId, 'demo-20261215-1');
+  });
+
   test('needs: a bullet naming the brief with an unrelated question stays its own inferred item', async () => {
     const briefs = await readBriefs(root);
     const needs = await readNeeds(root, briefs, {

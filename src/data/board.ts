@@ -675,16 +675,21 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         };
         const askMatch = (b: BriefView) =>
           (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
-        // A sentence about a brief whose question is listed from the brief itself says the same thing again: it folds
-        // into the card it matches, else the brief's first card.
+        // A sentence about a brief whose question is listed from the brief itself: when it asks that question (the words
+        // match), it folds into that card. When it only points at it ("one question waits for the CEO"), it folds into
+        // the brief's first card. When it asks a question of its own ("whether we double the budget"), it is listed.
         const repeated = briefs.find((b) => asked.includes(b.id) && namesId(sentence, b.id));
         if (repeated) {
           const list = cards.get(repeated.id) ?? [];
-          const card = list[askMatch(repeated)] ?? list.find((c) => c);
-          if (card) {
-            fold(card);
+          const m = askMatch(repeated);
+          const asksOwn = m < 0 && /\?|\bwhether\b/i.test(sentence);
+          if (!asksOwn) {
+            const card = m >= 0 ? list[m] : list.find((c) => c);
+            if (card) {
+              fold(card);
+            }
+            continue;
           }
-          continue;
         }
         if (n >= 6) {
           continue;
