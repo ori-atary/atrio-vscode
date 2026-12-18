@@ -88,7 +88,7 @@ suite('ATRIO main\'s own board', () => {
     const root = copy();
     try {
       const brief = path.join(root, BRIEF);
-      fs.writeFileSync(brief, fs.readFileSync(brief, 'utf8').replace(/^items:.*\n/m, ''));
+      fs.writeFileSync(brief, fs.readFileSync(brief, 'utf8').replace(/^items:.*\r?\n/m, ''));
       fs.rmSync(path.join(root, LANES));
       const s = await snap(root);
       const ids = inProgress(s);
