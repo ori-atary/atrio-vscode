@@ -108,7 +108,7 @@ export class ResetSteps implements vscode.Disposable {
         return undefined;
       }
     }
-    const text = kind === 'prepare' ? prepareText(role.handOffAt) : kind === 'save' ? saveText(role.oldtonew) : kind === 'safeReset' ? SAFE_RESET_TEXT : (freeText ?? '');
+    const text = kind === 'prepare' ? prepareText(role.handOffAt, role.gauge) : kind === 'save' ? saveText(role.oldtonew) : kind === 'safeReset' ? SAFE_RESET_TEXT : (freeText ?? '');
     if (!text.trim()) {
       return undefined;
     }

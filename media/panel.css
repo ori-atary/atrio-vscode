@@ -79,6 +79,9 @@ select.order { margin-left: 6px; font-size: 0.85em; font-weight: normal; backgro
 .gauge .mark { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--vscode-foreground); opacity: 0.55; }
 .gauge .mark.line { opacity: 0.9; width: 2px; }
 .gauge .mark.heavy { opacity: 0.4; }
+/* A v2.7 seat: the harness's lines above the hand-over line, dashed, as the gauge's second colour. */
+.gauge .mark.compaction, .gauge .mark.setting { opacity: 0.45; background: repeating-linear-gradient(to bottom, var(--vscode-foreground) 0 2px, transparent 2px 4px); }
+.cycle-moves .moves { margin: 2px 0; }
 /* A wider, invisible target, so the thin mark shows its words on hover. */
 .gauge .mark::after { content: ''; position: absolute; left: -4px; right: -4px; top: -3px; bottom: -3px; }
 .past { margin: 0 0 3px; }

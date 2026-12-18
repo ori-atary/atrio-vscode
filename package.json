@@ -312,7 +312,7 @@
           "default": 55,
           "minimum": 0,
           "maximum": 95,
-          "markdownDescription": "Your line on each role's context gauge, in percent: from here, start no high-volume task in that window (a broad search, a large parallel read, a long run of sub-agents). The panel draws it as a third mark before the gauge's own notice and says so once the reading passes it. The gauge itself does not know this line and sends nothing at it. When it falls at or after the notice (for example 55 with a hand-over line of 60), the notice mark carries it instead. `0` turns it off."
+          "markdownDescription": "Your line on each role's context gauge, in percent: from here, start no high-volume task in that window (a broad search, a large parallel read, a long run of sub-agents). The panel draws it as a third mark before the gauge's own notice and says so once the reading passes it. The gauge itself does not know this line and sends nothing at it. When it falls at or after the notice (for example 55 with a hand-over line of 60), the notice mark carries it instead. `0` turns it off. It applies only to a seat that runs the earlier gauge, whose lines are percents: a seat on the ATRIO v2.7 gauge shows the gauge's own named lines in tokens, and its short-step line takes this one's place."
         },
         "atrio.grillMe": {
           "type": "boolean",

@@ -129,6 +129,10 @@ const ACTIVITY_CLASS = {
   idle: 'idle',
   'handed over': 'handed',
   booting: 'handed',
+  compacting: 'handed',
+  'past the short-step line': 'working',
+  'at the hand-over line': 'working',
+  draining: 'working',
   'gauge fault': 'fault',
   'no reading': '',
   'no seat': '',
@@ -189,18 +193,26 @@ function pctClass(r) {
 
 /** The words for a hover on the percentage or the bar: tokens in use, the line passed, then every line. */
 function gaugeTitle(r) {
-  const head = r.pct === null || r.pct === undefined
+  const head = r.gaugeHead ? r.gaugeHead : r.pct === null || r.pct === undefined
     ? 'No reading since the last compaction'
     : r.pct + '% of the context window in use' + (r.tokens ? ' (' + r.tokens + ')' : '');
   const lines = (r.marks || []).map((m) => m.label);
   return [head, r.past || null, r.windowSize ? 'Window: ' + r.windowSize : null, '', 'Lines:'].concat(lines).filter((x) => x !== null).join('\n');
 }
 
-/** The gauge bar with a mark at each line, each with its words on hover. */
+/**
+ * The gauge bar with a mark at each line, each with its words on hover. A v2.7 seat's marks are the gauge's own named
+ * lines, placed by tokens; the bar prints no percent for it, and with no lines yet it has no marks.
+ */
 function gaugeBar(r) {
   const pct = r.pct === null || r.pct === undefined ? 0 : r.pct;
-  const marks = r.marks && r.marks.length ? r.marks : [{ at: r.soonAt, kind: 'soon', label: r.soonAt + '%' }, { at: r.lineAt, kind: 'line', label: r.lineAt + '%' }];
-  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-valuetext': pct + '%' + (r.past ? ', ' + r.past : ''), title: gaugeTitle(r) },
+  const named = r.form === 'v2.7';
+  const marks = named ? r.marks || [] : r.marks && r.marks.length ? r.marks : [{ at: r.soonAt, kind: 'soon', label: r.soonAt + '%' }, { at: r.lineAt, kind: 'line', label: r.lineAt + '%' }];
+  const valueText = named ? pctText(r) : pct + '%';
+  // A v2.7 bar is a meter in tokens: from 0 to the window, at the reading.
+  const max = named && r.meterMax ? String(r.meterMax) : '100';
+  const now = named ? (r.meterNow !== undefined && r.meterNow !== null ? String(r.meterNow) : '0') : String(pct);
+  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': max, 'aria-valuenow': now, 'aria-valuetext': valueText + (r.past ? ', ' + r.past : ''), title: gaugeTitle(r) },
     h('div', { class: 'fill ' + pctClass(r), style: { width: pct + '%' } }),
     marks.map((m) => h('div', { class: 'mark ' + m.kind, style: { left: m.at + '%' }, title: m.label })));
 }
@@ -215,9 +227,14 @@ function pctText(r) {
     return '';
   }
   if (r.pct === null || r.pct === undefined) {
-    return r.handedOff ? 'handed over' : 'no reading';
+    return r.noReadingText || (r.handedOff ? 'handed over' : 'no reading');
   }
-  return r.pct + '%';
+  return r.readingText || r.pct + '%';
+}
+
+/** The reading for a tab's or a node's label: the percent, or a v2.7 seat's tokens; empty with no reading. */
+function readingShort(r) {
+  return r.pct === null || r.pct === undefined ? '' : r.readingText || r.pct + '%';
 }
 
 /** The percentage, with tokens in use and the lines on hover. */
@@ -235,8 +252,8 @@ function roleButtons(r, settings, mini) {
     ? 'Experimental and off: turn on atrio.experimental.safeReset. Sends /compact, only after a recorded hand-over.'
     : !r.handedOff ? 'Needs a recorded hand-over first (Save before reset).' : 'Sends /compact to this window, after its recorded hand-over. Experimental.';
   return h('div', { class: 'btns' },
-    btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
-    btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
+    btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || r.prepareHint || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
+    btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || r.saveHint || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
     mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
     // A role with no window cannot take a message, so it has no Message button at all.
     noSeat ? null : btn('Message', () => post({ type: 'message', seat: r.seat }), m, 'Your own words to this window. Shows them before they go.'));

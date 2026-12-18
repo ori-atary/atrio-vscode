@@ -114,7 +114,7 @@ function draw(d) {
     const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt));
     const showBtns = near || !!ui.open['btns:' + r.seat];
     // The model goes in the hover: it is how the role runs, not what it is doing.
-    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.model ? '\nModel: ' + r.model : '') },
+    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.gaugeNote ? '\nGauge: ' + r.gaugeNote : '') + (r.model ? '\nModel: ' + r.model : '') },
       h('div', { class: 'row' },
         h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
         h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),

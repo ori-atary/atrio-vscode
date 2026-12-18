@@ -1,0 +1,36 @@
+{
+ "alarm": false,
+ "capacity": {
+  "note": "the setting comes from the old keys usable_tokens and compacts_at (or their built-in defaults), read for this release only: write it as \"autocompact\" in .claude/roleopt.json",
+  "source": "legacy",
+  "window": 967000
+ },
+ "cycle": "working",
+ "fired": [],
+ "handed_off": false,
+ "handed_off_at": 1797634632,
+ "handed_off_used": 558551,
+ "hoa_said": true,
+ "lines": {
+  "below_floor": false,
+  "compaction": 594550,
+  "gap": 34000,
+  "hand_over": 558550,
+  "setting": 628550,
+  "warning": 508550
+ },
+ "nag": 558551,
+ "reading": {
+  "at": 1797635460,
+  "used": 160000
+ },
+ "role": "demo-tl",
+ "seat": "tl",
+ "seen": {
+  "post-tool": 1797635460,
+  "pre-compact": 1797634735,
+  "prompt": 1797635340,
+  "session-start": 1797634923
+ },
+ "transcript": "t.jsonl"
+}

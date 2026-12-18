@@ -48,7 +48,7 @@ suite('snapshot', () => {
 
   test('activity: a fault outranks everything; a hand-over shows; no reading is said plainly', () => {
     const role = (g: Partial<NonNullable<RoleView['gauge']>> | undefined): RoleView =>
-      ({ seat: 'cto', kind: 'cto', skill: 'atrio-cto', label: 'CTO', sessionId: 'abcdefgh', handOffAt: 60, oldtonew: 'x', activity: 'no seat', status: '', gauge: g && { pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' }, ...g } }) as RoleView;
+      ({ seat: 'cto', kind: 'cto', skill: 'atrio-cto', label: 'CTO', sessionId: 'abcdefgh', handOffAt: 60, oldtonew: 'x', activity: 'no seat', status: '', gauge: g && { form: 'earlier', pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' }, ...g } }) as RoleView;
     assert.strictEqual(activityOf(role({ fault: { why: 'cap' } }), NOW, 90).activity, 'gauge fault');
     assert.strictEqual(activityOf(role({ handedOff: true }), NOW, 90).activity, 'handed over');
     assert.strictEqual(activityOf(role({ pct: null, seen: { 'session-start': NOW - 60_000 } }), NOW, 90).activity, 'booting');
@@ -61,7 +61,7 @@ suite('snapshot', () => {
     const role = (lastActivity: number, subAgents: (typeof agent)[]): RoleView =>
       ({
         seat: 'tl', kind: 'tl', skill: 'atrio-tl', label: 'Team Lead', sessionId: 'abcdefgh', handOffAt: 60, oldtonew: 'x', activity: 'no seat', status: '',
-        gauge: { pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' } },
+        gauge: { form: 'earlier', pct: 10, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' } },
         transcript: { found: true, lastActivity, messages: [], subAgents, recentSubAgentFiles: subAgents.length, compactions: 0 },
       }) as RoleView;
     assert.strictEqual(activityOf(role(NOW - 600_000, [agent]), NOW, 90).activity, 'supervising');

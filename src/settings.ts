@@ -21,7 +21,7 @@ export interface Settings {
   modelSummaryBudgetUsd: number;
   claudeCommand: string;
   grillMe: boolean;
-  /** The CEO's line for high-volume work on the gauge, in percent; 0 turns it off. */
+  /** The CEO's line for high-volume work on the gauge, in percent; 0 turns it off. Earlier-form seats only: a v2.7 seat has the gauge's own short-step line. */
   heavyWorkAt: number;
 }
 
