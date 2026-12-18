@@ -104,6 +104,101 @@ suite('transcripts', () => {
     }
   });
 
+  // The shape Claude Code writes today: no run_in_background in the input, a result at once that says the agent was
+  // launched, and beside each sub-agent's transcript a meta file naming the call that started it.
+  const launched = (id: string, agentId: string) => ({
+    type: 'user',
+    message: {
+      content: [
+        {
+          tool_use_id: id,
+          type: 'tool_result',
+          content: [{ type: 'text', text: `Async agent launched successfully.\nagentId: ${agentId} (internal ID)\nThe agent is working in the background.` }],
+        },
+      ],
+    },
+    toolUseResult: { isAsync: true, status: 'async_launched', agentId },
+  });
+  const writeAgent = (dir: string, agentId: string, prompt: string, meta?: Record<string, unknown>) => {
+    const sub = path.join(dir, 'tl-session', 'subagents');
+    fs.mkdirSync(sub, { recursive: true });
+    fs.writeFileSync(path.join(sub, `agent-${agentId}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, agentId, message: { role: 'user', content: prompt } }) + '\n');
+    if (meta) {
+      fs.writeFileSync(path.join(sub, `agent-${agentId}.meta.json`), JSON.stringify(meta));
+    }
+  };
+
+  test('a call answered "Async agent launched" runs in the background, with no flag in its input', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(NOW - 60_000).toISOString();
+      const call = { type: 'tool_use', id: 'toolu_01A', name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'Lane Q1 worker', prompt: 'Build lane Q1' } };
+      fs.writeFileSync(file, [{ type: 'assistant', timestamp: at, message: { content: [call] } }, { ...launched('toolu_01A', 'a1'), timestamp: at }].map((x) => JSON.stringify(x)).join('\n') + '\n');
+      writeAgent(dir, 'a1', 'Build lane Q1');
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.kind, a.title, a.background]), [['worker', 'Lane Q1 worker', true]]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('the meta file matches sub-agent to call by tool-use id, ahead of the prompt', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(NOW - 60_000).toISOString();
+      // Two calls with the same prompt: only the meta can tell their files apart. The first has ended.
+      const call = (id: string, description: string) => ({ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-reviewer', description, prompt: 'Review the lane' } });
+      const note = '<task-notification>\n<task-id>a2</task-id>\n<tool-use-id>toolu_01B</tool-use-id>\n<status>completed</status>\n</task-notification>';
+      fs.writeFileSync(
+        file,
+        [
+          { type: 'assistant', timestamp: at, message: { content: [call('toolu_01B', 'Review round 1'), call('toolu_01C', 'Review round 2')] } },
+          { ...launched('toolu_01B', 'a2'), timestamp: at },
+          { ...launched('toolu_01C', 'a3'), timestamp: at },
+          { type: 'user', timestamp: at, message: { content: note } },
+        ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+      );
+      // Written in the opposite order to the calls, so the prompt match alone would pair them wrongly.
+      writeAgent(dir, 'a3', 'Review the lane', { agentType: 'atrio-reviewer', description: 'Review round 2', toolUseId: 'toolu_01C', requestShape: 'background' });
+      writeAgent(dir, 'a2', 'Review the lane', { agentType: 'atrio-reviewer', description: 'Review round 1', toolUseId: 'toolu_01B', requestShape: 'background' });
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.title]), [['toolu_01C', 'Review round 2']]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('a call the meta file calls background runs on across a compaction, before its result is in the tail', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(NOW - 60_000).toISOString();
+      const call = { type: 'tool_use', id: 'toolu_01D', name: 'Agent', input: { subagent_type: 'atrio-worker', description: 'Lane Q2 worker', prompt: 'Build lane Q2' } };
+      fs.writeFileSync(
+        file,
+        [{ type: 'assistant', timestamp: at, message: { content: [call] } }, { type: 'system', subtype: 'compact_boundary', timestamp: at }].map((x) => JSON.stringify(x)).join('\n') + '\n',
+      );
+      writeAgent(dir, 'a4', 'Something else entirely', { agentType: 'atrio-worker', toolUseId: 'toolu_01D', requestShape: 'background' });
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.title, a.background]), [['Lane Q2 worker', true]]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test('a launched result keeps its call across a compaction; the flag written as "true" counts', () => {
+    const lines = [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Agent', input: {} }] } },
+      launched('a', 'x1'),
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Agent', input: { run_in_background: 'true' } }] } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Agent', input: {} }] } },
+      { type: 'system', subtype: 'compact_boundary' },
+    ].map((x) => JSON.stringify(x)).join('\n');
+    assert.deepStrictEqual(parseLines(lines).toolUses.map((u) => u.id), ['a', 'b']);
+  });
+
   test('a cut or broken line is skipped, not fatal', () => {
     const p = parseLines('{"type":"user","message":{"content":"hi"}}\n{"type":"assist');
     assert.strictEqual(p.messages.length, 1);

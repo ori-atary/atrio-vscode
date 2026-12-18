@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { isRecord, listDir, readTail, statOrNull, str } from './fsutil';
+import { isRecord, listDir, readJson, readTail, statOrNull, str } from './fsutil';
 import { SubAgent, TranscriptMessage, TranscriptView } from './types';
 
 export const TAIL_BYTES = 768 * 1024;
@@ -77,10 +77,27 @@ export function taskEnd(text: string): string | undefined {
   return id && status && /^(completed|failed|killed|stopped|error)$/.test(status) ? id : undefined;
 }
 
+/**
+ * Whether a tool result says its call went on in the background. Claude Code now starts an Agent call in the
+ * background without `run_in_background` in its input, and answers it at once with "Async agent launched
+ * successfully."; that answer is not the end of the call.
+ */
+function launchedText(content: unknown): boolean {
+  const t = typeof content === 'string' ? content : visibleText(content);
+  return /^\s*Async agent launched\b/.test(t);
+}
+
+/** A call's own input asks for the background (the flag is written as true or as "true"). */
+function asksBackground(input: Record<string, unknown>): boolean {
+  return input.run_in_background === true || input.run_in_background === 'true';
+}
+
 export interface ParsedTail {
   messages: TranscriptMessage[];
   toolUses: ToolUse[];
   results: Set<string>;
+  /** Calls that went on in the background: by their input, by a result saying the agent was launched, or by meta. */
+  background: Set<string>;
   /** Background calls whose end Claude Code reported in a task notification (completed, failed, killed, stopped). */
   ended: Set<string>;
   compactions: number;
@@ -88,10 +105,14 @@ export interface ParsedTail {
   model?: string;
 }
 
-export function parseLines(text: string, maxMessages = 40): ParsedTail {
+/**
+ * `knownBackground`: calls known from elsewhere to run in the background (the sub-agents' meta files, by tool-use id).
+ */
+export function parseLines(text: string, maxMessages = 40, knownBackground: ReadonlySet<string> = new Set()): ParsedTail {
   const messages: TranscriptMessage[] = [];
   const toolUses: ToolUse[] = [];
   const results = new Set<string>();
+  const background = new Set<string>(knownBackground);
   const ended = new Set<string>();
   let compactions = 0;
   let lastAt: number | undefined;
@@ -119,7 +140,7 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
       // A foreground call made before the compaction cannot still be waited on by the context after it. A
       // background agent goes on running across the compaction, so it stays.
       for (let i = toolUses.length - 1; i >= 0; i--) {
-        if (toolUses[i].input.run_in_background !== true) {
+        if (!background.has(toolUses[i].id)) {
           toolUses.splice(i, 1);
         }
       }
@@ -137,7 +158,11 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
       if (Array.isArray(msg.content)) {
         for (const b of msg.content) {
           if (isRecord(b) && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && typeof b.id === 'string') {
-            toolUses.push({ id: b.id, name: b.name, input: isRecord(b.input) ? b.input : {}, at: Number.isNaN(at) ? undefined : at });
+            const input = isRecord(b.input) ? b.input : {};
+            toolUses.push({ id: b.id, name: b.name, input, at: Number.isNaN(at) ? undefined : at });
+            if (asksBackground(input)) {
+              background.add(b.id);
+            }
           }
         }
       }
@@ -150,6 +175,9 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
         for (const b of msg.content) {
           if (isRecord(b) && b.type === 'tool_result' && typeof b.tool_use_id === 'string') {
             results.add(b.tool_use_id);
+            if (launchedText(b.content)) {
+              background.add(b.tool_use_id);
+            }
           }
         }
       }
@@ -163,7 +191,7 @@ export function parseLines(text: string, maxMessages = 40): ParsedTail {
       }
     }
   }
-  return { messages: messages.slice(-maxMessages), toolUses, results, ended, compactions, lastAt, model };
+  return { messages: messages.slice(-maxMessages), toolUses, results, background, ended, compactions, lastAt, model };
 }
 
 function agentKind(type: string | undefined): SubAgent['kind'] {
@@ -181,6 +209,9 @@ interface SubFile {
   file: string;
   mtimeMs: number;
   firstPrompt: string;
+  /** From agent-<id>.meta.json: the Agent call that started this sub-agent, and how it was asked to run. */
+  toolUseId?: string;
+  requestShape?: string;
 }
 
 async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFile[]> {
@@ -195,7 +226,14 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
     if (!st || st.mtimeMs < sinceMs) {
       continue;
     }
-    out.push({ file, mtimeMs: st.mtimeMs, firstPrompt: await firstPrompt(file) });
+    const meta = await readJson(file.slice(0, -'.jsonl'.length) + '.meta.json', 64 * 1024);
+    out.push({
+      file,
+      mtimeMs: st.mtimeMs,
+      firstPrompt: await firstPrompt(file),
+      toolUseId: isRecord(meta) ? str(meta.toolUseId) : undefined,
+      requestShape: isRecord(meta) ? str(meta.requestShape) : undefined,
+    });
   }
   return out;
 }
@@ -248,15 +286,19 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   if (!tail) {
     return { found: false, note: 'The transcript could not be read.', messages: [], subAgents: [], recentSubAgentFiles: 0, compactions: 0 };
   }
-  const parsed = parseLines(tail.text);
   const since = opts.now - opts.activeMinutes * 60_000;
   const files = await subagentFiles(file, since);
+  const metaBackground = new Set(files.filter((x) => x.toolUseId && x.requestShape === 'background').map((x) => x.toolUseId as string));
+  const parsed = parseLines(tail.text, 40, metaBackground);
   const subAgents: SubAgent[] = [];
   const matched = new Set<string>();
   for (const u of parsed.toolUses) {
     const prompt = str(u.input.prompt) ?? '';
-    const background = u.input.run_in_background === true;
-    const f = files.find((x) => !matched.has(x.file) && samePrompt(x.firstPrompt, prompt));
+    const background = parsed.background.has(u.id);
+    // The meta file names the call that started the sub-agent; the prompt is matched only where no meta names one.
+    const f =
+      files.find((x) => x.toolUseId === u.id) ??
+      files.find((x) => !x.toolUseId && !matched.has(x.file) && samePrompt(x.firstPrompt, prompt));
     // A foreground call with no result yet is running, unless it is so old that the window must have stopped
     // without one (a crash or a closed window leaves no result behind).
     const fresh = u.at === undefined || opts.now - u.at < STALE_CALL_MS;
