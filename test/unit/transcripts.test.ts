@@ -287,6 +287,30 @@ suite('transcripts', () => {
     }
   });
 
+  test('a returned foreground call is over though its meta never says finished; a SendMessage after it wakes it', async () => {
+    const dir = tmp('transcript');
+    try {
+      const file = path.join(dir, 'tl-session.jsonl');
+      const at = new Date(Date.now() - 300_000).toISOString();
+      const call = { type: 'tool_use', id: 'toolu_01L', name: 'Agent', input: { subagent_type: 'atrio-reviewer', description: 'Review lane Q4', prompt: 'Review lane Q4' } };
+      const recs: object[] = [
+        { type: 'assistant', timestamp: at, message: { content: [call] } },
+        { type: 'user', timestamp: at, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_01L', content: [{ type: 'text', text: 'Lane Q4: PASS.' }] }] } },
+      ];
+      fs.writeFileSync(file, recs.map((x) => JSON.stringify(x)).join('\n') + '\n');
+      // Claude Code of September and October 2026: requestShape written, finished never.
+      writeAgent(dir, 'b2', 'Review lane Q4', { agentType: 'atrio-reviewer', description: 'Review lane Q4', toolUseId: 'toolu_01L', spawnDepth: 1, requestShape: 'foreground' });
+      assert.deepStrictEqual((await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 })).subAgents, []);
+      // The Team Lead sends it a second round: it runs again.
+      const send = { type: 'assistant', timestamp: new Date(Date.now() - 180_000).toISOString(), message: { content: [{ type: 'tool_use', id: 'toolu_01M', name: 'SendMessage', input: { to: 'b2', summary: 'Round 2', message: 'Look again.' } }] } };
+      fs.appendFileSync(file, JSON.stringify(send) + '\n');
+      const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
+      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.title, a.background]), [['toolu_01L', 'Review lane Q4', false]]);
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test('a worker\'s own sub-agent, kept in the same folder, is not the Team Lead\'s', async () => {
     const dir = tmp('transcript');
     try {

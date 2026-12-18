@@ -113,6 +113,10 @@ export interface ParsedTail {
   messages: TranscriptMessage[];
   toolUses: ToolUse[];
   results: Set<string>;
+  /** Where in the tail each call's result came, by line number, to set it against a later SendMessage. */
+  resultLine: Map<string, number>;
+  /** Each SendMessage the window sent, to whom (an agent's id or name), and on which line of the tail. */
+  sends: { to: string; line: number }[];
   /** Calls that went on in the background: by their input, by a result saying the agent was launched, or by meta. */
   background: Set<string>;
   /**
@@ -132,12 +136,16 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
   const messages: TranscriptMessage[] = [];
   const toolUses: ToolUse[] = [];
   const results = new Set<string>();
+  const resultLine = new Map<string, number>();
+  const sends: { to: string; line: number }[] = [];
+  let lineNo = 0;
   const background = new Set<string>(knownBackground);
   const ended = new Map<string, number>();
   let compactions = 0;
   let lastAt: number | undefined;
   let model: string | undefined;
   for (const raw of text.split('\n')) {
+    lineNo++;
     if (!raw.trim()) {
       continue;
     }
@@ -177,6 +185,9 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
       model = str(msg.model) ?? model;
       if (Array.isArray(msg.content)) {
         for (const b of msg.content) {
+          if (isRecord(b) && b.type === 'tool_use' && b.name === 'SendMessage' && isRecord(b.input) && typeof b.input.to === 'string') {
+            sends.push({ to: b.input.to.trim(), line: lineNo });
+          }
           if (isRecord(b) && b.type === 'tool_use' && (b.name === 'Agent' || b.name === 'Task') && typeof b.id === 'string') {
             const input = isRecord(b.input) ? b.input : {};
             toolUses.push({ id: b.id, name: b.name, input, at: Number.isNaN(at) ? undefined : at });
@@ -195,6 +206,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
         for (const b of msg.content) {
           if (isRecord(b) && b.type === 'tool_result' && typeof b.tool_use_id === 'string') {
             results.add(b.tool_use_id);
+            resultLine.set(b.tool_use_id, lineNo);
             if (launchedText(b.content)) {
               background.add(b.tool_use_id);
             }
@@ -210,7 +222,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
       }
     }
   }
-  return { messages: messages.slice(-maxMessages), toolUses, results, background, ended, compactions, lastAt, model };
+  return { messages: messages.slice(-maxMessages), toolUses, results, resultLine, sends, background, ended, compactions, lastAt, model };
 }
 
 function agentKind(type: string | undefined): SubAgent['kind'] {
@@ -237,7 +249,8 @@ interface SubFile {
   agentId?: string;
   /**
    * The meta's `finished`: Claude Code writes it true as the run ends and takes it away when the sub-agent is woken
-   * again. Only metas that carry `requestShape` are of the form that keeps it.
+   * again. Its absence proves nothing: Claude Code of September and October 2026 wrote `requestShape` but never
+   * `finished`, and older metas carry neither.
    */
   finished?: boolean;
 }
@@ -360,9 +373,14 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       continue;
     }
     // A foreground call returns when its sub-agent is done: with its result in the transcript, nothing runs any more,
-    // though the sub-agent's file stays fresh for a few minutes. Unless it was woken again: its meta, of the form that
-    // keeps `finished`, no longer says finished.
-    const woken = !!f && !!f.requestShape && !subEnded(f, u.id, parsed.ended);
+    // though the sub-agent's file stays fresh for a few minutes. Unless the window woke it again: a SendMessage to it
+    // (by its id or the name it was given) after the result, and no end of that run reported since.
+    const name = str(u.input.name);
+    const resultAt = parsed.resultLine.get(u.id) ?? Infinity;
+    const woken =
+      !!f &&
+      parsed.sends.some((s) => s.line > resultAt && (s.to === f.agentId || (!!name && s.to === name))) &&
+      !subEnded(f, u.id, parsed.ended);
     if (!background && parsed.results.has(u.id) && !woken) {
       if (f) {
         matched.add(f.file);
