@@ -268,6 +268,14 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       }
       continue;
     }
+    if (!background && parsed.results.has(u.id)) {
+      // A foreground call returns when its sub-agent is done: with its result in the transcript, nothing runs any more,
+      // though the sub-agent's file stays fresh for a few minutes.
+      if (f) {
+        matched.add(f.file);
+      }
+      continue;
+    }
     if (!f && !pendingForeground) {
       continue;
     }
