@@ -69,7 +69,7 @@ suite('board records', () => {
     assert.match(needs[0].question, /^Brief demo-20261215-1: Whether the export includes the reviews/);
     assert.ok(!needs[0].inferred);
     const inferred = needs.filter((n) => n.inferred).map((n) => n.question);
-    assert.ok(inferred.some((q) => /waits for him/.test(q)));
+    assert.ok(inferred.some((q) => /waits for you/.test(q)));
     assert.ok(!inferred.some((q) => /go 2026-12-14-go-release/.test(q)), 'a go already given is history, not a wait');
   });
 
@@ -93,6 +93,17 @@ suite('board records', () => {
     assert.strictEqual(needs[1].question, 'Open for the CEO: the docs page wording.');
   });
 
+  test('needs: "him" and "his" read "you" and "your" only inside the waiting phrase, and never in the record\'s words', async () => {
+    const needs = await readNeeds(root, [], {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'Ask him about the docs; the tag waits for him. His evening list has the tag.', line: 4 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs.map((n) => n.question), ['Ask him about the docs; the tag waits for you.', 'Your evening list has the tag.']);
+    assert.strictEqual(needs[0].detail, 'Ask him about the docs; the tag waits for him. His evening list has the tag.');
+  });
+
   test('needs: a whole sentence, never a clause cut off at a semicolon or a file name', async () => {
     assert.deepStrictEqual(sentencesOf('Open for the CEO: "it" or "them" in CLAUDE.md L6; the website line. Next one.'), [
       'Open for the CEO: "it" or "them" in CLAUDE.md L6; the website line.',
@@ -105,7 +116,7 @@ suite('board records', () => {
       received: [],
       openChecklist: [],
     } as never);
-    assert.deepStrictEqual(needs.map((n) => n.question), ['Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for him.']);
+    assert.deepStrictEqual(needs.map((n) => n.question), ['Overnight: the CEO away; ceilings to 1.5x; gated merges and the tag wait for you.']);
   });
 
   test('the CEO page: the CTO\'s "CEO pages" line when there is no BOARD.md', async () => {
@@ -161,7 +172,7 @@ suite('board records in ATRIO 2.6 template form', () => {
     const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
     assert.deepStrictEqual(needs.map((n) => n.id), ['brief:ll-2', needs[1]?.id]);
     assert.strictEqual(needs.length, 2);
-    assert.match(needs[1].question, /^ll-9 waits for him/);
+    assert.match(needs[1].question, /^ll-9 waits for you/);
   });
 
   test('the window size says what a percent is a percent of, and where the number came from', () => {

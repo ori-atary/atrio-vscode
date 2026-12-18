@@ -666,7 +666,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           }
           continue;
         }
-        const q = asQuestion(plain(sentence, 280));
+        const q = toYou(asQuestion(plain(sentence, 280)));
         const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
         if (brief && match >= 0) {
           // The brief's own decision gives the options the line does not.
@@ -719,6 +719,22 @@ export function sameAsk(a: string, b: string): boolean {
   return shared >= 2 && shared * 2 > short.size;
 }
 
+/**
+ * The panel's own wording of an inferred line speaks to the CEO: inside the span CEO_WAIT matched, and only there,
+ * "him" and "his" are the CEO by construction, so they read "you" and "your". The record's words (`detail`) are
+ * never changed.
+ */
+export function toYou(q: string): string {
+  const m = CEO_WAIT.exec(q);
+  if (!m) {
+    return q;
+  }
+  const span = m[0].replace(/\b(him|his)\b/gi, (w) => {
+    const to = /^him$/i.test(w) ? 'you' : 'your';
+    return w[0] === w[0].toUpperCase() ? to.charAt(0).toUpperCase() + to.slice(1) : to;
+  });
+  return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
+}
 
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
