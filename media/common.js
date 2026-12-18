@@ -209,7 +209,10 @@ function gaugeBar(r) {
   const named = r.form === 'v2.7';
   const marks = named ? r.marks || [] : r.marks && r.marks.length ? r.marks : [{ at: r.soonAt, kind: 'soon', label: r.soonAt + '%' }, { at: r.lineAt, kind: 'line', label: r.lineAt + '%' }];
   const valueText = named ? pctText(r) : pct + '%';
-  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-valuetext': valueText + (r.past ? ', ' + r.past : ''), title: gaugeTitle(r) },
+  // A v2.7 bar is a meter in tokens: from 0 to the window, at the reading.
+  const max = named && r.meterMax ? String(r.meterMax) : '100';
+  const now = named ? (r.meterNow !== undefined && r.meterNow !== null ? String(r.meterNow) : '0') : String(pct);
+  return h('div', { class: 'gauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': max, 'aria-valuenow': now, 'aria-valuetext': valueText + (r.past ? ', ' + r.past : ''), title: gaugeTitle(r) },
     h('div', { class: 'fill ' + pctClass(r), style: { width: pct + '%' } }),
     marks.map((m) => h('div', { class: 'mark ' + m.kind, style: { left: m.at + '%' }, title: m.label })));
 }

@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { PanelModel } from '../model';
 import { RoleView, Snapshot } from '../data/types';
 import { readSettings } from '../settings';
-import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, shortTokens, groupedTokens, tokensText } from './gaugeLines';
+import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, pastSaid, shortTokens, groupedTokens, tokensText } from './gaugeLines';
 import { activityLabel } from './viewModel';
 
 export function roleText(r: RoleView, heavyWorkAt = 55): string {
@@ -85,7 +85,7 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
     }
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';
     const tokens = g ? tokensText(g.pct, g.usedTokens, g.capacity?.window) : undefined;
-    const past = g ? crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew))?.past : undefined;
+    const past = g ? pastSaid(crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew)), g) : undefined;
     lines.push(`- ${r.label}: ${activityLabel(r)}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
   }
   if (s.guard) {
@@ -110,7 +110,7 @@ function namedLine(r: RoleView): string {
     return `no current reading${g.cycle && g.cycle !== 'working' ? ` (${CYCLE_WORDS[g.cycle]})` : ''}${handText}`;
   }
   const window = g.capacity?.window;
-  const past = crossedTokens(used, namedMarks(g.lines, barScale(g), r.oldtonew))?.past;
+  const past = pastSaid(crossedTokens(used, namedMarks(g.lines, barScale(g), r.oldtonew)), g);
   return `${shortTokens(used)}${window ? ` of ${shortTokens(window)}` : ''} tokens in use${handText}${past ? `. ${past}` : ''}`;
 }
 

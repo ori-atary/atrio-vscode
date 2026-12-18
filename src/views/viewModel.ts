@@ -16,6 +16,7 @@ import {
   GaugeMark,
   LINE_NAMES,
   namedMarks,
+  pastSaid,
   shortTokens,
   groupedTokens,
   tokensText,
@@ -55,6 +56,11 @@ export interface RoleCard {
   seatSrc?: Source;
   /** The window size the gauge measures against, and where that number came from, in words. */
   windowSize?: string;
+  /** v2.7: the bar as a meter in tokens, for assistive technology: the window and the reading. */
+  meterMax?: number;
+  meterNow?: number;
+  /** v2.7: what the gauge's record leaves open, e.g. a boot whose end is not on record. */
+  gaugeNote?: string;
   /** Which gauge the seat runs: 'v2.7' (named lines in tokens) or 'earlier' (lines in percent); absent with no gauge. */
   form?: 'v2.7' | 'earlier';
   /** The gauge's form in words, for the role's page. */
@@ -141,7 +147,7 @@ function cut(s: string, n = MAX_TEXT): string {
 }
 
 /** "400k tokens, compacts at 65%, from the project's .claude/roleopt.json (...)": what a percent is a percent of. */
-export function windowSize(c: Capacity | undefined): string | undefined {
+export function windowSize(c: Capacity | undefined, form: 'v2.7' | 'earlier' = 'earlier'): string | undefined {
   if (!c || !c.window) {
     return undefined;
   }
@@ -152,7 +158,7 @@ export function windowSize(c: Capacity | undefined): string | undefined {
       ? ', from the installation profile'
       : c.source === 'legacy'
         ? `, from the project's .claude/roleopt.json${c.note === 'profile value not set' ? ' (the installation profile sets no value for this seat yet)' : ''}`
-        : c.source === 'project'
+        : c.source === 'project' && form === 'v2.7'
           ? ", from the project's .claude/roleopt.json (its autocompact setting)"
           : c.source
           ? `, from ${c.source}`
@@ -214,7 +220,7 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     lineAt: r.handOffAt,
     heavyAt: marks.find((m) => m.kind === 'heavy')?.at,
     marks,
-    past: crossed(pct, marks)?.past,
+    past: pastSaid(crossed(pct, marks), g),
     tokens: tokensText(pct, g?.usedTokens, g?.capacity?.window),
     handedOff: g?.handedOff ?? false,
     alarm: g?.alarm ?? false,
@@ -264,7 +270,7 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
     soonAt: place(ln.warning) ?? 101,
     lineAt: place(ln.handOver) ?? 101,
     marks,
-    past: crossedTokens(used, marks)?.past,
+    past: pastSaid(crossedTokens(used, marks), g),
     tokens: used === undefined ? undefined : window ? `${shortTokens(used)} of ${shortTokens(window)} tokens in use` : `${shortTokens(used)} tokens in use; the reading gives no window size`,
     handedOff: g.handedOff,
     alarm: g.alarm,
@@ -278,7 +284,10 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
     compactions: r.transcript?.compactions ?? 0,
     oldtonew: r.oldtonew,
     seatSrc: r.seatSrc,
-    windowSize: windowSize(g.capacity),
+    windowSize: windowSize(g.capacity, 'v2.7'),
+    meterMax: window,
+    meterNow: used,
+    gaugeNote: r.gaugeNote,
     form: 'v2.7',
     formText: V27_FORM,
     readingText: used === undefined ? undefined : `${shortTokens(used)} tokens`,

@@ -24,6 +24,32 @@ export function machinePaths(opts: { claudeConfigDir?: string; gaugeStateDir?: s
   return { claudeDir, gaugeDir };
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A time as the views say it, in local time: "15:49" today, "18 Dec 15:49" on an earlier day. */
+export function whenText(ms: number, now: number): string {
+  const d = new Date(ms);
+  const n = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const today = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return today ? hm : `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === n.getFullYear() ? '' : ' ' + d.getFullYear()} ${hm}`;
+}
+
+/** How long ago, roughly: "40 s ago", "12 min ago", "7 h ago", "2 d ago". */
+export function agoText(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) {
+    return `${s} s ago`;
+  }
+  if (s < 3600) {
+    return `${Math.round(s / 60)} min ago`;
+  }
+  if (s < 2 * 86400) {
+    return `${Math.round(s / 3600)} h ago`;
+  }
+  return `${Math.round(s / 86400)} d ago`;
+}
+
 /** The cycle's states (roleopt_gauge.py CYCLE). */
 export const CYCLE: readonly GaugeCycle[] = ['working', 'warned', 'at the line', 'handed off', 'compacting', 'booting'];
 
@@ -76,14 +102,12 @@ export function parseGauge(data: unknown, label: string): GaugeReading | undefin
       return n !== undefined && n > 0 ? Math.round(n) : undefined;
     };
     const cycle = isCycle(data.cycle) ? data.cycle : undefined;
-    const ss = seen['session-start'];
     const pc = seen['pre-compact'];
     const readMs = readAt === undefined ? undefined : readAt * 1000;
     // The gauge keeps its last reading through a compaction: while compacting, and while booting after one until a
-    // hook reads again, that reading is the old context's.
-    const stale =
-      cycle === 'compacting' ||
-      (cycle === 'booting' && readMs !== undefined && ss !== undefined && pc !== undefined && pc <= ss && readMs < ss);
+    // hook reads again, that reading is the old context's. A reading is stale only when it is older than the last
+    // compaction: a resume keeps the context, and an older compaction still in `seen` says nothing about it.
+    const stale = cycle === 'compacting' || (cycle === 'booting' && readMs !== undefined && pc !== undefined && readMs < pc);
     return {
       form,
       pct: null,

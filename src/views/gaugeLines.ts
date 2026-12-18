@@ -9,6 +9,7 @@
 // the marks are placed at tokens over the window and named as the gauge names them; no line is a percent, and the
 // panel's own heavy-work line does not apply, since the short-step line is now the gauge's.
 
+import { whenText } from '../data/gauge';
 import type { GaugeLines, GaugeReading } from '../data/types';
 
 export type MarkKind = 'heavy' | 'soon' | 'line' | 'compaction' | 'setting';
@@ -118,6 +119,20 @@ export function crossedTokens(used: number | undefined, marks: GaugeMark[]): Gau
 /** A v2.7 reading the views may show as the window's context now: there is one, and no compaction has come since. */
 export function currentTokens(g: GaugeReading | undefined): number | undefined {
   return g && g.form === 'v2.7' && !g.staleReading ? g.usedTokens : undefined;
+}
+
+/**
+ * What the line under the bar says once the reading passes a line. A window that has handed over is not told to hand
+ * over: it says the hand-over, with its time, and what comes next. Both gauge forms.
+ */
+export function pastSaid(mark: GaugeMark | undefined, g: Pick<GaugeReading, 'handedOff' | 'handedOffAt'> | undefined, now = Date.now()): string | undefined {
+  if (!mark) {
+    return undefined;
+  }
+  if (g?.handedOff) {
+    return `Handed over${g.handedOffAt ? ` at ${whenText(g.handedOffAt, now)}` : ''}; the compaction comes next`;
+  }
+  return mark.past;
 }
 
 /** The highest line the reading is at or past, or undefined below them all. */

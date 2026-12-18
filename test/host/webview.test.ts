@@ -986,7 +986,8 @@ suite('webview pages for seats on the v2.7 gauge', () => {
     machine = makeMachine({
       now,
       gauge: {
-        cto: v27('atrio-cto', { reading: { used: 160000, at: now / 1000 - 30 } }),
+        // The CTO's boot (the fixture's, at 23:02 on 18 Dec) was read since, and the gauge never saw it end: not 'booting'.
+        cto: v27('atrio-cto', { cycle: 'booting', reading: { used: 160000, at: now / 1000 - 30 } }),
         tl: v27('atrio-tl', { cycle: 'warned', reading: { used: 520000, at: now / 1000 - 30 }, fired: ['soon'] }),
       },
     });
@@ -1039,12 +1040,18 @@ suite('webview pages for seats on the v2.7 gauge', () => {
     assert.match(tl.querySelector('.pct')?.getAttribute('title') ?? '', /^520,000 tokens in use of a 967,000-token window/);
     assert.match(tl.textContent ?? '', /draining 2 sub-agents/);
     assert.match(printed(tl), /The short-step line's notice by hand/, 'the Prepare hover names the line');
+    const meter = tl.querySelector('.gauge') as HTMLElement;
+    assert.deepStrictEqual(['aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((a) => meter.getAttribute(a)), ['0', '967000', '520000'], 'a meter in tokens');
+    assert.ok(!/booting/.test(cto.querySelector('.row .dot')?.getAttribute('title') ?? ''), 'a boot with no end on record, read since in a quiet window, is not booting');
+    assert.match(cto.getAttribute('title') ?? '', /\nGauge: booted at (\d+ [A-Z][a-z]{2} )?\d\d:\d\d \(\d+ (min|h|d) ago\); the gauge has no record of the boot ending/);
 
     // The Architect runs the earlier gauge: its percent, and the panel's own 50% line from atrio.heavyWorkAt.
     const arch = row(p, 'Architect');
     assert.strictEqual(arch.querySelector('.pct')?.textContent, '18%');
     assert.deepStrictEqual([...arch.querySelectorAll('.gauge .mark')].map((m) => m.className), ['mark heavy', 'mark soon', 'mark line']);
     assert.match(arch.querySelector('.gauge .mark.line')?.getAttribute('title') ?? '', /^60%: hand over now/);
+    assert.strictEqual(arch.querySelector('.gauge')?.getAttribute('aria-valuemax'), '100');
+    assert.strictEqual(arch.querySelector('.gauge')?.getAttribute('aria-valuenow'), '18');
   });
 
   test('the role\'s tab: which gauge, the named lines, and the cycle\'s last moves, each with its time', () => {
@@ -1055,6 +1062,7 @@ suite('webview pages for seats on the v2.7 gauge', () => {
     const pageEl = doc.querySelector('.page') ?? doc.body;
     assert.doesNotMatch(printed(pageEl), PERCENT, printed(pageEl));
     assert.match(doc.querySelector('.gauge-form')?.textContent ?? '', /^v2\.7 gauge/);
+    assert.match(doc.querySelector('.gauge-note')?.textContent ?? '', /^Gauge: booted at (\d+ [A-Z][a-z]{2} )?\d\d:\d\d \(\d+ (min|h|d) ago\); the gauge has no record of the boot ending\.$/);
     assert.match(doc.querySelector('.lines')?.textContent ?? '', /^The hand-over line at 558,550 tokens; the short-step line at 508,550 tokens/);
     const moves = doc.querySelector('.cycle-moves .moves')?.textContent ?? '';
     const t = clockOf;

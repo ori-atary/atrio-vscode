@@ -7,10 +7,10 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { gaugeForm, parseGauge, readGauge, readMoves } from '../../src/data/gauge';
+import { agoText, gaugeForm, parseGauge, readGauge, readMoves, whenText } from '../../src/data/gauge';
 import { activityOf } from '../../src/data/snapshot';
 import { prepareText } from '../../src/actions/stepRules';
-import { activityLabel, roleCard } from '../../src/views/viewModel';
+import { activityLabel, roleCard, windowSize } from '../../src/views/viewModel';
 import { crossedTokens, groupedTokens, namedMarks } from '../../src/views/gaugeLines';
 import { GaugeReading, RoleView } from '../../src/data/types';
 import { FIXTURES, cleanup, tmp } from '../helpers';
@@ -202,7 +202,7 @@ suite('the gauge: both forms', () => {
     assert.strictEqual(handed.activity, 'handed over');
     assert.strictEqual(handed.status, `Handed over in place at ${clockOf('2026-12-18T22:57:12Z')}; the compaction comes next.`);
     assert.strictEqual(act('compacting').activity, 'compacting');
-    assert.match(act('booting').status, new RegExp(`^Booting at ${clockOf('2026-12-18T23:02:03Z')}`));
+    assert.match(act('booting').note ?? '', new RegExp(`^booted at ${clockOf('2026-12-18T23:02:03Z')} \\(18 min ago\\)`), 'a boot 18 minutes old with no end on record');
     assert.strictEqual(act('working', { transcript: transcript(0, now - 10_000) }).activity, 'working');
     assert.strictEqual(act('working', { transcript: transcript(0, now - 600_000) }).activity, 'idle');
     assert.strictEqual(act('working', { kind: 'tl', transcript: transcript(2, now - 600_000) }).activity, 'supervising');
@@ -231,5 +231,86 @@ suite('the gauge: both forms', () => {
     assert.match(prepareText(60), /^Manual 55% step from the CEO/);
     assert.match(prepareText(60, parseGauge(EARLIER, 'g')), /^Manual 55% step/);
     assert.doesNotMatch(prepareText(60, v27()), PERCENT);
+  });
+});
+
+suite('the gauge: fix round 1', () => {
+  const NOW_ = Date.parse('2026-12-18T23:20:00Z');
+  const bootAt = (msAgo: number) => [{ at: NOW_ - msAgo, event: 'session-start', from: 'compacting' as const, to: 'booting' as const }];
+  const booting = (msAgo: number, readAgo: number | undefined, over: Record<string, unknown> = {}) => {
+    const g = v27({ cycle: 'booting', seen: { prompt: (NOW_ - 60_000) / 1000 }, reading: readAgo === undefined ? undefined : { used: 140000, at: (NOW_ - readAgo) / 1000 }, ...over });
+    g.moves = bootAt(msAgo);
+    return g;
+  };
+
+  test('a boot the gauge never saw end is not "booting" for hours: the transcript\'s word, and the boot\'s age said', () => {
+    const a = activityOf(role(booting(7 * 3600_000, 60_000), { transcript: transcript(0, NOW_ - 600_000) }), NOW_, 90);
+    assert.strictEqual(a.activity, 'idle');
+    assert.match(a.note ?? '', /^booted at (\d+ [A-Z][a-z]{2} )?\d\d:\d\d \(7 h ago\); the gauge has no record of the boot ending$/);
+    const busy = activityOf(role(booting(7 * 3600_000, 60_000), { transcript: transcript(0, NOW_ - 5_000) }), NOW_, 90);
+    assert.strictEqual(busy.activity, 'working');
+    const sup = activityOf(role(booting(7 * 3600_000, undefined), { transcript: transcript(2, NOW_ - 600_000) }), NOW_, 90);
+    assert.strictEqual(sup.activity, 'supervising', 'old enough on its own, with no reading since');
+    assert.match(sup.note ?? '', /no record of the boot ending/);
+  });
+
+  test('a reading after the boot began, in a quiet window: the boot\'s turn has ended', () => {
+    const a = activityOf(role(booting(5 * 60_000, 2 * 60_000), { transcript: transcript(0, NOW_ - 120_000) }), NOW_, 90);
+    assert.strictEqual(a.activity, 'idle');
+    assert.match(a.note ?? '', /\(5 min ago\); the gauge has no record of the boot ending/);
+  });
+
+  test('a boot in progress still reads "booting", with no note', () => {
+    const a = activityOf(role(booting(3 * 60_000, 20_000), { transcript: transcript(0, NOW_ - 10_000) }), NOW_, 90);
+    assert.strictEqual(a.activity, 'booting');
+    assert.strictEqual(a.note, undefined);
+    assert.strictEqual(activityOf(role(booting(2 * 60_000, undefined)), NOW_, 90).activity, 'booting');
+  });
+
+  test('times older than today carry the date', () => {
+    const now = new Date(2026, 11, 18, 23, 20).getTime();
+    assert.strictEqual(whenText(new Date(2026, 11, 18, 15, 49).getTime(), now), '15:49');
+    assert.strictEqual(whenText(new Date(2026, 11, 17, 15, 49).getTime(), now), '17 Dec 15:49');
+    assert.strictEqual(whenText(new Date(2025, 11, 17, 15, 49).getTime(), now), '17 Dec 2025 15:49');
+    assert.strictEqual(agoText(now - 7 * 3600_000, now), '7 h ago');
+    const a = activityOf(role(booting(30 * 3600_000, undefined)), NOW_, 90);
+    assert.match(a.note ?? '', /^booted at \d+ [A-Z][a-z]{2} \d\d:\d\d \(30 h ago\)/);
+  });
+
+  test('a resume keeps a valid reading: stale only when older than the last compaction', () => {
+    const g = v27({ cycle: 'booting', seen: { 'pre-compact': 1000, 'session-start': 9000 }, reading: { used: 140000, at: 5000 } });
+    assert.strictEqual(g.staleReading, undefined);
+    assert.strictEqual(roleCard(role(g)).readingText, '140k tokens');
+    assert.strictEqual(v27({ cycle: 'booting', seen: { 'pre-compact': 6000, 'session-start': 9000 }, reading: { used: 558551, at: 5000 } }).staleReading, true);
+  });
+
+  test('a window that has handed over is not told to hand over: both forms', () => {
+    const at = new Date(2026, 11, 18, 22, 57).getTime();
+    const g = v27({ cycle: 'handed off', handed_off: true, handed_off_at: at / 1000, reading: { used: 560000, at: at / 1000 } });
+    const c = roleCard(role(g));
+    assert.match(c.past ?? '', /^Handed over at (\d+ [A-Z][a-z]{2} )?22:57; the compaction comes next$/);
+    assert.doesNotMatch(c.past ?? '', /hand over at the next safe step/);
+    const old = parseGauge({ ...EARLIER, pct: 61, handed_off: true, handed_off_at: at / 1000 }, 'g');
+    const e = roleCard(role(old));
+    assert.match(e.past ?? '', /^Handed over at .*22:57; the compaction comes next$/);
+    assert.doesNotMatch(e.past ?? '', /hand over now/);
+    assert.strictEqual(roleCard(role(parseGauge({ ...EARLIER, pct: 61 }, 'g'))).past, 'Past 60%: hand over now (/demo-tl-oldtonew)');
+  });
+
+  test('the earlier form keeps its old wording; the v2.7 bar is a meter in tokens', () => {
+    assert.strictEqual(windowSize({ window: 400000, source: 'project' }), '400k tokens, from project');
+    assert.match(windowSize({ window: 400000, source: 'project' }, 'v2.7') ?? '', /autocompact setting/);
+    const c = roleCard(role(v27()));
+    assert.strictEqual(c.meterMax, 967000);
+    assert.strictEqual(c.meterNow, 160000);
+  });
+
+  test('a v2.7 state with lines but no cycle is read as v2.7, by its token reading, not as a boot with no reading', () => {
+    const g = parseGauge({ ...STATE, cycle: undefined, seen: { 'session-start': (NOW_ - 60_000) / 1000 } }, 'g') as GaugeReading;
+    assert.strictEqual(g.form, 'v2.7');
+    const a = activityOf(role(g, { transcript: transcript(0, NOW_ - 600_000) }), NOW_, 90);
+    assert.strictEqual(a.activity, 'idle');
+    assert.doesNotMatch(a.status, /no reading yet/);
+    assert.strictEqual(roleCard(role(g)).readingText, '160k tokens');
   });
 });

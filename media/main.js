@@ -498,6 +498,9 @@ function rolePage(page, seat) {
     }
   }
   page.appendChild(h('p', {}, h('span', { class: 'muted' }, activityWord(r) + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
+  if (r.gaugeNote) {
+    page.appendChild(h('p', { class: 'note gauge-note' }, 'Gauge: ' + r.gaugeNote + '.'));
+  }
   page.appendChild(roleButtons(r, data.settings, false));
   page.appendChild(h('div', { class: 'btns' },
     btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),

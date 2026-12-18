@@ -5,7 +5,7 @@ import * as path from 'path';
 import { readActivity } from './activity';
 import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { isRecord, readJson, readText } from './fsutil';
-import { MachinePaths, newestForRole, readGauge } from './gauge';
+import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
 import { worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
@@ -195,6 +195,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     }
     const a = activityOf(role, now, opts.workingSeconds ?? 90);
     role.activity = a.activity;
+    role.gaugeNote = a.note;
     role.status = a.status;
     role.statusSrc = a.src ?? role.statusSrc;
     out.push(role);
@@ -202,7 +203,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
   return out;
 }
 
-export function activityOf(role: RoleView, now: number, workingSeconds: number): { activity: RoleActivity; status: string; src?: RoleView['statusSrc'] } {
+export function activityOf(role: RoleView, now: number, workingSeconds: number): Activity {
   const g = role.gauge;
   const t = role.transcript;
   const last = t?.messages.filter((m) => m.who === 'assistant').slice(-1)[0];
@@ -222,7 +223,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
   if (g?.fault) {
     return { activity: 'gauge fault', status: `The gauge reports a fault: ${g.fault.why}.`, src: g.src };
   }
-  if (g?.form === 'v2.7' && g.cycle) {
+  if (g?.form === 'v2.7') {
     return cycleActivity(role, g, now, workingSeconds, fromRecord);
   }
   if (g?.handedOff) {
@@ -248,28 +249,56 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
   return { activity: 'idle', status: r.status, src: r.src };
 }
 
-type Activity = { activity: RoleActivity; status: string; src?: RoleView['statusSrc'] };
+export type Activity = { activity: RoleActivity; status: string; src?: RoleView['statusSrc']; note?: string };
+
+/** A boot older than this, with no record of its end, is not taken as a boot in progress. */
+export const BOOT_MINUTES = 15;
 
 /**
  * A v2.7 seat's activity: the gauge records its cycle, so the word is the gauge's, not a guess from the seat file and
- * the transcript. Only a window in the 'working' state is told apart further, by its transcript, as before. Past the
- * short-step line a Team Lead with live sub-agents is draining them (gate 4 bars new ones until the hand-over).
+ * the transcript. Only a window in the 'working' state (or one with no cycle yet) is told apart further, by its
+ * transcript, as before. Past the short-step line a Team Lead with live sub-agents is draining them (gate 4 bars new
+ * ones until the hand-over).
+ *
+ * 'booting' is taken only for a boot in progress. While a role's boot gate is off it never runs `booted`, and the
+ * gauge ends its boot only at the first reading past the short-step line, so the state can say booting for hours. A
+ * boot older than BOOT_MINUTES, or one the gauge has read the window after and whose window is quiet now (the boot's
+ * turn has ended), is read by the transcript instead, and the role says the boot's end is not on record.
  */
 function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeconds: number, fromRecord: () => { status: string; src?: RoleView['statusSrc'] }): Activity {
   const t = role.transcript;
+  const lastMove = (to: string) => (g.moves ?? []).filter((x) => x.to === to).pop();
   const since = (to: string) => {
-    const m = (g.moves ?? []).filter((x) => x.to === to).pop();
-    return m ? ` at ${clock(m.at)}` : '';
+    const m = lastMove(to);
+    return m ? ` at ${whenText(m.at, now)}` : '';
+  };
+  const active = !!(t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000);
+  const byTranscript = (note?: string): Activity => {
+    const r = fromRecord();
+    if (active) {
+      return { activity: 'working', status: r.status, src: r.src, note };
+    }
+    if (t?.found && t.subAgents.length > 0) {
+      return { activity: 'supervising', status: r.status, src: r.src, note };
+    }
+    return { activity: 'idle', status: r.status, src: r.src, note };
   };
   switch (g.cycle) {
     case 'handed off': {
-      const at = since('handed off') || (g.handedOffAt ? ` at ${clock(g.handedOffAt)}` : '');
+      const at = since('handed off') || (g.handedOffAt ? ` at ${whenText(g.handedOffAt, now)}` : '');
       return { activity: 'handed over', status: `Handed over in place${at}; the compaction comes next.`, src: g.src };
     }
     case 'compacting':
       return { activity: 'compacting', status: `Compacting${since('compacting')}; the window boots again as the same role after it.`, src: g.src };
-    case 'booting':
+    case 'booting': {
+      const began = lastMove('booting')?.at ?? g.seen['session-start'];
+      const old = began !== undefined && now - began > BOOT_MINUTES * 60_000;
+      const readSince = began !== undefined && g.readAt !== undefined && !g.staleReading && g.readAt > began + 1000;
+      if (began !== undefined && (old || (readSince && !active))) {
+        return byTranscript(`booted at ${whenText(began, now)} (${agoText(began, now)}); the gauge has no record of the boot ending`);
+      }
       return { activity: 'booting', status: `Booting${since('booting')}: the window reads its records and starts again as the role.`, src: g.src };
+    }
     case 'warned':
     case 'at the line': {
       const r = fromRecord();
@@ -278,16 +307,8 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
       }
       return { activity: g.cycle === 'warned' ? 'past the short-step line' : 'at the hand-over line', status: r.status, src: r.src };
     }
-    default: {
-      const r = fromRecord();
-      if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
-        return { activity: 'working', status: r.status, src: r.src };
-      }
-      if (t?.found && t.subAgents.length > 0) {
-        return { activity: 'supervising', status: r.status, src: r.src };
-      }
-      return { activity: 'idle', status: r.status, src: r.src };
-    }
+    default:
+      return byTranscript();
   }
 }
 

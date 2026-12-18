@@ -158,6 +158,11 @@ export interface RoleView {
   activity: RoleActivity;
   /** One line: what the role is doing, from its own records. */
   status: string;
+  /**
+   * v2.7: what the gauge's record leaves open about the window, said on the role's tab and hover; e.g. a boot whose
+   * end the gauge never recorded ("booted at 15:49 (7 h ago); the gauge has no record of the boot ending").
+   */
+  gaugeNote?: string;
   statusSrc?: Source;
   state?: StateFileSummary;
   transcript?: TranscriptView;
