@@ -8,9 +8,10 @@ import * as path from 'path';
 import { JSDOM } from 'jsdom';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
-import { needsLine, statusTooltip } from '../../src/views/statusBar';
+import { needsLine, statusText, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
 import { readSettings } from '../../src/settings';
+import { Controller } from '../../src/controller';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -703,6 +704,41 @@ suite('webview pages', () => {
     assert.deepStrictEqual(m.errors, []);
   });
 
+  test('empty states: the status bar with no seats, a role that cannot take a message, a Timeline with nothing dated', () => {
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    for (const r of snap.roles) {
+      delete r.sessionId;
+    }
+    const bar = statusText(snap);
+    assert.match(bar, /^\$\(organization\) ATRIO · no seats on this machine(  \|  \$\(bell\) \d+)?$/, bar);
+    assert.ok(!/ -( |$)/.test(bar), 'no dash per role');
+    assert.match(statusTooltip(snap).value, /No seat file on this machine names a role window/);
+
+    const view = toView(snap, [], readSettings());
+    const p = page('main.js');
+    p.send({ type: 'data', data: view, tab: 'role:cto' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('textarea'), null, 'no message box');
+    assert.ok(![...doc.querySelectorAll('button')].some((b) => /^(Message|Send\.\.\.)$/.test(b.textContent ?? '')), 'no Message and no Send');
+    assert.match(doc.querySelector('.no-compose')?.textContent ?? '', /nowhere to send a message/);
+    // A seated role keeps its box.
+    const q = page('main.js');
+    q.send({ type: 'data', data: mainData, tab: 'role:cto' });
+    assert.ok(q.dom.window.document.querySelector('textarea[data-key="draft-cto"]'));
+    assert.ok(button(q, 'Message'));
+
+    const none = JSON.parse(JSON.stringify(mainData));
+    none.timeline.rows = [];
+    delete none.timeline.order;
+    const t = page('main.js');
+    t.send({ type: 'data', data: none, tab: 'timeline' });
+    assert.deepStrictEqual(t.errors, []);
+    assert.strictEqual(t.dom.window.document.querySelector('.tl'), null, 'no empty grid of days');
+    assert.strictEqual(t.dom.window.document.querySelector('.tl-empty')?.textContent, 'Nothing on record is dated in the next ' + none.timeline.days.length + ' days.');
+    assert.strictEqual(t.dom.window.document.querySelector('.legend'), null);
+  });
+
   test('preview pages, when asked for', function () {
     const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {
@@ -779,6 +815,21 @@ suite('webview pages on ATRIO main\'s own board', () => {
     const steps = [...p.dom.window.document.querySelectorAll('ol.plan-order li')];
     assert.strictEqual(steps.length, 20);
     assert.match(steps[0].textContent ?? '', /Standard and skills merge/);
+  });
+
+  test('a role with no window on this machine: a message opens no box, and nothing is sent', async () => {
+    const ran: unknown[] = [];
+    const model = { snapshot: { roles: [{ seat: 'cto', label: 'CTO' }, { seat: 'tl', label: 'Team Lead', sessionId: 'abc' }] } };
+    const c = new Controller(model as never, { run: async (...a: unknown[]) => void ran.push(a) } as never, {} as never, { appendLine: () => undefined } as never);
+    host.prompts.length = 0;
+    host.inputAnswers = ['Hello'];
+    await c.message('cto');
+    assert.ok(!host.prompts.some((p) => p.kind === 'inputBox'), 'no box to type a message in');
+    assert.ok(host.prompts.some((p) => p.kind === 'info' && /The CTO has no window on this machine/.test(p.message)), JSON.stringify(host.prompts));
+    assert.deepStrictEqual(ran, []);
+    await c.message('tl');
+    assert.ok(host.prompts.some((p) => p.kind === 'inputBox'), 'a seated role still gets its box');
+    assert.deepStrictEqual(ran, [['message', 'tl', 'Hello']]);
   });
 
   test('Needs you in two counted groups: 0 decisions, 3 next steps, in the sidebar, the CEO page and the status bar', () => {

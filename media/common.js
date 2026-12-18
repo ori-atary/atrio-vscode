@@ -231,7 +231,8 @@ function roleButtons(r, settings, mini) {
     btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
     btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
     mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
-    btn('Message', () => post({ type: 'message', seat: r.seat }), m, why || 'Your own words to this window. Shows them before they go.', noSeat));
+    // A role with no window cannot take a message, so it has no Message button at all.
+    noSeat ? null : btn('Message', () => post({ type: 'message', seat: r.seat }), m, 'Your own words to this window. Shows them before they go.'));
 }
 
 function subAgentLine(r) {

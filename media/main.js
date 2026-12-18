@@ -434,11 +434,14 @@ function timeline(page) {
   if (t.note) {
     page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' && !t.order ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
   }
-  const grid = h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
-  grid.appendChild(h('div', { class: 'hd' }, 'Work'));
-  t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
+  // Nothing dated: one sentence, not an empty grid of days.
   if (!t.rows.length) {
-    grid.appendChild(h('div', { class: 'lbl muted', style: { 'grid-column': '1 / -1' } }, 'Nothing is dated in the next ' + t.days.length + ' days.'));
+    page.appendChild(h('p', { class: 'muted tl-empty' }, 'Nothing on record is dated in the next ' + t.days.length + ' days.'));
+  }
+  const grid = !t.rows.length ? null : h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
+  if (grid) {
+    grid.appendChild(h('div', { class: 'hd' }, 'Work'));
+    t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
   }
   for (const r of t.rows) {
     grid.appendChild(h('div', { class: 'lbl', title: r.label, ...(r.src ? pressable(() => post({ type: 'open', src: r.src }), 'Open ' + r.label) : {}) },
@@ -448,7 +451,9 @@ function timeline(page) {
     row.appendChild(bar);
     grid.appendChild(row);
   }
-  page.appendChild(grid);
+  if (grid) {
+    page.appendChild(grid);
+  }
   // A plan that counts hours of running work: its steps in order, each at its hour, and no date on any of them.
   if (t.order && t.order.steps.length) {
     const hrs = (n) => (n === undefined ? '' : String(Math.round(n * 10) / 10));
@@ -460,6 +465,9 @@ function timeline(page) {
         ' ', h('span', { class: 'swatch bar ' + st.kind + (st.milestone ? ' milestone' : ''), style: { margin: '0 4px' } }),
         h('span', { class: st.key ? 'strong' : '' }, st.label), ' ',
         h('span', { class: 'muted' }, st.who + (st.text ? ' \u00b7 ' + st.text : ''))))));
+  }
+  if (!grid && !(t.order && t.order.steps.length)) {
+    return;
   }
   page.appendChild(h('div', { class: 'legend' },
     h('span', {}, h('span', { class: 'swatch bar run', style: { margin: 0 } }), 'running'),
@@ -517,7 +525,8 @@ function rolePage(page, seat) {
   left.appendChild(msgs);
   const ta = h('textarea', { 'data-key': 'draft-' + r.seat, placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
   ta.value = ui.drafts[r.seat] || '';
-  left.appendChild(h('div', { class: 'compose' }, ta,
+  // A role with no window on this machine cannot take a message: no box, one sentence saying why.
+  left.appendChild(!r.session ? h('p', { class: 'note no-compose' }, 'No seat file on this machine names a window for the ' + r.label + ', so there is nowhere to send a message from here.') : h('div', { class: 'compose' }, ta,
     btn('Send...', () => {
       const text = ta.value.trim();
       if (text) {

@@ -28,6 +28,11 @@ export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   if (!s.ok) {
     return `${parts[0]} $(error)`;
   }
+  if (!s.roles.some((r) => r.sessionId)) {
+    // No seat file on this machine names a window: one item, in words, rather than a dash per role.
+    const bell = s.needs.length ? `  |  $(bell) ${s.needs.length}` : '';
+    return `${parts[0]} · no seats on this machine${bell}`;
+  }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
   if (s.needs.length) {
     parts.push(`$(bell) ${s.needs.length}`);
@@ -59,6 +64,9 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   // Only the fixed heading is markdown; everything read from the project goes in as plain text.
   md.appendMarkdown(`**ATRIO${s.project.version && /^[0-9][0-9.]*$/.test(s.project.version) ? ` v${s.project.version}` : ''}**`);
   const lines: string[] = [` (${s.project.name})`, ''];
+  if (!s.roles.some((r) => r.sessionId)) {
+    lines.push('No seat file on this machine names a role window, so the roles are only read here.', '');
+  }
   for (const r of s.roles) {
     const g = r.gauge;
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';

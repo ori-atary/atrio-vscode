@@ -153,6 +153,11 @@ export class Controller {
     if (!role) {
       return;
     }
+    if (!role.sessionId) {
+      // No seat file names a window for this role, so there is nowhere for a message to go: no box to type it in.
+      void vscode.window.showInformationMessage(`The ${role.label} has no window on this machine, so it cannot take a message here.`);
+      return;
+    }
     const body =
       text?.trim() ||
       (await vscode.window.showInputBox({
