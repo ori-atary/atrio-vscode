@@ -44,12 +44,6 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   }
   const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
-  const listed = backlog.inFlight;
-  if (listed) {
-    for (const b of briefs) {
-      b.listed = listed.ids.includes(b.id);
-    }
-  }
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');

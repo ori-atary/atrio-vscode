@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { briefOrder, decisionsForCeo, inFlight, isAccepted, readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile, sentencesOf } from '../../src/data/board';
+import { acceptedList, briefOrder, decisionsForCeo, inFlight, isAccepted, readBacklog, readBriefs, readCeoPage, readNeeds, readStateFile, sentencesOf } from '../../src/data/board';
 import { BriefView } from '../../src/data/types';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -29,6 +29,70 @@ suite('board records', () => {
     assert.ok(isAccepted('## Acceptance\n2026-12-13: **accepted** on the report.'));
     assert.ok(isAccepted('## Rulings\n- x/cto/3 (ruling, acceptance): the answer is accepted.'));
     assert.ok(!isAccepted('## Held open at acceptance\nnothing yet'));
+  });
+
+  test('a bold "Accepted" in a lane\'s bullet is not the brief\'s acceptance', () => {
+    // The shape of a long brief in flight: a ruling on a lane's scope, with a bold "Accepted" heading its list.
+    const brief = [
+      '---',
+      'id: demo-20261216-2',
+      '---',
+      '# Brief demo-20261216-2: the working version',
+      '',
+      '## Lanes',
+      '',
+      '**Scope `demo-20261216-2/cto/36`** (05:42 local; the CTO, on the TL\'s draft):',
+      '- **Accepted, the TL\'s five points:**',
+      '  1. No new flag.',
+      '  2. The helpers lose two tools.',
+      '- **Held, one point:** the manual waits.',
+      '',
+    ].join('\n');
+    assert.ok(!isAccepted(brief));
+    assert.ok(isAccepted(brief + '\n## Product acceptance (CTO), 2026-12-19 10:00\n**Accepted,** on the TL\'s report.\n'));
+    assert.ok(!isAccepted('## Lane T accepted (2026-12-12; product acceptance of one lane)\nLane T only.'));
+  });
+
+  test('the backlog\'s In flight list alone decides; a parked brief and one it does not name are not in flight', async () => {
+    const dir = tmp('backlog');
+    try {
+      const briefs = path.join(dir, 'board', 'briefs');
+      fs.mkdirSync(briefs, { recursive: true });
+      const write = (id: string, date: string, body = '') =>
+        fs.writeFileSync(path.join(briefs, `${id}.md`), `---\nid: ${id}\nfrom: CTO\nto: TL\ndate: ${date}\n---\n# Brief ${id}: ${id}\n\n## Outcome\nA thing.\n${body}`);
+      write('demo-20261211-2', '2026-12-11');
+      write('demo-20261211-3', '2026-12-11');
+      write('demo-20261211-4', '2026-12-11');
+      write('demo-20261216-2', '2026-12-16', '\n**Scope:**\n- **Accepted, the TL\'s points:**\n  1. One.\n');
+      fs.writeFileSync(
+        path.join(dir, 'board', 'BACKLOG.md'),
+        [
+          '# Backlog',
+          '',
+          'Ranked by the CTO, in rank order.',
+          '',
+          '**In flight:**',
+          '- `demo-20261216-2`, the working version (item 89 and the items it carries).',
+          '',
+          '**Parked, to be re-ranked:** `demo-20261211-2` (lane T accepted; lanes P and V not run since 2026-12-12). It',
+          'has not moved since.',
+          '',
+          '**Accepted:** `demo-20261211-4`, the rename (merged abc1234; item 3 done; accepted 2026-12-12); `demo-20261211-9`, the',
+          'guards (2026-12-12, with `demo-20261211-3` as its named escape).',
+          '',
+          '| # | P | Item | Size |',
+          '|---|---|---|---|',
+          '| 1 | P1 | **A thing.** | S |',
+          '',
+        ].join('\n'),
+      );
+      const read = await readBriefs(dir);
+      assert.deepStrictEqual(read.filter(inFlight).map((b) => b.id), ['demo-20261216-2']);
+      assert.deepStrictEqual(read.filter((b) => b.accepted).map((b) => b.id), ['demo-20261211-4'], 'accepted by the backlog\'s list, by the id that opens an entry');
+      assert.deepStrictEqual(acceptedList(fs.readFileSync(path.join(dir, 'board', 'BACKLOG.md'), 'utf8')), ['demo-20261211-4', 'demo-20261211-9']);
+    } finally {
+      cleanup(dir);
+    }
   });
 
   test('in flight: not accepted, and a consult only until its answer is on file', async () => {
