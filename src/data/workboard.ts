@@ -248,8 +248,9 @@ export function stageOf(b: BriefView): string {
   if (b.report) {
     return 'reported, waiting on the CTO\'s acceptance';
   }
-  // A path in a state line ("board/reviews/...") says where a record is, not what the lane is doing.
-  const states = b.lanes.map((l) => l.state.toLowerCase().replace(/\S*\/\S*/g, ' '));
+  // A path in a state line ("board/reviews/x.md", "board/reviews/") says where a record is, not what the lane is doing.
+  // Only a token with a dot or a closing slash is a path: "blocked/held" is two states, not a path.
+  const states = b.lanes.map((l) => l.state.toLowerCase().replace(/\S*\/\S*/g, (t) => (/\.|\/$/.test(t) ? ' ' : t)));
   if (!b.lanes.length) {
     return 'briefed';
   }

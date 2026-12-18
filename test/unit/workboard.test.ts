@@ -128,6 +128,13 @@ suite('the Board', () => {
     assert.strictEqual(stageOf(b(['merged'], true)), 'reported, waiting on the CTO\'s acceptance');
   });
 
+  test('the stage: a path is not a state, but two states joined by a slash are', () => {
+    const b = (s: string): BriefView => ({ id: 'x-20261216-1', title: 't', accepted: false, consult: false, lanes: [{ name: 'A', state: s, src: { file: 'f' } }], src: { file: 'f' } });
+    assert.strictEqual(stageOf(b('blocked/held')), 'blocked');
+    assert.strictEqual(stageOf(b('built; see board/reviews/a-review.md')), 'in flight');
+    assert.strictEqual(stageOf(b('built; notes in board/reviews/')), 'in flight');
+  });
+
   test('the sample project: rows in rank order, the brief in flight in progress, accepted briefs done', async () => {
     const root = makeProject();
     try {
