@@ -168,6 +168,13 @@ suite('board records in ATRIO 2.6 template form', () => {
     ]);
   });
 
+  test('a lane file that lists no lanes: a lane of another brief named in its prose is not one of its lanes', async () => {
+    put('board/briefs/ll-5.md', '---\nid: ll-5\nkind: brief\n---\n# Brief ll-5: the yearly view\n');
+    put('board/briefs/ll-5/lanes.md', '# Lanes of brief ll-5\n\n## Lane states\n- A: built, review running.\n- A merged. Lane P of brief 2 rebases onto it before it merges.\n- Lane Q (brief 3) waits for it too.\n');
+    const b = (await readBriefs(root)).find((x) => x.id === 'll-5') as BriefView;
+    assert.deepStrictEqual(b.lanes.map((l) => l.name), ['A']);
+  });
+
   test('a state line that only repeats a brief\'s own question is not a second need; an id keeps its case', async () => {
     const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
     assert.deepStrictEqual(needs.map((n) => n.id), ['brief:ll-2', needs[1]?.id]);

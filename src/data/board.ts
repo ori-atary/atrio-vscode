@@ -174,7 +174,8 @@ export async function parseBrief(root: string, file: string, text: string): Prom
           note(lab, b.line);
         }
         // Lanes named in the state lines' own prose: "lane T merged", "lanes S and K", "the guard lane", "item 83's lane".
-        for (const m of laneMentions(stripDate(b.text))) {
+        // A lane of another brief ("Lane P of brief 2", "Lane P (brief 2)") is not one of this brief's lanes.
+        for (const m of laneMentions(stripDate(b.text).replace(/\b[Ll]anes?\s+[\w.-]+\s*(?:of\s+(?:the\s+)?brief\b|\(\s*brief\b)/g, ' '))) {
           note(m, b.line);
         }
       }
