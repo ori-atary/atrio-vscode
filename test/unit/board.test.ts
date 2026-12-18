@@ -69,9 +69,28 @@ suite('board records', () => {
     assert.match(needs[0].question, /^Brief demo-20261215-1: Whether the export includes the reviews/);
     assert.ok(!needs[0].inferred);
     const inferred = needs.filter((n) => n.inferred).map((n) => n.question);
-    assert.ok(inferred.some((q) => /Open for the CEO/.test(q)));
     assert.ok(inferred.some((q) => /waits for him/.test(q)));
     assert.ok(!inferred.some((q) => /go 2026-12-14-go-release/.test(q)), 'a go already given is history, not a wait');
+  });
+
+  test('needs: a state line that asks the brief\'s own question folds into the brief\'s card, which names it', async () => {
+    const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
+    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:12:0']);
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 10 }]);
+    assert.strictEqual(needs[1].alsoIn, undefined);
+  });
+
+  test('needs: a bullet naming the brief with an unrelated question stays its own inferred item', async () => {
+    const briefs = await readBriefs(root);
+    const needs = await readNeeds(root, briefs, {
+      file: 'board/state/cto.md',
+      inFlight: [{ text: 'demo-20261215-1 (the export): lane E1 built. Open for the CEO: the docs page wording.', line: 10 }],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:10:0']);
+    assert.strictEqual(needs[0].alsoIn, undefined);
+    assert.strictEqual(needs[1].question, 'Open for the CEO: the docs page wording.');
   });
 
   test('needs: a whole sentence, never a clause cut off at a semicolon or a file name', async () => {

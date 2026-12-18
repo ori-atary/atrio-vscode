@@ -597,12 +597,14 @@ const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|
 export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
-  const add = (n: NeedItem) => {
+  const add = (n: NeedItem): NeedItem | undefined => {
     const key = n.question.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push(n);
+    if (seen.has(key)) {
+      return undefined;
     }
+    seen.add(key);
+    out.push(n);
+    return n;
   };
   // 1. The CEO's page on the board, where the project keeps one (STANDARD §13 rule 6).
   const boardFile = path.join(root, 'board', 'BOARD.md');
@@ -619,19 +621,24 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
   const asked: string[] = [];
+  // Each brief's cards, one per decision in the brief's order (undefined where the same question was already listed).
+  const cards = new Map<string, (NeedItem | undefined)[]>();
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
       asked.push(b.id);
       const items = b.decisionItems ?? [b.decisionsForCeo];
-      items.forEach((d, i) => {
-        add({
-          id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
-          question: `Brief ${b.id}: ${d.text}`,
-          askRole: 'cto',
-          src: { file: b.src.file, line: d.line },
-          summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
-        });
-      });
+      cards.set(
+        b.id,
+        items.map((d, i) =>
+          add({
+            id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
+            question: `Brief ${b.id}: ${d.text}`,
+            askRole: 'cto',
+            src: { file: b.src.file, line: d.line },
+            summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+          }),
+        ),
+      );
     }
   }
   // 3. Lines in the CTO's state that say something waits on the CEO. A whole sentence, not the whole bullet: a
@@ -642,10 +649,34 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     for (const item of pool) {
       for (const sentence of sentencesOf(item.text)) {
         // A sentence about a brief whose question is listed from the brief itself says the same thing again.
-        const repeats = asked.some((id) => new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(sentence));
-        if (CEO_WAIT.test(sentence) && !repeats && n < 6) {
-          const q = asQuestion(plain(sentence, 280));
-          add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src: { file: cto.file, line: item.line }, summary: summarise(q, { briefs, inferred: true }) });
+        const repeats = asked.some((id) => namesId(sentence, id));
+        if (!CEO_WAIT.test(sentence) || repeats || n >= 6) {
+          continue;
+        }
+        const src = { file: cto.file, line: item.line };
+        // The brief the line is about: one its sentence names, else one its bullet names.
+        const brief = briefs.find((b) => namesId(sentence, b.id)) ?? briefs.find((b) => namesId(item.text, b.id));
+        const decisions = brief ? brief.decisionItems ?? (brief.decisionsForCeo ? [brief.decisionsForCeo] : []) : [];
+        const match = decisions.findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
+        // The same ask as a decision already on a card: the card names this line too, and it is not listed again.
+        const card = brief && match >= 0 ? cards.get(brief.id)?.[match] : undefined;
+        if (card) {
+          if (!(card.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
+            card.alsoIn = [...(card.alsoIn ?? []), src];
+          }
+          continue;
+        }
+        const q = asQuestion(plain(sentence, 280));
+        const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
+        if (brief && match >= 0) {
+          // The brief's own decision gives the options the line does not.
+          const d = decisions[match];
+          const own = summarise(d.text, { briefs, briefId: brief.id, shaped: /\bDefault\s*:/i.test(d.text) });
+          summary.options = own.options;
+          summary.recommendation = own.recommendation;
+          summary.soWhatMissing = !summary.soWhat;
+        }
+        if (add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
           n++;
         }
       }
@@ -653,6 +684,41 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   }
   return out;
 }
+
+function namesId(text: string, id: string): boolean {
+  return new RegExp('(^|[^\\w-])' + escapeRe(id) + '($|[^\\w-])', 'i').test(text);
+}
+
+const STOP = new Set(
+  ('the and for with that this these those whether from into onto about after before then than when what which who whom ' +
+    'how why where are was were has have had not but its his him her their them they you your our ceo cto open wait waits ' +
+    'waiting decide decides needs need only also just yet still all any some one two can could will would should may might ' +
+    'does did done being been there here such').split(' '),
+);
+
+/** A sentence's content words: three letters or more, not a stop word, a plain plural taken as its singular. */
+function keyWords(s: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of s.toLowerCase().match(/[a-z][a-z0-9'-]*/g) ?? []) {
+    const k = w.replace(/'s$/, '').replace(/(?<=[a-z]{3})s$/, '');
+    if (k.length >= 3 && !STOP.has(k) && !STOP.has(w)) {
+      out.add(k);
+    }
+  }
+  return out;
+}
+
+/**
+ * Two sentences ask the same thing when most content words of the shorter are in the longer (at least two). Kept
+ * strict on purpose: a loose match that hides a real ask is worse than a duplicate the CEO can see.
+ */
+export function sameAsk(a: string, b: string): boolean {
+  const [x, y] = [keyWords(a), keyWords(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  const shared = [...short].filter((w) => long.has(w)).length;
+  return shared >= 2 && shared * 2 > short.size;
+}
+
 
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
