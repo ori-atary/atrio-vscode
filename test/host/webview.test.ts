@@ -775,6 +775,23 @@ suite('webview pages', () => {
     assert.strictEqual(doc.querySelectorAll('#app img').length, 0, 'an item is text, never markup');
   });
 
+  test('a list ends where the record\'s text goes on: the text after it, and a second list, show in order', () => {
+    const d = JSON.parse(JSON.stringify(mainData));
+    d.needs = [d.needs[0], JSON.parse(JSON.stringify(d.needs[0]))];
+    d.needs[1].id = d.needs[0].id + ':2';
+    d.needs[0].detail = 'Intro\n- a\n- b\n\nClosing paragraph after the list.';
+    d.needs[1].detail = 'First:\n- a\n- b\nSecond:\n- c\n- d';
+    d.needsTotal = 2;
+    const p = page('main.js', { tab: 'ceo', open: { ['need:' + d.needs[0].id]: true, ['need:' + d.needs[1].id]: true } });
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.deepStrictEqual(p.errors, []);
+    const notes = [...p.dom.window.document.querySelectorAll('.xdetails .note')].filter((x) => x.querySelector('ul'));
+    assert.strictEqual(notes.length, 2);
+    const shape = (el: Element) => [...el.childNodes].map((c) => (c.nodeName === 'UL' ? [...(c as Element).querySelectorAll('li')].map((li) => li.textContent) : c.textContent));
+    assert.deepStrictEqual(shape(notes[0]), ['Intro', ['a', 'b'], 'Closing paragraph after the list.']);
+    assert.deepStrictEqual(shape(notes[1]), ['First:', ['a', 'b'], 'Second:', ['c', 'd']]);
+  });
+
   test('preview pages, when asked for', function () {
     const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {

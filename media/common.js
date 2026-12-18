@@ -443,7 +443,8 @@ function withTerms(text, glossary) {
 
 /**
  * A record's text with its Markdown list drawn as a list, every part still set as text. The list is the record's
- * own: items on their own lines ("- a", "* b", "1. c"), two at least. Dashes inside one line ("Choose: - ship
+ * own: items on their own lines ("- a", "* b", "1. c"), two at least; a list ends at a line that is neither an
+ * item nor indented, and the text after it shows after the list. Dashes inside one line ("Choose: - ship
  * 2026-12-15 - 2026-12-17 - hold") stay as written: where items break there is a guess, and a wrong guess cuts a
  * date range or a line of code. `inline` marks each part (the glossary's terms); by default the text goes in as is.
  */
@@ -451,27 +452,42 @@ function withLists(text, inline) {
   const t = String(text || '');
   const mark = inline || ((x) => x);
   const ITEM = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+/;
-  let intro = null;
-  let items = null;
-  let ordered = false;
   const ls = t.split(/\r?\n/);
-  if (ls.filter((l) => ITEM.test(l)).length >= 2) {
-    const at = ls.findIndex((l) => ITEM.test(l));
-    intro = ls.slice(0, at).join(' ').trim();
-    items = [];
-    for (const l of ls.slice(at)) {
-      if (ITEM.test(l)) {
-        items.push(l.replace(ITEM, ''));
-      } else if (l.trim() && items.length) {
-        items[items.length - 1] += ' ' + l.trim();
-      }
-    }
-    ordered = /^\s*\d/.test(ls[at]);
-  }
-  if (!items) {
+  if (ls.filter((l) => ITEM.test(l)).length < 2) {
     return mark(t);
   }
-  return [intro ? mark(intro) : null, h(ordered ? 'ol' : 'ul', { class: 'rec-list' }, items.map((x) => h('li', {}, mark(x.trim()))))];
+  // Blocks in order: text (lines joined) and lists. A list ends at a line that is neither an item nor indented;
+  // an indented line is a wrapped item and goes on with it, even after a blank line.
+  const blocks = [];
+  let para = [];
+  let list = null;
+  const flushText = () => {
+    if (para.length) {
+      blocks.push({ text: para.join(' ') });
+      para = [];
+    }
+  };
+  for (const l of ls) {
+    if (ITEM.test(l)) {
+      flushText();
+      if (!list) {
+        list = { ordered: /^\s*\d/.test(l), items: [] };
+        blocks.push(list);
+      }
+      list.items.push(l.replace(ITEM, '').trim());
+    } else if (!l.trim()) {
+      flushText();
+    } else if (list && /^\s+\S/.test(l)) {
+      list.items[list.items.length - 1] += ' ' + l.trim();
+    } else {
+      list = null;
+      para.push(l.trim());
+    }
+  }
+  flushText();
+  return blocks.map((x, i) => (x.items
+    ? h(x.ordered ? 'ol' : 'ul', { class: 'rec-list' }, x.items.map((it) => h('li', {}, mark(it))))
+    : i === 0 ? mark(x.text) : h('div', { class: 'rec-para' }, mark(x.text))));
 }
 
 /**
