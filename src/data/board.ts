@@ -594,16 +594,19 @@ export function acceptedList(text: string): string[] {
     if (!t.trim() || /^\*\*[^*]+:\*\*|^\*\*[^*]+\*\*:/.test(t) || /^#/.test(t) || /^\|/.test(t) || /^[-*]\s/.test(t)) {
       break;
     }
-    para += ' ' + t;
+    para += '\n' + t;
   }
   const ids: string[] = [];
   const entries: string[] = [];
   let depth = 0;
   let from = 0;
+  // A bracket counts to the end of its line, so one left unclosed cannot hide the entries after it: a line that opens
+  // with an id after a ";" is a new entry, whatever the line before left open.
   for (let i = 0; i < para.length; i++) {
     const c = para[i];
-    depth += c === '(' || c === '[' ? 1 : c === ')' || c === ']' ? -1 : 0;
-    if (c === ';' && depth <= 0 && /\s/.test(para[i + 1] ?? '')) {
+    depth = c === '\n' ? 0 : Math.max(0, depth + (c === '(' || c === '[' ? 1 : c === ')' || c === ']' ? -1 : 0));
+    const nextLineOpensWithId = para[i + 1] === '\n' && /^\s*`[A-Za-z0-9]/.test(para.slice(i + 2, i + 40));
+    if (c === ';' && (depth <= 0 || nextLineOpensWithId) && /\s/.test(para[i + 1] ?? '')) {
       entries.push(para.slice(from, i));
       from = i + 1;
     }

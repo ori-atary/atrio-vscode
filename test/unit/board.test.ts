@@ -99,6 +99,11 @@ suite('board records', () => {
         '**Done:** `demo-20261214-6`, the adoption guide.',
       ].join('\n');
       assert.deepStrictEqual(acceptedList(para), ['demo-20261214-1', 'demo-20261214-2', 'demo-20261214-11', 'demo-20261213-4']);
+      // A bracket left unclosed does not hide the entries on the lines after it.
+      const open = ['**Accepted:** `demo-20261212-3`, the name map (merged ca41d9c, accepted 2026-12-12; `demo-20261212-1`, the record rule;', '`demo-20261211-4`, the rename (2026-12-12).'].join('\n');
+      assert.deepStrictEqual(acceptedList(open), ['demo-20261212-3', 'demo-20261211-4']);
+      const midLine = ['**Accepted:** `demo-20261212-3`, the name map (merged ca41d9c, accepted 2026-12-12', 'and more; `demo-20261211-4`, the rename (2026-12-12).'].join('\n');
+      assert.deepStrictEqual(acceptedList(midLine), ['demo-20261212-3', 'demo-20261211-4']);
     } finally {
       cleanup(dir);
     }
