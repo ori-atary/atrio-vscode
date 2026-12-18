@@ -154,6 +154,8 @@ suite('the Board', () => {
     assert.strictEqual(stageOf(b('blocked/held')), 'blocked');
     assert.strictEqual(stageOf(b('built; see board/reviews/a-review.md')), 'in flight');
     assert.strictEqual(stageOf(b('built; notes in board/reviews/')), 'in flight');
+    // ATRIO main's lane K, as the lane reader cuts it at 120 characters: the path's end is lost, not a review running.
+    assert.strictEqual(stageOf(b('full suite at e9f19560 passed (3720 passed, 3 skipped), so the CEO\'s go stands; merging on its verdict board/reviews/is…')), 'in flight');
   });
 
   test('the sample project: rows in rank order, the brief in flight in progress, accepted briefs done', async () => {
