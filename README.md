@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.2.1.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.3.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -23,9 +23,15 @@ panel, and this one does not try to be it.
 with a count, such as **4 of 6**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
 refresh button and **?** for help.
 
-- **Needs you.** Decisions waiting for you, most authoritative first: the "Decisions waiting" list of your page on
-  the board (`board/BOARD.md`), then the "Decisions for the CEO" of each brief in flight, then lines of the CTO's
-  state worded as a wait on you (marked *inferred*). Each is a short summary: the feature and its effect on top (the
+- **Needs you.** Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
+  **Decisions** waiting for your answer and **Your next steps**, the "Next for the CEO" list of your page on the board
+  (`board/BOARD.md`), which come to you next and have no answer box. Decisions come most authoritative first: the
+  "Decisions waiting" list of your page on the board, then the "Decisions for the CEO" of each brief in flight, then
+  lines of the CTO's state worded as a wait on you (marked *inferred*, and worded to you inside the waiting phrase:
+  "waits for you"). A state line that asks a brief's own question is not a second card: it shows on the brief's card
+  under **Also in**, with a link to its line. It folds only when it names the brief and its words match the decision,
+  or when it says nothing but "a question waits"; anything else stays its own item. An inferred item takes the named
+  brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary: the feature and its effect on top (the
   brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
   carries a `*`; when a decision gives no reason, **So what** reads *Not given* rather than being left out. The
@@ -37,7 +43,8 @@ refresh button and **?** for help.
   the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
   the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
-  line, what it is doing (working, idle, handed over, booting, gauge fault, no reading), and its buttons: **Prepare**
+  line, what it is doing (working, supervising its live workers and reviewers, idle with nothing open, handed over,
+  booting, gauge fault, no reading), and its buttons: **Prepare**
   (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
   In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
   one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing. With no seat file on
@@ -62,8 +69,10 @@ refresh button and **?** for help.
   under the map holds every move, newest first, including a role's moves inside its own records. Hover for one or
   two sentences; click a move for the record, opened at its line, or a `×N` line for its moves. An optional, opt-in
   summary by a model call is offered per event (see the settings).
-- **Timeline.** The next five days by task, from the dates on the board and, if you point it at one, the CTO's
-  roadmap plan. Nothing past five days.
+- **Timeline.** The next five days by task, from the dates on the board and the CTO's roadmap plan
+  (`board/roadmap/plan.json`, or the file `atrio.roadmapFile` names). Nothing past five days. A plan counted in hours
+  of work is listed below the days in its own order, with no date: the panel never turns hours into dates. With
+  nothing dated, the timeline says so in one sentence.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
@@ -82,8 +91,8 @@ refresh button and **?** for help.
   `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
   in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
   that names no row is a card of its own. When the Backlog column is empty, it says why.
-- **The CEO page.** Every decision waiting on you in full, the project's glossary, and a link to the page the CTO
-  keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **The CEO page.** Every decision waiting on you in full, your next steps, the project's glossary, and a link to the
+  page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
 - **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this
   extension's GitHub issues. **Copy details for a report** copies the versions and the system only, never a path or
   a project's name.
@@ -138,7 +147,7 @@ run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac 
 session. The Safe reset, the terminal typing into a live role window and the Claude Code tab link have not yet been
 tried against a live role.
 
-1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.2.1.vsix`.
+1. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.3.0.vsix`.
    **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
    extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.
    No role is left to notice that the others stopped (ATRIO backlog item 110).

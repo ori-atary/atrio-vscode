@@ -80,3 +80,41 @@ you" line gets its link style (views lane). **Filed, not taken:** the plan list'
 plan has no steps; a plan outside the folder linked with `../`; a lane state cut from prose not marked *inferred*.
 
 **Not checked by the reviewer:** a real VS Code window and the integration suite; both run on the merged 0.3.0.
+
+## The data lane (`design/0.3.0-data`): FAIL, then PASS-WITH-MINORS
+
+A fresh reviewer read items A1 to A4, the base review's fixes and the Definitions fix, ran the suites and ran the
+readers on ATRIO's own board and on inputs built to break the fold.
+
+**First verdict, FAIL at 24f34b7.**
+
+| Must fix | Fixed by |
+|---|---|
+| A sentence that itself named the brief was folded into the brief's card even when it asked something else, so a real question hid behind **Also in** and the count was one short. | Fold only on a word match with the decision (6d7c4e1). |
+| A lane state cut at its length limit left a cut path ("board/reviews/is…") that read as "in review": on ATRIO's board brief `atrio-20261216-2` and eleven of its cards showed a false stage. | A token ending in "…" is a path (354f400); all cards match the base again. |
+
+Should fix, all done: ATRIO's lane-line form "`issue/...`, backlog item 83" ties the lane to the item (d503471); a
+backticked placeholder as a glossary term keeps it (562379e); a finished foreground sub-agent no longer reads as
+supervising (2ac0cdd); a placeholder in a state line keeps its brackets (7d851d1).
+
+**Re-review, PASS-WITH-MINORS at 7d851d1**, with one should-fix on a rule the TL had accepted: a sentence naming the
+brief and asking something new without "?" or "whether" still folded. The TL turned the rule round so it fails safe:
+a pointer folds only when it says nothing but "a question waits" (21631db), and an ask after the pointer clause is
+listed too (see the commit that follows it).
+
+## The views lane (`design/0.3.0-views`): PASS-WITH-MINORS
+
+A fresh reviewer read items A5 to A9 with a DOM probe of its own and adversarial record text: no markup node reached
+the page; the counts agree across sidebar, CEO page and tooltip; no Message control where a role has no window, and
+the controller refuses it too.
+
+| Should fix | Outcome |
+|---|---|
+| The joined ": - a - b" list form split date ranges, code and trailing prose into false items. | Dropped (3321865): only lists written one item per line render. |
+| A list in line form ran on past its end, taking a closing paragraph or a second heading into the last item. | Fixed (4bbaf12). |
+| The guard's state was colour-only and hover-only. | A word ("Role guard on") and keyboard focus (6db448c). |
+
+Nice to have, taken: a malformed **Also in** entry is skipped (1e88227); a quoted path with a space is hidden whole
+(1532959). **Re-check, PASS-WITH-MINORS at 1532959**, with one condition on the plan: the list renderer draws nothing
+on today's records, whose line breaks the data layer folds. The TL kept it and recorded why in the plan. The host test
+that failed once in the worker's run did not fail in eighteen runs on the head and the base; its 400 ms wait is filed.

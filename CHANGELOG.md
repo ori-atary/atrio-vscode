@@ -1,6 +1,54 @@
 # Changelog
 
-## 0.2.2 (unreleased, experimental)
+## 0.3.0 (experimental)
+
+The panel says only true things. A senior UI/UX review of 0.2.1 found the Needs you count wrong in both directions,
+words that talk about you rather than to you, and roles marked idle while their workers ran. This release fixes those,
+and folds in the Board and timeline work that was 0.2.2. The plan, with what was taken from the review, what was
+changed and what was held back, is `docs/plans/2026-12-18-ux-review-0.2.1.md`.
+
+**Install it from a VS Code window that holds no role panels, or after the roles have saved:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
+### Needs you counts what waits on you, once
+
+- **Two groups, each counted.** **Decisions** (with the answer box) and **Your next steps** (the board page's "Next for
+  the CEO", no answer box), in the sidebar, the CEO page and the status bar tooltip. The headline names both, such as
+  "0 decisions · 3 next steps". "Nothing waiting on you" shows only when both are empty. On ATRIO's own board this
+  reads 0 decisions and 3 next steps, matching `board/BOARD.md`.
+- **One ask, one card.** A line of the CTO's state that asks the same question as a brief's decision is no longer a
+  second card: it is folded into the brief's card, which shows it under **Also in** with a link to its line. It folds
+  only when its bullet names the brief and its words match the decision, or when it says nothing but "a question
+  waits"; anything else stays its own item, so a duplicate can show but an ask is never hidden. On the sample project
+  Needs you is 2, not 3.
+- **Inferred asks read as summaries.** An item read from the CTO's state borrows the named brief's feature and effect,
+  and its options when it matches one of the brief's decisions. With no reason given, **So what** reads *Not given*.
+- **Spoken to you.** Inside the waiting phrase the panel matched ("waits for him", "his go"), an inferred question reads
+  "you" and "your". The record's own words, under Details, are shown as written.
+
+### Words that agree with the screen
+
+- A role whose window is quiet while its workers or reviewers run reads **supervising 1 worker, 1 reviewer**, not
+  idle. A finished sub-agent no longer counts as running.
+- The role guard is a dot with its state in a word (**Role guard on**, **partly set**, **off**); the detail is in its
+  hover and reachable by keyboard. A role's model is in its hover.
+- In flight shows the brief's title first, its id muted after. Lane lines drop worktree folders and machine paths.
+- With no seat on this machine, the status bar is one item, "ATRIO · no seats on this machine", not dashes. A role
+  that cannot take a message shows no message box. A timeline with nothing dated says so in one sentence.
+- Help's platform line says what the README says, and **Ask for help** is its main button.
+
+### Records read as written
+
+- A brief's **Definitions** list is read one term per item. Before, ATRIO's own list became one term, "Charter",
+  holding all the others.
+- A placeholder in code (`` `<board>/CHARTER.md` ``) keeps its brackets.
+- A lane numbered for a brief ("Lane 2", meaning brief 2) is no longer taken for backlog item 2, and another brief's
+  lane named in passing ("Lane P (brief 2) rebases onto it") is no longer this brief's lane. A lane's own line that says
+  "backlog item 83" ties it to that item.
+- A state cut short at its length limit no longer reads as "in review" because of a cut path; "blocked/held" is no
+  longer blanked.
+
+### From the 0.2.2 work, now part of 0.3.0
 
 The Board and the timeline read what ATRIO already keeps for its own work, and nothing more: the roles add no record
 for the panel (ATRIO's decision `board/decisions/2026-12-18-tools-read-what-atrio-keeps.md`).
@@ -15,8 +63,6 @@ for the panel (ATRIO's decision `board/decisions/2026-12-18-tools-read-what-atri
 - **The plan in hours.** With no setting, the timeline reads `board/roadmap/plan.json` when the project keeps one. A
   plan in hours of work is listed below the days in its own order, with no date on any step: the panel never turns
   hours into dates.
-- **Next for the CEO.** The CEO page lists the board page's "Next for the CEO" under Waiting on you, with no answer box,
-  and the sidebar shows its first line when nothing waits on an answer.
 - A path in a state line ("board/reviews/...") no longer reads as a review running.
 
 ## 0.2.1 (unreleased, experimental)
