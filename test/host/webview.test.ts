@@ -739,6 +739,26 @@ suite('webview pages', () => {
     assert.strictEqual(t.dom.window.document.querySelector('.legend'), null);
   });
 
+  test('a list in record text renders as list items, each set as text', () => {
+    const d = JSON.parse(JSON.stringify(mainData));
+    // The reader joins a glossary entry's lines, so the Charter's bullets arrive after a colon.
+    d.glossary = [{ term: 'Charter', meaning: 'The one page every role is built from: - the goals - the users ' + hostile + ' - the limits', src: { file: 'board/GLOSSARY.md', line: 3 } },
+      { term: 'Gauge', meaning: 'How full a role\'s context window is - against its line.', src: { file: 'board/GLOSSARY.md', line: 4 } }];
+    d.needs[0].detail = 'Options:\n- With the reviews\n- The briefs only\n1 more line';
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    const dd = doc.querySelectorAll('.glossary dd');
+    assert.deepStrictEqual([...dd[0].querySelectorAll('ul.rec-list li')].map((li) => li.textContent), ['the goals', 'the users ' + hostile, 'the limits']);
+    assert.match(dd[0].firstChild?.textContent ?? '', /^The one page every role is built from:$/);
+    assert.strictEqual(doc.querySelectorAll('#app img').length, 0, 'an item is text, never markup');
+    assert.strictEqual(dd[1].querySelector('ul'), null, 'a dash in a sentence is not a list');
+    button(p, 'Details').click();
+    const det = doc.querySelector('.xdetails') as HTMLElement;
+    assert.deepStrictEqual([...det.querySelectorAll('ul.rec-list li')].map((li) => li.textContent), ['With the reviews', 'The briefs only 1 more line']);
+  });
+
   test('preview pages, when asked for', function () {
     const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {

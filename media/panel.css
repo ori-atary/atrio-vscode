@@ -277,3 +277,7 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .dot.guard-part { background: var(--warn); }
 .dot.guard-off { background: transparent; border: 1px solid var(--muted); box-sizing: border-box; }
 .item .id.muted { color: var(--muted); }
+
+/* A Markdown list in a record's text, drawn as a list. */
+.rec-list { margin: 2px 0 2px 1.2em; padding: 0; }
+.rec-list li { margin: 1px 0; }

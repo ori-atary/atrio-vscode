@@ -283,7 +283,7 @@ function needsCounts(d) {
 
 /** Your next steps: each line as the record writes it, with its source; no answer box, since nothing is asked yet. */
 function nextStepsList(items, cls) {
-  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap' }, x.text, ' ', srcLink(x.src, 'source'))));
+  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap' }, withLists(x.text), ' ', srcLink(x.src, 'source'))));
 }
 
 /** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
@@ -442,6 +442,56 @@ function withTerms(text, glossary) {
 }
 
 /**
+ * A record's text with its Markdown list drawn as a list, every part still set as text. The list is the record's
+ * own: items on their own lines ("- a", "* b", "1. c"), or, where the reader joined the lines, items after a colon
+ * (": - a - b", ": 1. a 2. b"). Two items at least; anything else is the text as it was. `inline` marks each part
+ * (the glossary's terms); by default the text goes in as it is.
+ */
+function withLists(text, inline) {
+  const t = String(text || '');
+  const mark = inline || ((x) => x);
+  const ITEM = /^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+/;
+  let intro = null;
+  let items = null;
+  let ordered = false;
+  const ls = t.split(/\r?\n/);
+  if (ls.filter((l) => ITEM.test(l)).length >= 2) {
+    const at = ls.findIndex((l) => ITEM.test(l));
+    intro = ls.slice(0, at).join(' ').trim();
+    items = [];
+    for (const l of ls.slice(at)) {
+      if (ITEM.test(l)) {
+        items.push(l.replace(ITEM, ''));
+      } else if (l.trim() && items.length) {
+        items[items.length - 1] += ' ' + l.trim();
+      }
+    }
+    ordered = /^\s*\d/.test(ls[at]);
+  } else {
+    const bullets = /^([\s\S]*?:)\s+[-*\u2022]\s+(\S[\s\S]*)$/.exec(t);
+    const numbers = /^([\s\S]*?:)\s+1[.)]\s+(\S[\s\S]*)$/.exec(t);
+    if (bullets) {
+      const parts = bullets[2].split(/\s+[-*\u2022]\s+(?=\S)/);
+      if (parts.length >= 2) {
+        intro = bullets[1];
+        items = parts;
+      }
+    } else if (numbers) {
+      const parts = numbers[2].split(/\s+\d{1,2}[.)]\s+(?=\S)/);
+      if (parts.length >= 2) {
+        intro = numbers[1];
+        items = parts;
+        ordered = true;
+      }
+    }
+  }
+  if (!items) {
+    return mark(t);
+  }
+  return [intro ? mark(intro) : null, h(ordered ? 'ol' : 'ul', { class: 'rec-list' }, items.map((x) => h('li', {}, mark(x.trim()))))];
+}
+
+/**
  * One decision waiting on the CEO, as an executive summary: the feature and its effect on top, then What, So what
  * and Now what (the options, his own words, and Grill me first when that is on). The record's full text, the source
  * and any caveat fold away under Details. A part cut from free words, not read from a labelled field, is marked.
@@ -539,8 +589,8 @@ function needCard(n, d, store, opts) {
   return h('div', { class: 'card ask exec', 'data-need': n.id },
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
-    row('What', [withTerms(sm.what, g), mark('what')]),
-    sm.soWhat ? row('So what', [withTerms(sm.soWhat, g), mark('soWhat')])
+    row('What', [withLists(sm.what, (x) => withTerms(x, g)), mark('what')]),
+    sm.soWhat ? row('So what', [withLists(sm.soWhat, (x) => withTerms(x, g)), mark('soWhat')])
       : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
       : null,
     row('Now what', nowWhat),
@@ -549,8 +599,8 @@ function needCard(n, d, store, opts) {
       h('button', { class: 'link small', 'aria-expanded': open ? 'true' : 'false', onclick: toggle }, open ? 'Hide details' : 'Details'),
       srcLink(n.src)),
     open ? h('div', { class: 'xdetails' },
-      h('div', { class: 'note wrap' }, n.question),
-      n.detail ? h('div', { class: 'note wrap' }, n.detail) : null,
+      h('div', { class: 'note wrap' }, withLists(n.question)),
+      n.detail ? h('div', { class: 'note wrap' }, withLists(n.detail)) : null,
       sm.feature ? h('div', { class: 'note' }, 'Feature and effect: brief ' + sm.feature.briefId + ', ', srcLink(sm.feature.src)) : null,
       n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
       (sm.derived || []).length ? h('div', { class: 'note' }, 'Parts marked * are cut from the record\'s own words: ATRIO 2.6 has no labelled field for them.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);

@@ -621,7 +621,7 @@ function glossaryPart(page) {
     page.appendChild(h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.'));
     return;
   }
-  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, t.meaning, ' ', srcLink(t.src))])));
+  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))])));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
