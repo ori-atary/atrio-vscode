@@ -705,7 +705,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           fold(card);
           continue;
         }
-        const q = toYou(asQuestion(plain(sentence, 280)));
+        const q = toYou(asQuestion(clip(sentence, 280)));
         const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
         if (brief && match >= 0) {
           // The brief's own decision gives the options the line does not.
@@ -715,13 +715,21 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           summary.recommendation = own.recommendation;
           summary.soWhatMissing = !summary.soWhat;
         }
-        if (add({ id: `cto:${item.line}:${n}`, question: q, detail: plain(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
+        if (add({ id: `cto:${item.line}:${n}`, question: q, detail: clip(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
           n++;
         }
       }
     }
   }
   return out;
+}
+
+/**
+ * Cut text that is plain already (a state file's lines are made plain when read). A second plain() would read a
+ * placeholder kept from code, such as "<root>/install.py", as a tag and drop it.
+ */
+function clip(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
 }
 
 function namesId(text: string, id: string): boolean {

@@ -7,7 +7,6 @@
 // record asks the CEO something and gives no reason, the summary says so (`soWhatMissing`) instead of filling it in.
 
 import { BriefView, NeedSummary } from './types';
-import { plain } from './markdown';
 
 const OPEN_WORDS = /^(which|what|how|when|where|who|whom|whose|why)\b/i;
 
@@ -159,7 +158,7 @@ export function summarise(
   return {
     feature,
     what,
-    soWhat: soWhat ? cap(cut(plain(soWhat, 600), 320)) : undefined,
+    soWhat: soWhat ? cap(cut(soWhat.replace(/\s+/g, ' '), 320)) : undefined,
     soWhatMissing,
     options,
     recommendation,

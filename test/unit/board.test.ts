@@ -182,6 +182,14 @@ suite('board records in ATRIO 2.6 template form', () => {
     ]);
   });
 
+  test('a placeholder in code in a state line keeps its brackets in the question, the record\'s words and the summary', async () => {
+    put('board/state/tl-x.md', '# State\n\n## Work in flight\n- The installer at `<root>/install.py` waits for his go, because the old one breaks `<root>/skills/`.\n');
+    const needs = await readNeeds(root, [], await readStateFile(root, 'tl-x'));
+    assert.strictEqual(needs[0].question, 'The installer at <root>/install.py waits for your go, because the old one breaks <root>/skills/.');
+    assert.strictEqual(needs[0].detail, 'The installer at <root>/install.py waits for his go, because the old one breaks <root>/skills/.');
+    assert.match(needs[0].summary?.what ?? '', /<root>\/install\.py/);
+  });
+
   test('a lane file that lists no lanes: a lane of another brief named in its prose is not one of its lanes', async () => {
     put('board/briefs/ll-5.md', '---\nid: ll-5\nkind: brief\n---\n# Brief ll-5: the yearly view\n');
     put('board/briefs/ll-5/lanes.md', '# Lanes of brief ll-5\n\n## Lane states\n- A: built, review running.\n- A merged. Lane P of brief 2 rebases onto it before it merges.\n- Lane Q (brief 3) waits for it too.\n');
