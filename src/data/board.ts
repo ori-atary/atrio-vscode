@@ -678,13 +678,12 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
         // A sentence about a brief whose question is listed from the brief itself: when it asks that question (the words
         // match), it folds into that card. When it only points at it ("one question waits for the CEO"), it folds into
-        // the brief's first card. When it asks a question of its own ("whether we double the budget"), it is listed.
+        // the brief's first card. Anything else ("the CEO decides which cloud vendor we pay") is listed: fail safe.
         const repeated = briefs.find((b) => asked.includes(b.id) && namesId(sentence, b.id));
         if (repeated) {
           const list = cards.get(repeated.id) ?? [];
           const m = askMatch(repeated);
-          const asksOwn = m < 0 && /\?|\bwhether\b/i.test(sentence);
-          if (!asksOwn) {
+          if (m >= 0 || pointsOnly(sentence, repeated.id)) {
             const card = m >= 0 ? list[m] : list.find((c) => c);
             if (card) {
               fold(card);
@@ -730,6 +729,20 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
  */
 function clip(s: string, max: number): string {
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
+}
+
+/** Words that say a question exists without saying what it is. */
+const GENERIC = new Set(['question', 'decision', 'ask', 'brief']);
+
+/**
+ * A sentence only points at a brief's question ("one question waits for the CEO") when its clause that waits on the
+ * CEO, without the brief's id, the waiting phrase and stop words, has nothing left but generic words. Any word of
+ * content left over may be an ask of its own, so the sentence is listed rather than hidden.
+ */
+function pointsOnly(sentence: string, id: string): boolean {
+  const clause = clauses(sentence).find((c) => CEO_WAIT.test(c)) ?? sentence;
+  const rest = clause.replace(new RegExp(escapeRe(id), 'gi'), ' ').replace(CEO_WAIT, ' ');
+  return [...keyWords(rest)].every((w) => GENERIC.has(w));
 }
 
 function namesId(text: string, id: string): boolean {

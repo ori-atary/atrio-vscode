@@ -210,12 +210,28 @@ suite('board records in ATRIO 2.6 template form', () => {
     assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
     const twice = await readNeeds(root, briefs, {
       file: 'board/state/cto.md',
-      inFlight: [{ text: 'll-2 waits for the CEO. The CEO decides ll-2 by Friday.', line: 6 }],
+      inFlight: [{ text: 'll-2 waits for the CEO. The ll-2 decision still waits on the CEO.', line: 6 }],
       received: [],
       openChecklist: [],
     });
     assert.deepStrictEqual(twice.map((n) => n.id), ['brief:ll-2']);
     assert.deepStrictEqual(twice[0].alsoIn, [{ file: 'board/state/cto.md', line: 6 }]);
+  });
+
+  test('a sentence naming a brief folds as a pointer only when nothing but generic words is left; else it is listed', async () => {
+    const needs = await readNeeds(root, await readBriefs(root), {
+      file: 'board/state/cto.md',
+      inFlight: [
+        { text: 'll-2: one question waits for the CEO.', line: 4 },
+        { text: 'll-2: the CEO decides which cloud vendor we pay.', line: 5 },
+        { text: 'll-2 needs the CEO to approve a second reviewer.', line: 6 },
+        { text: 'll-2: Open for the CEO: whether we double the cloud budget.', line: 7 },
+      ],
+      received: [],
+      openChecklist: [],
+    });
+    assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 4 }]);
+    assert.deepStrictEqual(needs.slice(1).map((n) => [n.src.line, n.inferred]), [[5, true], [6, true], [7, true]]);
   });
 
   test('the window size says what a percent is a percent of, and where the number came from', () => {
