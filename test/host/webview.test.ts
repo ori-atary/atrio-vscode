@@ -8,7 +8,7 @@ import * as path from 'path';
 import { JSDOM } from 'jsdom';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { cleanup, makeMachine, makeProject, tmp } from '../helpers';
-import { needsLine } from '../../src/views/statusBar';
+import { needsLine, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
 import { readSettings } from '../../src/settings';
 
@@ -651,6 +651,56 @@ suite('webview pages', () => {
     (line.querySelector('button') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [{ type: 'open', src: { file: 'board/state/cto.md', line: 14 } }]);
     assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('wording: the guard is a dot with its sentence on hover; the model on hover; title first; no worktree paths; supervising from the counts', () => {
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    const tl = snap.roles.find((r: { seat: string }) => r.seat === 'tl');
+    tl.activity = 'supervising';
+    tl.transcript.model = 'claude-opus-test';
+    tl.transcript.subAgents = [
+      { id: 'a', kind: 'worker', title: 'Lane E1', background: true, src: { file: 'x' } },
+      { id: 'b', kind: 'reviewer', title: 'Review E1', background: true, src: { file: 'x' } },
+    ];
+    snap.guard = { hookInSettings: true, interpreterSet: false, src: { file: '.claude/settings.json' } };
+    const view = toView(snap, [], readSettings());
+    assert.strictEqual(view.roles.find((r) => r.seat === 'tl')?.activityLabel, 'supervising 1 worker, 1 reviewer');
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: view });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    // The guard: a dot and two words; the sentence, with the file, only on hover.
+    const guard = doc.querySelector('.foot .guard') as HTMLElement;
+    assert.ok(guard.querySelector('.dot.guard-part'), 'a part-set dot');
+    assert.strictEqual(guard.textContent?.trim(), 'Role guard');
+    assert.strictEqual(guard.getAttribute('title'), 'Role guard: the hook is set in .claude/settings.json, but ATRIO_PY is not set in the local settings.');
+    assert.ok(!(doc.querySelector('.foot')?.textContent ?? '').includes('settings.json'), 'no file name on the line');
+    // The model only on hover.
+    const role = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    assert.ok(!(role.textContent ?? '').includes('claude-opus-test'), 'no model on the line');
+    assert.match(role.getAttribute('title') ?? '', /Model: claude-opus-test/);
+    assert.ok((role.textContent ?? '').includes('supervising 1 worker, 1 reviewer'), role.textContent ?? '');
+    // In flight: the title first, the id muted after, and no worktree path in a lane line.
+    const fl = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('In flight')) as HTMLElement;
+    const first = fl.querySelector('.item .ellipsis') as HTMLElement;
+    assert.ok(first.lastElementChild?.classList.contains('muted') && first.lastElementChild.classList.contains('id'), first.innerHTML);
+    assert.ok(!(first.firstChild?.textContent ?? '').match(/^\d{8}-\d/), 'the title comes first');
+    assert.ok(!/worktrees/.test(fl.textContent ?? ''), fl.textContent ?? '');
+    const raw = JSON.parse(JSON.stringify(view));
+    raw.inFlight[0].state = 'Lane E1 started in `.worktrees/demo-20261215-1-export`.';
+    raw.inFlight[0].lanes = [{ name: 'E2', state: 'merged at D:\\tmp\\wt\\views; see /cto/22' }];
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: raw });
+    const item = q.dom.window.document.querySelector('.item') as HTMLElement;
+    assert.strictEqual(item.querySelector('.small.muted')?.textContent, 'Lane E1 started.');
+    assert.strictEqual(item.querySelector('.lanes-line')?.textContent, 'E2: merged; see /cto/22');
+    assert.match(item.querySelector('.lanes-line')?.getAttribute('title') ?? '', /D:\\tmp/, 'the hover keeps the line whole');
+    // The map's node and the status bar's hover say it the same way.
+    const m = page('main.js');
+    m.send({ type: 'data', data: view, tab: 'map' });
+    assert.match(m.dom.window.document.querySelector('svg')?.textContent ?? '', /supervising 1 worker, 1 reviewer/);
+    assert.match(statusTooltip(snap).value, /Team Lead: supervising 1 worker, 1 reviewer/);
+    assert.deepStrictEqual(m.errors, []);
   });
 
   test('preview pages, when asked for', function () {

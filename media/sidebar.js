@@ -113,17 +113,17 @@ function draw(d) {
     const open = !!ui.open['role:' + r.seat];
     const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt));
     const showBtns = near || !!ui.open['btns:' + r.seat];
-    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + r.activity + (r.status ? '. ' + r.status : '') },
+    // The model goes in the hover: it is how the role runs, not what it is doing.
+    org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.model ? '\nModel: ' + r.model : '') },
       h('div', { class: 'row' },
-        h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: r.activity }),
+        h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
         h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),
-        seated ? pctSpan(r) : h('span', { class: 'muted small' }, r.activity)),
+        seated ? pctSpan(r) : h('span', { class: 'muted small' }, activityWord(r))),
       r.session ? gaugeBar(r) : null,
       pastLine(r),
       r.session ? h('div', { class: 'small' },
-        h('span', { class: 'muted' }, r.activity), r.status ? ' \u00b7 ' : null,
-        h('span', { class: 'wrap' }, r.status || ''),
-        r.model ? h('span', { class: 'muted' }, ' \u00b7 ' + r.model) : null) : null,
+        h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
+        h('span', { class: 'wrap' }, r.status || '')) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
       subs ? h('div', { class: 'small' }, h('button', { class: 'link', onclick: () => toggle('role:' + r.seat) }, subs)) : null,
       open ? subAgentList(r) : null,
@@ -147,10 +147,11 @@ function draw(d) {
   for (const b of d.inFlight.slice(0, TOP)) {
     fl.appendChild(h('div', { class: 'item', title: b.title + (b.boardKey ? '\nOpens it on the Board' : ''), ...pressable(() => (b.boardKey ? post({ type: 'openTab', tab: 'board', focus: b.boardKey }) : post({ type: 'open', src: b.src })), b.id + ': ' + b.title) },
       h('div', { class: 'grow' },
-        h('div', { class: 'ellipsis' }, h('span', { class: 'id', title: b.id }, shortId(b.id)), ' \u00b7 ', b.title),
-        h('div', { class: 'small muted ellipsis', title: b.state }, b.state),
-        b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
-          b.lanes.map((l) => l.name + (l.state ? ': ' + l.state : '')).join(' \u00b7 ')) : null)));
+        // The brief's title first, its id muted after; lane lines without worktree or machine paths.
+        h('div', { class: 'ellipsis' }, b.title, ' ', h('span', { class: 'id muted', title: b.id }, shortId(b.id))),
+        h('div', { class: 'small muted ellipsis', title: b.state }, noPaths(b.state)),
+        b.lanes && b.lanes.length ? h('div', { class: 'small ellipsis lanes-line', title: b.lanes.map((l) => l.name + ': ' + l.state).join('\n') },
+          b.lanes.map((l) => l.name + (l.state ? ': ' + noPaths(l.state) : '')).join(' \u00b7 ')) : null)));
   }
   app.appendChild(fl);
 
@@ -171,7 +172,7 @@ function draw(d) {
   // Footer
   const foot = h('div', { class: 'foot' });
   if (d.guard) {
-    foot.appendChild(h('div', {}, d.guard.hookInSettings ? 'Role guard: hook set in ' + d.guard.src.file + (d.guard.interpreterSet ? '' : ' (ATRIO_PY not set locally)') : 'Role guard: no hook in the project settings'));
+    foot.appendChild(h('div', {}, guardDot(d.guard)));
   }
   foot.appendChild(h('div', {}, h('button', { class: 'link', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'CEO page'), d.ceoPage ? null : h('span', {}, ' (none on record)')));
   for (const w of d.warnings) {

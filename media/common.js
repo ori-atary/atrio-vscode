@@ -125,6 +125,7 @@ function ago(ms, now) {
 
 const ACTIVITY_CLASS = {
   working: 'working',
+  supervising: 'working',
   idle: 'idle',
   'handed over': 'handed',
   booting: 'handed',
@@ -132,6 +133,39 @@ const ACTIVITY_CLASS = {
   'no reading': '',
   'no seat': '',
 };
+
+/** The activity in words: "supervising 1 worker, 1 reviewer" where the view model words it, else the activity. */
+function activityWord(r) {
+  return r.activityLabel || r.activity;
+}
+
+/**
+ * Lane lines without machine paths: a worktree folder or an absolute path ("started in .worktrees/x-export",
+ * "D:\tmp\..."), with the "in" or "at" before it, is left out. The record's link and the hover keep the line whole.
+ */
+const PATH_TOKEN = '`?(?:[A-Za-z]:[\\\\/]|/(?:tmp|home|Users|mnt|var|private|srv|opt)/|[\\w.-]*worktrees?[\\\\/])[^\\s`,;)]*`?';
+function noPaths(text) {
+  return String(text || '')
+    .replace(new RegExp('\\s+(?:in|at|under|from|into)\\s+' + PATH_TOKEN, 'gi'), '')
+    .replace(new RegExp('(^|[\\s(])' + PATH_TOKEN, 'g'), '$1')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\s+([,.;:)])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * The role guard as a small status dot, its sentence on hover: set (the hook and ATRIO_PY), part set (the hook
+ * without ATRIO_PY in the local settings), or not set.
+ */
+function guardDot(g) {
+  const state = !g.hookInSettings ? 'off' : g.interpreterSet ? 'on' : 'part';
+  const sentence = !g.hookInSettings
+    ? 'Role guard: no hook is set in the project settings.'
+    : 'Role guard: the hook is set in ' + g.src.file + (g.interpreterSet ? '.' : ', but ATRIO_PY is not set in the local settings.');
+  return h('span', { class: 'guard', title: sentence },
+    h('span', { class: 'dot guard-' + state, role: 'img', 'aria-label': sentence }), ' Role guard');
+}
 
 function pctClass(r) {
   if (r.pct === null || r.pct === undefined) {

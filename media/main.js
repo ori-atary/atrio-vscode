@@ -227,7 +227,7 @@ function nodeState(id) {
     if (!r) {
       return { cls: '', sub: '' };
     }
-    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (r.pct !== null && r.pct !== undefined ? r.pct + '% \u00b7 ' : '') + r.activity, role: r };
+    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (r.pct !== null && r.pct !== undefined ? r.pct + '% \u00b7 ' : '') + activityWord(r), role: r };
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
@@ -479,7 +479,7 @@ function rolePage(page, seat) {
     return;
   }
   page.appendChild(h('div', { class: 'row' },
-    h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || '') }),
+    h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
     h('h1', { class: 'grow' }, r.label),
     pctSpan(r)));
   if (r.session) {
@@ -489,7 +489,7 @@ function rolePage(page, seat) {
       page.appendChild(past);
     }
   }
-  page.appendChild(h('p', {}, h('span', { class: 'muted' }, r.activity + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
+  page.appendChild(h('p', {}, h('span', { class: 'muted' }, activityWord(r) + ' \u00b7 '), r.status || '', ' ', srcLink(r.statusSrc, 'source')));
   page.appendChild(roleButtons(r, data.settings, false));
   page.appendChild(h('div', { class: 'btns' },
     btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
@@ -729,7 +729,7 @@ function boardCard(c) {
   if (c.lanes && c.lanes.length) {
     box.appendChild(h('ul', { class: 'plain small lanes' }, c.lanes.map((l) =>
       h('li', { class: 'ellipsis', title: l.name + ': ' + l.state, ...pressable(() => post({ type: 'open', src: l.src }), 'Open the lane file at ' + l.name) },
-        h('span', { class: 'mono' }, laneLabel(l.name)), ' ', h('span', { class: 'muted' }, l.state)))));
+        h('span', { class: 'mono' }, laneLabel(l.name)), ' ', h('span', { class: 'muted' }, noPaths(l.state))))));
   }
   if (open) {
     const kv = h('div', { class: 'kv small' });

@@ -7,6 +7,7 @@ import { PanelModel } from '../model';
 import { RoleView, Snapshot } from '../data/types';
 import { readSettings } from '../settings';
 import { crossed, gaugeMarks, tokensText } from './gaugeLines';
+import { activityLabel } from './viewModel';
 
 export function roleText(r: RoleView, heavyWorkAt = 55): string {
   const short = r.kind === 'tl' ? (r.seat === 'tl' ? 'TL' : `TL ${r.seat.slice(3)}`) : r.label;
@@ -63,7 +64,7 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
     const pct = g && g.pct !== null ? `${g.pct}% (hand-over at ${r.handOffAt}%)` : 'no reading';
     const tokens = g ? tokensText(g.pct, g.usedTokens, g.capacity?.window) : undefined;
     const past = g ? crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew))?.past : undefined;
-    lines.push(`- ${r.label}: ${r.activity}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
+    lines.push(`- ${r.label}: ${activityLabel(r)}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
   }
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
