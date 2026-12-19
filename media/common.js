@@ -346,7 +346,7 @@ function subAgentCard(r, a, now) {
   }
   if (a.model || a.agentType) {
     rows.push(k('Model'), h('span', {},
-      a.model ? (a.modelFrom === 'meta' ? a.model + ' (as its call asked; its transcript names none yet)' : a.model) : 'not on record',
+      a.model ? (a.modelFrom === 'meta' ? 'model asked for: ' + a.model : a.model) : 'not on record',
       a.agentType ? h('span', { class: 'muted' }, ' \u00b7 ' + a.agentType) : null));
   }
   rows.push(k('Running for'), h('span', {}, a.startedAt ? spanText(now - a.startedAt) + ', since ' + clock(a.startedAt) : 'not on record'));
@@ -381,12 +381,13 @@ function contextPart(a) {
       h('span', { class: 'muted' }, '; no cap is declared (' + (c.capSrc ? 'no autoCompactWindow in ' + def : 'no definition ' + def + ' in the project') + ')'),
       c.capSrc ? [' ', srcLink(c.capSrc, 'definition')] : null);
   }
-  const pct = Math.min(100, Math.round((c.tokens / c.cap) * 1000) / 10);
-  const said = grouped(c.tokens) + ' of ' + grouped(c.cap) + ' tokens (' + Math.round(pct) + '%)';
+  // Tokens against the cap, no percent: the project declares no lines on this bar, so it has one neutral fill.
+  const fill = Math.min(100, Math.round((c.tokens / c.cap) * 1000) / 10);
+  const said = grouped(c.tokens) + ' of ' + grouped(c.cap) + ' tokens';
   return h('span', { class: 'subctx' },
     h('span', {}, said),
     h('div', { class: 'gauge subgauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(c.cap), 'aria-valuenow': String(c.tokens), 'aria-valuetext': said + ' of its backstop', title: said + ' of the backstop its definition declares (autoCompactWindow)' },
-      h('div', { class: 'fill' + (pct >= 90 ? ' over' : pct >= 75 ? ' soon' : ''), style: { width: pct + '%' } })),
+      h('div', { class: 'fill', style: { width: fill + '%' } })),
     h('span', { class: 'note' }, 'Backstop from ', srcLink(c.capSrc, c.capSrc.file.split('/').pop() + (c.capSrc.line ? ':' + c.capSrc.line : ''))));
 }
 
@@ -395,7 +396,7 @@ const HOW_WORDS = {
   failed: ['failed', 'Its end notification says failed.'],
   killed: ['killed', 'Its end notification says killed.'],
   stopped: ['stopped', 'Its end notification says stopped.'],
-  finished: ['finished', 'Its meta file says finished; no end notification for it is in the part of the transcript read.'],
+  finished: ['finished', 'Its end was recorded, but not how it ended.'],
 };
 
 /**

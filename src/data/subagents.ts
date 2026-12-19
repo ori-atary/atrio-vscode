@@ -35,7 +35,7 @@ export function baseName(p: string): string {
 }
 
 // A full path: a drive letter, a home or temporary folder, a UNC share, or a path that starts at ~.
-const FULL_PATH = /(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\/(?:tmp|home|Users|mnt|var|private|srv|opt|etc|usr|root|c|d)\/)[^\s'"`<>|,;)]*/g;
+const FULL_PATH = /(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\$\{?HOME\}?[\\/]|%USERPROFILE%[\\/]?|\/(?:tmp|home|Users|Volumes|workspace|mnt|var|private|srv|opt|etc|usr|root|c|d)\/)[^\s'"`<>|,;)]*/g;
 
 /** Text with every full path cut to its base name. */
 export function noFullPaths(text: string): string {
@@ -51,12 +51,42 @@ export function oneLine(text: string, n = STEP_CHARS): string {
   return t;
 }
 
-/** The last sentence of a text, in one line. */
+const COMMANDS = 'git|npm|npx|node|python3?|py|pip|bash|sh|zsh|pwsh|powershell|cmd|cd|rm|cp|mv|ls|cat|grep|rg|sed|awk|find|echo|curl|wget|make|yarn|pnpm|gh|docker|tsc|mocha|code|vsce';
+const AFTER_VERB = new RegExp(`\\b(?:with|ran|run|runs|running|using|via|executed?|called|typed)\\s+(?:${COMMANDS})\\b`, 'i');
+const STARTS_WITH = new RegExp(`^(?:${COMMANDS})\\s`);
+
+/**
+ * Whether a line still looks like a command or a path once the code is cut out: a command word after "with", "ran" and
+ * the like, or at its start; a word with a slash in it (a path, a branch such as issue/x, a ruling such as /cto/71: all
+ * dropped, better than one leaked); a flag such as --force or -x; an environment setting such as KEY=value.
+ */
+export function looksLikeCommand(s: string): boolean {
+  return AFTER_VERB.test(s) || STARTS_WITH.test(s) || /(^|[^\s])[\\/][^\s]|(^|\s)[\\/]\S/.test(s) || /(^|\s)--?[A-Za-z][\w-]*/.test(s) || /\b[A-Z_]{2,}=\S/.test(s);
+}
+
+/** A safe one-line text, or '' when it looks like a command or a path. */
+export function safeLine(text: string): string {
+  const t = oneLine(text);
+  return t && !looksLikeCommand(t) ? t : '';
+}
+
+/**
+ * The last sentence of a text that is safe to show, in one line: code blocks and code spans are dropped whole, and a
+ * sentence that still looks like a command or a path is passed over for the one before it. '' when none is safe.
+ */
 export function lastSentence(text: string): string {
-  const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  const last = (paras[paras.length - 1] ?? '').replace(/\s+/g, ' ');
-  const parts = last.split(/(?<=[.!?:])\s+(?=[A-Z0-9(])/).map((s) => s.trim()).filter(Boolean);
-  return oneLine(parts[parts.length - 1] ?? last);
+  const prose = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`?/g, ' ');
+  const parts = prose
+    .split(/\n\s*\n|(?<=[.!?:])\s+(?=[A-Z0-9(])|\n(?=\s*(?:[-*]|\d+[.)])\s)/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter((s) => /[A-Za-z]{2}/.test(s));
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const t = safeLine(parts[i]);
+    if (t) {
+      return t;
+    }
+  }
+  return '';
 }
 
 /**
@@ -69,7 +99,7 @@ export function toolStep(name: string, input: Record<string, unknown>): Omit<Sub
     case 'Bash':
     case 'PowerShell': {
       const d = str(input.description);
-      return { tool: name, text: d ? oneLine(d) : 'a command, with no description given' };
+      return { tool: name, text: d ? safeLine(d) : '' };
     }
     case 'Read':
     case 'Edit':
@@ -80,7 +110,7 @@ export function toolStep(name: string, input: Record<string, unknown>): Omit<Sub
     case 'Agent':
     case 'Task': {
       const d = str(input.description);
-      return { tool: name, text: d ? oneLine(d) : 'a sub-agent, with no description given' };
+      return { tool: name, text: d ? safeLine(d) : '' };
     }
     case 'Grep':
     case 'Glob':
@@ -133,6 +163,8 @@ export interface SubDetail {
 /** The model, the latest step and the context in use, from the tail of a sub-agent's own transcript. */
 export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
   const out: Omit<SubDetail, 'lastWrite'> = {};
+  let said: SubAgentStep | undefined;
+  let bare: SubAgentStep | undefined;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) {
       continue;
@@ -166,14 +198,24 @@ export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
         continue;
       }
       if (b.type === 'tool_use' && typeof b.name === 'string') {
-        out.step = { ...toolStep(b.name, isRecord(b.input) ? b.input : {}), at };
+        const st = { ...toolStep(b.name, isRecord(b.input) ? b.input : {}), at };
+        if (st.text) {
+          said = st;
+        }
+        bare = st;
       } else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
         const t = lastSentence(b.text);
         if (t) {
-          out.step = { text: t, at };
+          said = { text: t, at };
         }
       }
     }
+  }
+  // The last step that says something, with its own time: a call with no description of its own (a third of Bash
+  // calls) or a sentence that looks like a command says nothing safe. With none, the last tool's name and time alone.
+  const last = said ?? (bare ? { tool: bare.tool, text: '', at: bare.at } : undefined);
+  if (last) {
+    out.step = last;
   }
   return out;
 }

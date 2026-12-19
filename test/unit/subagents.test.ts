@@ -6,7 +6,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { briefFromPrompt, laneFromTitle, noFullPaths, parseSubTail, readCap, toolStep, usageTokens } from '../../src/data/subagents';
-import { MAX_ENDED, readTranscriptView } from '../../src/data/transcripts';
+import { MAX_ENDED, TAIL_BYTES, readTranscriptView, resetEndScans, scanEnds } from '../../src/data/transcripts';
 import { SubAgentCard, withLanes } from '../../src/views/viewModel';
 import { BoardCard } from '../../src/data/types';
 import { cleanup, tmp } from '../helpers';
@@ -17,7 +17,8 @@ suite('sub-agents', () => {
   test('a Bash step is its description, never its command; a file is its base name, never its path', () => {
     const bash = toolStep('Bash', { command: 'curl -H "Authorization: token-ABC" https://x.invalid && rm -rf /home/someone/work', description: 'Run the unit tests in D:\\work\\demo\\out' });
     assert.deepStrictEqual(bash, { tool: 'Bash', text: 'Run the unit tests in out' });
-    assert.strictEqual(toolStep('Bash', { command: 'ls /home/someone' }).text, 'a command, with no description given');
+    assert.strictEqual(toolStep('Bash', { command: 'ls /home/someone' }).text, '', 'no description: nothing to say but the tool');
+    assert.strictEqual(toolStep('Bash', { command: 'x', description: 'Push issue/demo-1 with --force' }).text, '', 'a description that reads as a command is not shown');
     for (const [tool, file] of [['Read', 'C:\\Users\\someone\\demo\\src\\a.ts'], ['Edit', '/home/someone/demo/src/a.ts'], ['Write', 'D:/demo/src/a.ts']]) {
       assert.deepStrictEqual(toolStep(tool, { file_path: file, content: 'SECRET body' }), { tool, text: 'a.ts' });
     }
@@ -25,6 +26,7 @@ suite('sub-agents', () => {
     assert.deepStrictEqual(toolStep('Grep', { pattern: 'password=.*', path: '/home/someone' }), { tool: 'Grep', text: 'searching the files' });
     assert.deepStrictEqual(toolStep('WebFetch', { url: 'https://example.invalid/a/b?q=secret' }), { tool: 'WebFetch', text: 'a page on example.invalid' });
     assert.strictEqual(noFullPaths('see /tmp/x/y.md and C:\\a\\b.txt.'), 'see y.md and b.txt.');
+    assert.strictEqual(noFullPaths('/Volumes/Work/a.md, /workspace/b.md, $HOME/c.md, ${HOME}/d.md, %USERPROFILE%\\e.md'), 'a.md, b.md, c.md, d.md, e.md');
   });
 
   test('the latest step is the last tool call or sentence, one line clipped at about 120 characters, with its time', () => {
@@ -43,6 +45,67 @@ suite('sub-agents', () => {
     assert.ok(d.step!.text.length <= 120, d.step!.text);
     assert.ok(d.step!.text.startsWith('Now the reviewer reads'), d.step!.text);
     assert.ok(!/someone|THINKING|COMMAND|secret/i.test(JSON.stringify(d)), JSON.stringify(d));
+  });
+
+  test('a step with nothing safe to say falls back to the last one that has, with its own time; else the tool alone', () => {
+    const at = (m: number) => new Date(Date.UTC(2026, 11, 15, 9, m)).toISOString();
+    const call = (m: number, name: string, input: object) => line({ type: 'assistant', timestamp: at(m), message: { content: [{ type: 'tool_use', name, input }] } });
+    const said = (m: number, text: string) => line({ type: 'assistant', timestamp: at(m), message: { content: [{ type: 'text', text }] } });
+    // An older call with a description, then one without: the older one, at its own time.
+    assert.deepStrictEqual(parseSubTail(call(1, 'Bash', { command: 'npm test', description: 'Run the tests' }) + call(2, 'Bash', { command: 'git status' })).step, { tool: 'Bash', text: 'Run the tests', at: Date.parse(at(1)) });
+    // Only calls with nothing to say: the last tool's name and time.
+    assert.deepStrictEqual(parseSubTail(call(1, 'Bash', { command: 'a' }) + call(2, 'Bash', { command: 'b' })).step, { tool: 'Bash', text: '', at: Date.parse(at(2)) });
+    // A sentence that carries a command is passed over for the safe one before it; code spans go whole.
+    const s = parseSubTail(said(3, 'The lane is built and its tests pass. The branch is ready, so I pushed with git push origin issue/demo-20261215-1-export.')).step;
+    assert.deepStrictEqual(s, { text: 'The lane is built and its tests pass.', at: Date.parse(at(3)) });
+    assert.deepStrictEqual(parseSubTail(said(3, 'Pushed it with `git push origin issue/x --force` just now.')).step, { text: 'Pushed it with just now.', at: Date.parse(at(3)) });
+    for (const bad of ['Ran npm run build for it.', 'Now run --watch on it.', 'Committed on design/0.4.0-agents.', 'Set ATRIO_PY=python and went on.', 'git rebase main']) {
+      assert.strictEqual(parseSubTail(call(1, 'Read', { file_path: '/home/someone/a.ts' }) + said(2, bad)).step?.text, 'a.ts', bad);
+    }
+  });
+
+  test('an end notification that has left the tail is still found, and one added later; a replaced file starts again', async () => {
+    const dir = tmp('endscan');
+    try {
+      resetEndScans();
+      const file = path.join(dir, 'tl.jsonl');
+      const subs = path.join(dir, 'tl', 'subagents');
+      fs.mkdirSync(subs, { recursive: true });
+      const now = Date.parse('2026-12-15T10:00:00Z');
+      const note = (id: string, status: string, minAgo: number) =>
+        line({ type: 'user', timestamp: new Date(now - minAgo * 60_000).toISOString(), message: { role: 'user', content: `<task-notification> <task-id>${id}</task-id> <tool-use-id>toolu_${id}</tool-use-id> <status>${status}</status> </task-notification>` } });
+      const filler = line({ type: 'assistant', timestamp: new Date(now - 20 * 60_000).toISOString(), message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } });
+      // The notification, then more than the tail of later lines.
+      fs.writeFileSync(file, note('old', 'failed', 30) + filler.repeat(Math.ceil((TAIL_BYTES * 1.5) / filler.length)));
+      for (const [id, minAgo] of [['old', 30], ['new', 10]] as const) {
+        fs.writeFileSync(path.join(subs, `agent-${id}.jsonl`), line({ type: 'user', isSidechain: true, timestamp: new Date(now - 40 * 60_000).toISOString(), message: { role: 'user', content: 'go' } }));
+        fs.writeFileSync(path.join(subs, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'demo-worker', description: `Lane ${id} worker`, toolUseId: `toolu_${id}`, requestShape: 'background', finished: true }));
+        const t = new Date(now - minAgo * 60_000);
+        fs.utimesSync(path.join(subs, `agent-${id}.jsonl`), t, t);
+      }
+      const read = async () => (await readTranscriptView(file, { now, activeMinutes: 5, dayStart: now - 3600_000 })).endedToday?.map((a) => [a.title, a.how]);
+      assert.deepStrictEqual(await read(), [['Lane new worker', 'finished'], ['Lane old worker', 'failed']], 'beyond the tail, found by the first scan');
+      // A later notification, written after the tail has moved on: the next read scans only what was added.
+      fs.appendFileSync(file, note('new', 'killed', 9) + filler.repeat(Math.ceil((TAIL_BYTES * 1.5) / filler.length)));
+      assert.deepStrictEqual(await read(), [['Lane new worker', 'killed'], ['Lane old worker', 'failed']]);
+      // A line still being written is read whole the next time.
+      const half = note('late', 'stopped', 8);
+      fs.appendFileSync(file, half.slice(0, 40));
+      assert.ok(!(await scanEnds(file)).has('late'));
+      fs.appendFileSync(file, half.slice(40));
+      assert.strictEqual((await scanEnds(file)).get('late')?.status, 'stopped');
+      // A busy window's notification is queued first (a queue-operation line): the end counts from there.
+      fs.appendFileSync(file, line({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date(now - 7 * 60_000).toISOString(), content: '<task-notification>\n<task-id>q1</task-id>\n<tool-use-id>toolu_q1</tool-use-id>\n<status>failed</status>\n</task-notification>' }));
+      assert.strictEqual((await scanEnds(file)).get('toolu_q1')?.status, 'failed');
+      const tail = (await import('../../src/data/transcripts')).parseLines(fs.readFileSync(file, 'utf8').split('\n').slice(-3).join('\n'));
+      assert.strictEqual(tail.endStatus.get('q1'), 'failed', 'and in the tail read');
+      // The file replaced by a shorter one: what was found in the old one goes.
+      fs.writeFileSync(file, note('other', 'completed', 5));
+      const ends = await scanEnds(file);
+      assert.deepStrictEqual([...ends.keys()].sort(), ['other', 'toolu_other']);
+    } finally {
+      cleanup(dir);
+    }
   });
 
   test('usage: input, cache read and cache written add up; nothing is no usage', () => {

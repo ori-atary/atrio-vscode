@@ -311,3 +311,4 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .subrow-main[role=button] { cursor: pointer; }
 .subrow-main[role=button]:hover { background: var(--hover); }
 .sub-open { color: var(--acc); }
+.gauge.subgauge .fill { background: var(--muted); }

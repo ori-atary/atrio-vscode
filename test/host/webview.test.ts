@@ -842,9 +842,11 @@ suite('webview pages', () => {
     const cards = [...sec.querySelectorAll('article.subcard')] as HTMLElement[];
     assert.deepStrictEqual(cards.map((c) => c.getAttribute('aria-label')), ['worker: Build lane E1: the export command', 'reviewer: Review lane E1 at 0a1b2c3d']);
     const rev = cards[1].textContent ?? '';
-    for (const want of ['Lane', 'E1', 'inferred', 'demo-20261215-1', 'model-r', 'atrio-reviewer', 'Running for', 'Last written', 'Bash: Run the export tests', '42,002 of 684,000 tokens (6%)', 'atrio-reviewer.md:7']) {
+    for (const want of ['Lane', 'E1', 'inferred', 'demo-20261215-1', 'model-r', 'atrio-reviewer', 'Running for', 'Last written', 'Bash: Run the export tests', '42,002 of 684,000 tokens', 'atrio-reviewer.md:7']) {
       assert.ok(rev.includes(want), `the reviewer's card has ${want}: ${rev}`);
     }
+    assert.ok(!/%/.test(rev), 'tokens against the cap, no percent: ' + rev);
+    assert.strictEqual(cards[1].querySelector('[role="meter"] div')?.getAttribute('class'), 'fill', 'one neutral fill, no warning colours');
     assert.ok(cards[1].querySelector('[role="meter"]'), 'its context as a meter');
     assert.match(cards[0].textContent ?? '', /its transcript is not on this machine/, 'a foreground call with no file of its own');
     assert.ok(!cards[0].querySelector('button[title="Opens its own transcript, read-only"]'));

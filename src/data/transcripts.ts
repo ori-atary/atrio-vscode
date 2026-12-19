@@ -183,6 +183,16 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
       }
       continue;
     }
+    // Claude Code queues a notification for a busy window (a queue-operation line) before it hands it over as a user
+    // line; the end is reported as it is queued.
+    const queued = queuedNotification(rec);
+    if (queued) {
+      for (const id of queued.ids) {
+        ended.set(id, Number.isNaN(at) ? Infinity : Math.max(ended.get(id) ?? 0, at));
+        endStatus.set(id, queued.status);
+      }
+      continue;
+    }
     if (rec.isSidechain === true || rec.isMeta === true) {
       continue;
     }
@@ -286,7 +296,11 @@ function subEnded(f: SubFile, callId: string | undefined, ended: Map<string, num
   return at >= f.mtimeMs - 1000;
 }
 
-async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFile[]> {
+/**
+ * `headSince`: the first lines (the prompt, for matching a call and its brief) are read only for files written since
+ * then, the live ones; a file of earlier today needs only its stat and meta.
+ */
+async function subagentFiles(transcript: string, sinceMs: number, headSince = sinceMs): Promise<SubFile[]> {
   const dir = path.join(transcript.slice(0, -'.jsonl'.length), 'subagents');
   const out: SubFile[] = [];
   for (const name of await listDir(dir)) {
@@ -303,7 +317,7 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
     if (isRecord(meta) && (str(meta.parentAgentId) || (typeof meta.spawnDepth === 'number' && meta.spawnDepth > 1))) {
       continue;
     }
-    const head = await firstPrompt(file);
+    const head = st.mtimeMs >= headSince ? await firstPrompt(file) : { text: '' };
     out.push({
       file,
       mtimeMs: st.mtimeMs,
@@ -380,10 +394,18 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   }
   const since = opts.now - opts.activeMinutes * 60_000;
   const dayStart = opts.dayStart ?? new Date(opts.now).setHours(0, 0, 0, 0);
-  const dayFiles = await subagentFiles(file, Math.min(since, dayStart));
+  const dayFiles = await subagentFiles(file, Math.min(since, dayStart), since);
   const files = dayFiles.filter((x) => x.mtimeMs >= since);
   const metaBackground = new Set(dayFiles.filter((x) => x.toolUseId && x.requestShape === 'background').map((x) => x.toolUseId as string));
   const parsed = parseLines(tail.text, 40, metaBackground);
+  // End notifications that have left the tail: what the incremental scan of this file has found so far.
+  const scanned = await scanEnds(file);
+  for (const [id, e] of scanned) {
+    if (!parsed.ended.has(id) || (parsed.ended.get(id) ?? 0) < e.at) {
+      parsed.ended.set(id, e.at);
+      parsed.endStatus.set(id, e.status);
+    }
+  }
   const subAgents: SubAgent[] = [];
   const matched = new Set<string>();
   for (const u of parsed.toolUses) {
@@ -544,4 +566,111 @@ function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>,
     });
   }
   return out.sort((x, y) => (y.at ?? 0) - (x.at ?? 0)).slice(0, MAX_ENDED);
+}
+
+/** A task notification Claude Code queued for the window: a queue-operation line whose content is one. */
+function queuedNotification(rec: Record<string, unknown>): ReturnType<typeof taskEndInfo> {
+  return rec.type === 'queue-operation' && rec.operation === 'enqueue' && typeof rec.content === 'string' ? taskEndInfo(rec.content.trim()) : undefined;
+}
+
+/** On first sight of a transcript, how far back from its end the scan for end notifications goes. */
+export const END_SCAN_BACK = 16 * 1024 * 1024;
+/** At most this many new bytes are scanned per read; the rest at the next one. */
+export const END_SCAN_STEP = 8 * 1024 * 1024;
+
+type EndSeen = { status: Exclude<SubAgentEnd, 'finished'>; at: number };
+interface EndScan {
+  /** Where the next scan starts: the end of the last whole line read. Bytes before the first scan's start are never read. */
+  offset: number;
+  ends: Map<string, EndSeen>;
+}
+
+/**
+ * End notifications by tool-use id and task id, kept in memory per transcript. A busy Team Lead writes a megabyte a
+ * minute or two, so a notification leaves the tail read above soon after it comes. On first sight of a file this reads
+ * back from its end once, at most END_SCAN_BACK, for notification lines only; each later read scans only the bytes
+ * added since, at most END_SCAN_STEP at a time. A file shorter than what was scanned has been replaced: start again.
+ * Nothing is kept on disk: after a reload the first read rebuilds what it can reach, and an end beyond that stays
+ * "finished" (its meta's word), not a guess.
+ */
+const endScans = new Map<string, EndScan>();
+
+/** For tests: forget what was scanned. */
+export function resetEndScans(): void {
+  endScans.clear();
+}
+
+export async function scanEnds(file: string): Promise<Map<string, EndSeen>> {
+  let handle: fs.promises.FileHandle | undefined;
+  try {
+    handle = await fs.promises.open(file, 'r');
+    const size = (await handle.stat()).size;
+    let scan = endScans.get(file);
+    if (!scan || size < scan.offset) {
+      scan = { offset: 0, ends: new Map() };
+      endScans.set(file, scan);
+      const start = Math.max(0, size - END_SCAN_BACK);
+      scan.offset = start + (await scanRange(handle, start, size, start > 0, scan.ends, true));
+      return scan.ends;
+    }
+    if (size > scan.offset) {
+      const end = Math.min(size, scan.offset + END_SCAN_STEP);
+      const taken = await scanRange(handle, scan.offset, end, false, scan.ends, true);
+      // A step with no line end in it at all (never in a real transcript) is passed over, not read for ever.
+      scan.offset = taken === 0 && end < size ? end : scan.offset + taken;
+    }
+    return scan.ends;
+  } catch {
+    return endScans.get(file)?.ends ?? new Map();
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Reads [start, end) and records the end notifications in it. `cutHead`: the first line is partial, skip it.
+ * `wholeLines`: stop at the last full line and return the bytes taken, so a line still being written is read next time.
+ */
+async function scanRange(handle: fs.promises.FileHandle, start: number, end: number, cutHead: boolean, ends: Map<string, EndSeen>, wholeLines = false): Promise<number> {
+  const buf = Buffer.alloc(end - start);
+  const { bytesRead } = await handle.read(buf, 0, buf.length, start);
+  let data = buf.subarray(0, bytesRead);
+  let taken = data.length;
+  if (wholeLines) {
+    const nl = data.lastIndexOf(0x0a);
+    taken = nl + 1;
+    data = data.subarray(0, taken);
+  }
+  let text = data.toString('utf8');
+  if (cutHead) {
+    const nl = text.indexOf('\n');
+    text = nl >= 0 ? text.slice(nl + 1) : '';
+  }
+  for (const raw of text.split('\n')) {
+    if (!raw.includes('task-notification')) {
+      continue;
+    }
+    let rec: unknown;
+    try {
+      rec = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (!isRecord(rec) || rec.isSidechain === true) {
+      continue;
+    }
+    const info = queuedNotification(rec) ?? (rec.type === 'user' && isRecord(rec.message) ? taskEndInfo(visibleText(rec.message.content).trim()) : undefined);
+    if (!info) {
+      continue;
+    }
+    const t = Date.parse(str(rec.timestamp) ?? '');
+    const at = Number.isNaN(t) ? Infinity : t;
+    for (const id of info.ids) {
+      const had = ends.get(id);
+      if (!had || had.at <= at) {
+        ends.set(id, { status: info.status, at });
+      }
+    }
+  }
+  return taken;
 }
