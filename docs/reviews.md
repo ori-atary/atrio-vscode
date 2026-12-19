@@ -118,3 +118,18 @@ Nice to have, taken: a malformed **Also in** entry is skipped (1e88227); a quote
 (1532959). **Re-check, PASS-WITH-MINORS at 1532959**, with one condition on the plan: the list renderer draws nothing
 on today's records, whose line breaks the data layer folds. The TL kept it and recorded why in the plan. The host test
 that failed once in the worker's run did not fail in eighteen runs on the head and the base; its 400 ms wait is filed.
+
+## Reviews of 0.4.0
+
+Each lane had a fresh reviewer, checked against ATRIO's live records on this machine. A fix round was reviewed again
+by a fresh reviewer.
+
+| Lane | Rounds | Verdicts |
+|---|---|---|
+| Truth (sub-agents seen, In flight, acceptance, the Timeline note) | 2, then a last fix | FAIL (a finished worker shown as running when its end names only its task), PASS-WITH-MINORS |
+| V27 (ATRIO v2.7's gauge) | 2, then a last fix | FAIL (a role shown "booting" for hours), PASS-WITH-MINORS |
+| Agents (sub-agents in the Team Lead's tab) | 2 | FAIL (how a sub-agent ended was never found in a growing transcript; a percent shown), PASS-WITH-MINORS |
+| Queue (the Timeline as the queue) | 3 | FAIL (the lane being built was dropped; an earlier merge hid a later failure), PASS-WITH-MINORS, PASS-WITH-MINORS |
+| Flaky host tests | 1 | PASS-WITH-MINORS |
+
+What each minor was, and what is filed for 0.5.0, is in `docs/plans/2026-12-18-0.4.0-v2.7.md`.
