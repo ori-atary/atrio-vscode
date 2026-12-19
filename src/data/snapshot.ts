@@ -185,7 +185,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
         if (file) {
           opts.outside?.push(file);
         }
-        role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5 });
+        role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5, projectRoot: opts.root });
       }
     }
     const a = activityOf(role, now, opts.workingSeconds ?? 90);

@@ -149,7 +149,8 @@ export function makeMachine(opts: MachineOptions = {}): string {
   fs.writeFileSync(path.join(proj, `${SID.architect}.jsonl`), user('/atrio-architect', 600) + asst([{ type: 'text', text: 'The consult on the export file is answered.' }], 500));
 
   const workerPrompt = 'Build lane E1 of brief demo-20261215-1 in .worktrees/demo-20261215-1-export.';
-  const reviewPrompt = 'Review lane E1 at 0a1b2c3d with independent evidence.';
+  // The prompt's first line names the brief; the rest is words the panel must never show (PROMPT-ONLY-WORDS).
+  const reviewPrompt = 'Review for brief demo-20261215-1, lane E1, at 0a1b2c3d.\nPROMPT-ONLY-WORDS: read the diff with independent evidence.';
   fs.writeFileSync(
     path.join(proj, `${SID.tl}.jsonl`),
     user('/atrio-tl', 240) +
@@ -157,7 +158,9 @@ export function makeMachine(opts: MachineOptions = {}): string {
       asst([{ type: 'tool_use', id: 'toolu_r1', name: 'Agent', input: { description: 'Review lane E1 at 0a1b2c3d', prompt: reviewPrompt, subagent_type: 'atrio-reviewer', run_in_background: true } }], 29) +
       asst([{ type: 'tool_use', id: 'toolu_old', name: 'Task', input: { description: 'An old worker that finished', prompt: 'old', subagent_type: 'atrio-worker' } }], 28) +
       line({ type: 'user', timestamp: at(27), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_old', content: 'done' }] } }) +
-      line({ type: 'assistant', timestamp: at(26), isSidechain: true, message: { role: 'assistant', content: [{ type: 'text', text: 'a side line that must not show' }] } }),
+      line({ type: 'assistant', timestamp: at(26), isSidechain: true, message: { role: 'assistant', content: [{ type: 'text', text: 'a side line that must not show' }] } }) +
+      // Lane E2's first worker ended: Claude Code's notification by its call and its own id, and its meta finished.
+      user('<task-notification> <task-id>g1</task-id> <tool-use-id>toolu_g1</tool-use-id> <status>completed</status> <summary>Agent "Lane E2 first build" finished</summary> </task-notification>', 15),
   );
   const old = new Date(now - 10 * 60_000);
   for (const k of Object.values(SID)) {
@@ -165,9 +168,22 @@ export function makeMachine(opts: MachineOptions = {}): string {
   }
   const subs = path.join(proj, SID.tl, 'subagents');
   fs.mkdirSync(subs, { recursive: true });
-  fs.writeFileSync(path.join(subs, 'agent-r1.jsonl'), user(reviewPrompt, 29, { isSidechain: true }));
+  // The reviewer's own transcript: its model, the context it holds, and its last step, a command whose own words
+  // (a path and a token) must never show; only its description does.
+  const side = (content: unknown[], minAgo: number, usage: object) =>
+    line({ type: 'assistant', isSidechain: true, agentId: 'r1', timestamp: at(minAgo), message: { role: 'assistant', model: 'model-r', content, usage } });
+  fs.writeFileSync(
+    path.join(subs, 'agent-r1.jsonl'),
+    user(reviewPrompt, 29, { isSidechain: true }) +
+      side([{ type: 'tool_use', id: 's1', name: 'Read', input: { file_path: '/home/someone/demo/tools/export.py' } }], 5, { input_tokens: 3, cache_read_input_tokens: 20000, cache_creation_input_tokens: 1000 }) +
+      side([{ type: 'tool_use', id: 's2', name: 'Bash', input: { command: 'cat /home/someone/.secrets/token-XYZ | grep export', description: 'Run the export tests' } }], 2, { input_tokens: 2, cache_read_input_tokens: 40000, cache_creation_input_tokens: 2000 }),
+  );
   const t = new Date(now - 60_000);
   fs.utimesSync(path.join(subs, 'agent-r1.jsonl'), t, t);
+  fs.writeFileSync(path.join(subs, 'agent-g1.jsonl'), user('Build lane E2 of brief demo-20261215-1.', 40, { isSidechain: true }));
+  fs.writeFileSync(path.join(subs, 'agent-g1.meta.json'), JSON.stringify({ agentType: 'atrio-worker', description: 'Lane E2 first build', toolUseId: 'toolu_g1', requestShape: 'background', finished: true }));
+  const g = new Date(now - 15 * 60_000);
+  fs.utimesSync(path.join(subs, 'agent-g1.jsonl'), g, g);
   return dir;
 }
 

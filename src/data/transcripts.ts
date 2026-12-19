@@ -7,7 +7,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { isRecord, listDir, readJson, readTail, statOrNull, str } from './fsutil';
-import { SubAgent, TranscriptMessage, TranscriptView } from './types';
+import { briefFromPrompt, laneFromTitle, readCap, readSubDetail } from './subagents';
+import { EndedSubAgent, SubAgent, SubAgentEnd, SubAgentKind, TranscriptMessage, TranscriptView } from './types';
 
 export const TAIL_BYTES = 768 * 1024;
 const STALE_CALL_MS = 6 * 3600_000;
@@ -83,15 +84,20 @@ export function taskEnd(text: string): string | undefined {
  * Agent task the task id is the sub-agent's own id (its file is agent-<task id>.jsonl).
  */
 export function taskEndIds(text: string): string[] {
+  return taskEndInfo(text)?.ids ?? [];
+}
+
+/** The ids a task notification reports as ended, with how it ended (an "error" status reads as failed). */
+export function taskEndInfo(text: string): { ids: string[]; status: Exclude<SubAgentEnd, 'finished'> } | undefined {
   if (!/^\s*<task-notification>/.test(text)) {
-    return [];
+    return undefined;
   }
   const status = /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim().toLowerCase();
   if (!status || !/^(completed|failed|killed|stopped|error)$/.test(status)) {
-    return [];
+    return undefined;
   }
-  const ids = [/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(text)?.[1]?.trim(), /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim()];
-  return ids.filter((x): x is string => !!x);
+  const ids = [/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(text)?.[1]?.trim(), /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim()].filter((x): x is string => !!x);
+  return ids.length ? { ids, status: status === 'error' ? 'failed' : (status as Exclude<SubAgentEnd, 'finished'>) } : undefined;
 }
 
 /**
@@ -124,6 +130,8 @@ export interface ParsedTail {
    * tool-use id and by task id, each with the time of its latest end (Infinity where the line has no time).
    */
   ended: Map<string, number>;
+  /** How each reported end went, by the same ids: the status of the latest notification. */
+  endStatus: Map<string, Exclude<SubAgentEnd, 'finished'>>;
   compactions: number;
   lastAt?: number;
   model?: string;
@@ -141,6 +149,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
   let lineNo = 0;
   const background = new Set<string>(knownBackground);
   const ended = new Map<string, number>();
+  const endStatus = new Map<string, Exclude<SubAgentEnd, 'finished'>>();
   let compactions = 0;
   let lastAt: number | undefined;
   let model: string | undefined;
@@ -214,24 +223,29 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
         }
       }
       const t = visibleText(msg.content).trim();
-      for (const id of taskEndIds(t)) {
+      const end = taskEndInfo(t);
+      for (const id of end?.ids ?? []) {
         ended.set(id, Number.isNaN(at) ? Infinity : Math.max(ended.get(id) ?? 0, at));
+        endStatus.set(id, end!.status);
       }
       if (t && !isHarnessText(t)) {
         messages.push({ who: 'user', text: t, at: Number.isNaN(at) ? undefined : at });
       }
     }
   }
-  return { messages: messages.slice(-maxMessages), toolUses, results, resultLine, sends, background, ended, compactions, lastAt, model };
+  return { messages: messages.slice(-maxMessages), toolUses, results, resultLine, sends, background, ended, endStatus, compactions, lastAt, model };
 }
 
-function agentKind(type: string | undefined): SubAgent['kind'] {
+export function agentKind(type: string | undefined): SubAgentKind {
   const t = (type ?? '').toLowerCase();
   if (t.includes('review')) {
     return 'reviewer';
   }
   if (t.includes('worker')) {
     return 'worker';
+  }
+  if (t.includes('helper')) {
+    return 'helper';
   }
   return 'other';
 }
@@ -240,6 +254,10 @@ interface SubFile {
   file: string;
   mtimeMs: number;
   firstPrompt: string;
+  /** The time of its first line: when it started. */
+  firstAt?: number;
+  /** The meta's `model`: the model its call asked for ("sonnet"), when its own transcript names none. */
+  model?: string;
   /** From agent-<id>.meta.json: the Agent call that started this sub-agent, and how it was asked to run. */
   toolUseId?: string;
   requestShape?: string;
@@ -285,10 +303,13 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
     if (isRecord(meta) && (str(meta.parentAgentId) || (typeof meta.spawnDepth === 'number' && meta.spawnDepth > 1))) {
       continue;
     }
+    const head = await firstPrompt(file);
     out.push({
       file,
       mtimeMs: st.mtimeMs,
-      firstPrompt: await firstPrompt(file),
+      firstPrompt: head.text,
+      firstAt: head.at,
+      model: isRecord(meta) ? str(meta.model) : undefined,
       toolUseId: isRecord(meta) ? str(meta.toolUseId) : undefined,
       requestShape: isRecord(meta) ? str(meta.requestShape) : undefined,
       agentType: isRecord(meta) ? str(meta.agentType) : undefined,
@@ -300,7 +321,7 @@ async function subagentFiles(transcript: string, sinceMs: number): Promise<SubFi
   return out;
 }
 
-async function firstPrompt(file: string): Promise<string> {
+async function firstPrompt(file: string): Promise<{ text: string; at?: number }> {
   let handle: fs.promises.FileHandle | undefined;
   try {
     handle = await fs.promises.open(file, 'r');
@@ -312,7 +333,8 @@ async function firstPrompt(file: string): Promise<string> {
         if (isRecord(rec) && rec.type === 'user' && isRecord(rec.message)) {
           const t = visibleText(rec.message.content).trim();
           if (t) {
-            return t;
+            const at = Date.parse(str(rec.timestamp) ?? '');
+            return { text: t, at: Number.isNaN(at) ? undefined : at };
           }
         }
       } catch {
@@ -324,7 +346,7 @@ async function firstPrompt(file: string): Promise<string> {
   } finally {
     await handle?.close().catch(() => undefined);
   }
-  return '';
+  return { text: '' };
 }
 
 function samePrompt(a: string, b: string): boolean {
@@ -338,7 +360,15 @@ export interface TranscriptOptions {
   activeMinutes: number;
   /** The transcript counts as working when it changed within this many seconds. */
   workingSeconds?: number;
+  /** The project's root, where `.claude/agents/<type>.md` declares a sub-agent's window cap. */
+  projectRoot?: string;
+  /** Where "today" starts, for the ended sub-agents; local midnight of `now` when absent. */
+  dayStart?: number;
 }
+
+/** At most this many ended sub-agents are listed. */
+export const MAX_ENDED = 20;
+const END_SLACK_MS = 5 * 60_000;
 
 export async function readTranscriptView(file: string | undefined, opts: TranscriptOptions): Promise<TranscriptView> {
   if (!file) {
@@ -349,8 +379,10 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     return { found: false, note: 'The transcript could not be read.', messages: [], subAgents: [], recentSubAgentFiles: 0, compactions: 0 };
   }
   const since = opts.now - opts.activeMinutes * 60_000;
-  const files = await subagentFiles(file, since);
-  const metaBackground = new Set(files.filter((x) => x.toolUseId && x.requestShape === 'background').map((x) => x.toolUseId as string));
+  const dayStart = opts.dayStart ?? new Date(opts.now).setHours(0, 0, 0, 0);
+  const dayFiles = await subagentFiles(file, Math.min(since, dayStart));
+  const files = dayFiles.filter((x) => x.mtimeMs >= since);
+  const metaBackground = new Set(dayFiles.filter((x) => x.toolUseId && x.requestShape === 'background').map((x) => x.toolUseId as string));
   const parsed = parseLines(tail.text, 40, metaBackground);
   const subAgents: SubAgent[] = [];
   const matched = new Set<string>();
@@ -393,15 +425,22 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     if (f) {
       matched.add(f.file);
     }
-    const type = str(u.input.subagent_type);
+    const type = str(u.input.subagent_type) ?? f?.agentType;
+    const title = (str(u.input.description) ?? '').trim() || 'No title in the record';
     subAgents.push({
       id: u.id,
       kind: agentKind(type),
-      title: (str(u.input.description) ?? '').trim() || 'No title in the record',
+      title,
       agentType: type,
-      startedAt: u.at,
+      startedAt: u.at ?? f?.firstAt,
       background,
       src: { file: 'transcript (this machine)' },
+      agentId: f?.agentId,
+      file: f?.file,
+      lane: laneFromTitle(title),
+      brief: briefFromPrompt(prompt) ?? (f ? briefFromPrompt(f.firstPrompt) : undefined),
+      model: f?.model,
+      modelFrom: f?.model ? 'meta' : undefined,
     });
   }
   // A busy Team Lead writes megabytes while its workers run, so a background call made long ago can lie before the
@@ -413,22 +452,96 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       continue;
     }
     seen.add(f.toolUseId);
+    const title = (f.description ?? '').trim() || 'No title in the record';
     subAgents.push({
       id: f.toolUseId,
       kind: agentKind(f.agentType),
-      title: (f.description ?? '').trim() || 'No title in the record',
+      title,
       agentType: f.agentType,
+      startedAt: f.firstAt,
       background: true,
       src: { file: 'sub-agent meta file (this machine)' },
+      agentId: f.agentId,
+      file: f.file,
+      lane: laneFromTitle(title),
+      brief: briefFromPrompt(f.firstPrompt),
+      model: f.model,
+      modelFrom: f.model ? 'meta' : undefined,
     });
   }
+  await Promise.all(subAgents.map((a) => addDetail(a, opts.projectRoot)));
+  const endedToday = endedSubAgents(dayFiles, parsed, new Set(subAgents.map((a) => a.file).filter((x): x is string => !!x)), dayStart);
   return {
     found: true,
     lastActivity: Math.max(tail.mtimeMs, parsed.lastAt ?? 0),
     messages: parsed.messages,
     subAgents,
+    endedToday,
     recentSubAgentFiles: files.length,
     compactions: parsed.compactions,
     model: parsed.model,
   };
+}
+
+/**
+ * What a live sub-agent's own files say: its model, its latest step, the context it holds and the cap its definition
+ * declares. Without its file (a foreground call whose file is not found) it stays as the call gives it.
+ */
+async function addDetail(a: SubAgent, root: string | undefined): Promise<void> {
+  if (!a.file) {
+    return;
+  }
+  const d = await readSubDetail(a.file);
+  if (d.model) {
+    a.model = d.model;
+    a.modelFrom = 'transcript';
+  }
+  a.lastWrite = d.lastWrite;
+  a.step = d.step;
+  if (d.tokens !== undefined) {
+    const cap = root ? await readCap(root, a.agentType) : {};
+    a.context = { tokens: d.tokens, at: d.tokensAt, cap: cap.cap, capSrc: cap.src };
+  }
+}
+
+/**
+ * The sub-agents of today that are over, by the same rules as the live list: an end notification for its call or its
+ * own id no earlier than its file's last write, or its meta's `finished`. How it ended is the notification's status;
+ * "finished" where only the meta says so. Newest first, at most MAX_ENDED.
+ */
+function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>, dayStart: number): EndedSubAgent[] {
+  const out: EndedSubAgent[] = [];
+  for (const f of files) {
+    if (live.has(f.file) || !subEnded(f, f.toolUseId, parsed.ended)) {
+      continue;
+    }
+    const ids = [f.toolUseId, f.agentId].filter((x): x is string => !!x && parsed.ended.has(x));
+    const last = ids.sort((x, y) => (parsed.ended.get(y) ?? 0) - (parsed.ended.get(x) ?? 0))[0];
+    const endAt = last ? parsed.ended.get(last) ?? -Infinity : -Infinity;
+    // The notification's status says how, when it is about this run: no earlier than the file's last write, or, for
+    // one the meta also calls finished, within END_SLACK_MS of it (Claude Code writes the file's last lines and the
+    // meta a moment after it sends the notification). An end older than that is an earlier run's, woken since.
+    const byNote = last !== undefined && endAt >= f.mtimeMs - (f.finished ? END_SLACK_MS : 1000);
+    const how: SubAgentEnd = byNote ? parsed.endStatus.get(last) ?? 'finished' : 'finished';
+    const at = byNote && Number.isFinite(endAt) ? endAt : f.mtimeMs;
+    if (at < dayStart) {
+      continue;
+    }
+    const call = f.toolUseId ? parsed.toolUses.find((u) => u.id === f.toolUseId) : undefined;
+    const type = f.agentType ?? (call ? str(call.input.subagent_type) : undefined);
+    const title = (f.description ?? (call ? str(call.input.description) : undefined) ?? '').trim() || 'No title in the record';
+    out.push({
+      id: f.toolUseId ?? f.agentId ?? path.basename(f.file),
+      agentId: f.agentId,
+      kind: agentKind(type),
+      title,
+      agentType: type,
+      lane: laneFromTitle(title),
+      how,
+      at,
+      file: f.file,
+      src: { file: byNote ? 'transcript (this machine)' : 'sub-agent meta file (this machine)' },
+    });
+  }
+  return out.sort((x, y) => (y.at ?? 0) - (x.at ?? 0)).slice(0, MAX_ENDED);
 }

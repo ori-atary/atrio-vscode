@@ -49,7 +49,9 @@ export interface RoleCard {
   session?: string;
   generation?: number;
   model?: string;
-  subAgents: { kind: string; title: string; startedAt?: number; background: boolean }[];
+  subAgents: SubAgentCard[];
+  /** Its sub-agents that ended today, newest first. */
+  endedToday: EndedCard[];
   recentSubAgentFiles: number;
   compactions: number;
   oldtonew: string;
@@ -137,6 +139,46 @@ export interface ViewData {
   warnings: string[];
 }
 
+/**
+ * A live sub-agent as the views draw it. No path and no prompt: its transcript is opened by asking the host with the
+ * role's seat and this id. `lane` and `brief` are inferred (`laneFrom`, `briefFrom` say from what).
+ */
+export interface SubAgentCard {
+  id: string;
+  kind: string;
+  title: string;
+  agentType?: string;
+  startedAt?: number;
+  background: boolean;
+  model?: string;
+  modelFrom?: 'transcript' | 'meta';
+  lane?: string;
+  /** 'title': the word after "Lane" in its title; 'board': a lane name on the Board found in its title. */
+  laneFrom?: 'title' | 'board';
+  brief?: string;
+  /** 'prompt': an id in its prompt's first lines; 'board': the brief whose card holds its lane. */
+  briefFrom?: 'prompt' | 'board';
+  lastWrite?: number;
+  step?: { tool?: string; text: string; at?: number };
+  context?: { tokens: number; at?: number; cap?: number; capSrc?: Source };
+  /** Its lane's card on the Board, to open it there. */
+  boardKey?: string;
+  /** Whether its own transcript is on this machine, so the view can offer to open it. */
+  transcript: boolean;
+}
+
+export interface EndedCard {
+  id: string;
+  kind: string;
+  title: string;
+  lane?: string;
+  laneFrom?: 'title' | 'board';
+  how: string;
+  at?: number;
+  transcript: boolean;
+  boardKey?: string;
+}
+
 const MAX_IN_FLIGHT = 6;
 const MAX_MESSAGES = 30;
 const MAX_TEXT = 4000;
@@ -183,13 +225,17 @@ export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): str
   }
   const w = subs.filter((x) => x.kind === 'worker').length;
   const v = subs.filter((x) => x.kind === 'reviewer').length;
-  const o = subs.length - w - v;
+  const hp = subs.filter((x) => x.kind === 'helper').length;
+  const o = subs.length - w - v - hp;
   const parts: string[] = [];
   if (w) {
     parts.push(`${w} worker${w > 1 ? 's' : ''}`);
   }
   if (v) {
     parts.push(`${v} reviewer${v > 1 ? 's' : ''}`);
+  }
+  if (hp) {
+    parts.push(`${hp} helper${hp > 1 ? 's' : ''}`);
   }
   if (o) {
     parts.push(`${o} other sub-agent${o > 1 ? 's' : ''}`);
@@ -229,7 +275,7 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     session: r.sessionId?.slice(0, 8),
     generation: r.generation,
     model: r.transcript?.model,
-    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({ kind: a.kind, title: cut(a.title, 160), startedAt: a.startedAt, background: a.background })),
+    ...subAgentCards(r),
     recentSubAgentFiles: r.transcript?.recentSubAgentFiles ?? 0,
     compactions: r.transcript?.compactions ?? 0,
     oldtonew: r.oldtonew,
@@ -279,7 +325,7 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
     session: r.sessionId?.slice(0, 8),
     generation: r.generation,
     model: r.transcript?.model,
-    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({ kind: a.kind, title: cut(a.title, 160), startedAt: a.startedAt, background: a.background })),
+    ...subAgentCards(r),
     recentSubAgentFiles: r.transcript?.recentSubAgentFiles ?? 0,
     compactions: r.transcript?.compactions ?? 0,
     oldtonew: r.oldtonew,
@@ -330,7 +376,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       grillMe: settings.grillMe,
     },
     roles: s.roles.map((r) => ({
-      ...roleCard(r, settings.heavyWorkAt),
+      ...withLanes(roleCard(r, settings.heavyWorkAt), s.board ?? []),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,
@@ -392,5 +438,101 @@ function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'b
   return {
     backlog: open.slice(0, Math.max(0, Math.min(top ?? 4, 20))).map((c) => ({ num: c.id, level: c.level ?? '', title: cut(c.title, 200), size: c.size ?? '', src: c.src, key: c.key })),
     backlogTotal: open.length,
+  };
+}
+
+/** A role's live and ended sub-agents for the views: no path, no prompt; the transcript is asked for by id. */
+function subAgentCards(r: RoleView): Pick<RoleCard, 'subAgents' | 'endedToday'> {
+  return {
+    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      title: cut(a.title, 160),
+      agentType: a.agentType,
+      startedAt: a.startedAt,
+      background: a.background,
+      model: a.model,
+      modelFrom: a.modelFrom,
+      lane: a.lane,
+      laneFrom: a.lane ? 'title' : undefined,
+      brief: a.brief,
+      briefFrom: a.brief ? 'prompt' : undefined,
+      lastWrite: a.lastWrite,
+      step: a.step ? { tool: a.step.tool, text: cut(a.step.text, 160), at: a.step.at } : undefined,
+      context: a.context ? { tokens: a.context.tokens, at: a.context.at, cap: a.context.cap, capSrc: a.context.capSrc } : undefined,
+      transcript: !!a.file,
+    })),
+    endedToday: (r.transcript?.endedToday ?? []).slice(0, 20).map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      title: cut(a.title, 160),
+      lane: a.lane,
+      laneFrom: a.lane ? 'title' : undefined,
+      how: a.how,
+      at: a.at,
+      transcript: !!a.file,
+    })),
+  };
+}
+
+/** Whole-word, case as written: a lane name in a title. */
+function namesLane(title: string, lane: string): boolean {
+  return new RegExp(`(^|[^A-Za-z0-9_-])${lane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`).test(title);
+}
+
+/**
+ * Ties each sub-agent to its lane on the Board. A title that says "Lane X" names its lane; one that does not ("GaugeFU
+ * fix round 1") is matched against the lane names of the briefs in progress, a whole word as written. A lane name that
+ * is only a number is not matched that way: "Item 128 delta review" names an item, not surely a lane. The card that
+ * holds the lane gives the Board link, and the brief where the prompt named none. All of it is inferred, and marked so.
+ */
+export function withLanes<T extends Pick<RoleCard, 'subAgents' | 'endedToday'>>(card: T, board: BoardCard[]): T {
+  const cards = board.filter((c) => c.lanes && c.lanes.length);
+  const progress = cards.filter((c) => c.column === 'progress');
+  const find = (lane: string, brief?: string) => {
+    const has = (c: BoardCard) => (c.lanes ?? []).some((l) => l.name.toLowerCase() === lane.toLowerCase());
+    return (
+      (brief ? cards.find((c) => c.brief === brief && has(c)) : undefined) ??
+      progress.find(has) ??
+      cards.find(has)
+    );
+  };
+  const guess = (title: string, brief?: string): string | undefined => {
+    const pool = (brief ? progress.filter((c) => c.brief === brief) : []).concat(progress);
+    for (const c of pool) {
+      for (const l of c.lanes ?? []) {
+        if (l.name.length >= 2 && !/^\d+$/.test(l.name) && namesLane(title, l.name)) {
+          return l.name;
+        }
+      }
+    }
+    return undefined;
+  };
+  const tie = <S extends { title: string; lane?: string; laneFrom?: 'title' | 'board'; boardKey?: string; brief?: string; briefFrom?: 'prompt' | 'board' }>(a: S): S => {
+    const out = { ...a };
+    if (!out.lane) {
+      const g = guess(out.title, out.brief);
+      if (g) {
+        out.lane = g;
+        out.laneFrom = 'board';
+      }
+    }
+    if (out.lane) {
+      const c = find(out.lane, out.brief);
+      if (c) {
+        out.boardKey = c.key;
+        out.lane = (c.lanes ?? []).find((l) => l.name.toLowerCase() === out.lane?.toLowerCase())?.name ?? out.lane;
+        if (!out.brief && c.brief && 'briefFrom' in out) {
+          out.brief = c.brief;
+          out.briefFrom = 'board';
+        }
+      }
+    }
+    return out;
+  };
+  return {
+    ...card,
+    subAgents: card.subAgents.map((a) => tie({ ...a, briefFrom: a.briefFrom })),
+    endedToday: card.endedToday.map((a) => tie(a)),
   };
 }
