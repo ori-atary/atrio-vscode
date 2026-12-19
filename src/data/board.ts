@@ -173,18 +173,21 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const labelMatch = (t: string) => {
       const u = stripDate(t);
       const m = LABEL.exec(u) ?? NAMED.exec(u);
-      if (!m) {
-        return undefined;
-      }
-      if (declared.length) {
+      if (m && declared.length) {
         const c = canonLane(m[1], declared);
         if (c) {
           return Object.assign(m, { lane: c });
         }
-        // A lane the list does not declare still counts when a line is labelled with it in full, "Lane Docs-Text:" at
-        // its start (after its date): the TL opened it. A passing mention in prose never adds one.
-        const strict = /^\*{0,2}Lane\s+([A-Za-z0-9][\w.-]{0,24}?)\*{0,2}\s*:\s*(?:\*\*\s*)?/.exec(u);
-        return strict ? Object.assign(strict, { lane: strict[1] }) : undefined;
+      }
+      // One rule for a lane no list declares: a line labelled with it in full, "Lane <name>:" at its start (after its
+      // date), the name of letters, digits and hyphens, up to 25 characters, in any case. A passing mention in prose
+      // never adds one, nor does a word that names no lane ("None:").
+      const strict = STRICT_LABEL.exec(u);
+      if (strict && !NOT_A_NAME.test(strict[1]) && !(declared.length && canonLane(strict[1], declared))) {
+        return Object.assign(strict, { lane: strict[1] });
+      }
+      if (!m || declared.length || NOT_A_NAME.test(m[1])) {
+        return undefined;
       }
       return !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? Object.assign(m, { lane: m[1] }) : undefined;
     };
@@ -222,11 +225,13 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const mine = labelled && (!named || labelled.line > named.line) ? labelled : named ?? labelled;
       const head = headed.get(name);
       const useHead = head && (!mine || head.line > mine.line);
-      const said = mine
+      // The whole of the lane's part of its latest line, for its state word; its first sentence, for the view.
+      const full = mine
         ? labelOf(mine.text) === name
-          ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
-          : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
+          ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length)
+          : laneSentence(mine.text, name, known) ?? stripDate(mine.text)
         : undefined;
+      const said = full !== undefined ? firstSentence(full, 120) : undefined;
       // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83", or after a short run of
       // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
       const own = lineText.get(line) ?? '';
@@ -249,6 +254,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         ...(at ? { at } : {}),
         ...(undeclared.has(name) ? { undeclared: true } : {}),
         ...(useHead ? { fromHeading: true } : {}),
+        ...(!useHead && full !== undefined ? { full: plain(full, 2000) } : {}),
         ...(mergedLine && mergedLine !== mine ? { merged: { ...(lineDate(mergedLine.text) ? { at: lineDate(mergedLine.text) } : {}), line: mergedLine.line } } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
@@ -404,6 +410,11 @@ export function lineDate(t: string): string | undefined {
   const d = /^\s*(\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?)/.exec(t);
   return d ? d[1].replace(/^(\S+),\s*/, '$1 ').trim() : undefined;
 }
+
+/** "Lane <name>:" at a state line's start: letters, digits and hyphens, up to 25 characters, in any case. */
+const STRICT_LABEL = /^\*{0,2}Lane\s+([A-Za-z0-9][A-Za-z0-9-]{0,24})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+/** Labels that name no lane: "None: this consult opens no lane." */
+const NOT_A_NAME = /^(?:none|nothing|n\/?a|tbd|todo|all|any|note|notes|status|update|state|states|plan|summary|today|now|next|later|see|also|other|others)$/i;
 
 function stripDate(t: string): string {
   const d = /^\s*\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?/.exec(t);

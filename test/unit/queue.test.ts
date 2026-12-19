@@ -195,6 +195,10 @@ suite('the queue', () => {
       ['round 2 at f00ba12: FAIL (one must-fix).', 'fix round'],
       ['8d3a893 FAILed its review; the worker resumed.', 'fix round'],
       ['reopened from main at 9f9f9f9; a Sonnet worker.', 'being built'],
+      ['built at abc1234; FAILED its review; after the fix round, PASSED its delta review.', 'in review'],
+      ['review after the rebase PASSED.', 'in review'],
+      ['the live checks are running on the merged main.', 'in review'],
+      ['the TL\'s live check launched on main.', 'in review'],
       ['/cto/43: DoD 4 now allows every change the one page lists; drill 4\'s fault folds into Lane 107.', 'state not read'],
       ['no state line yet', 'state not read'],
     ];
@@ -282,6 +286,36 @@ suite('the queue', () => {
     assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}${l.merged ? ' (merge on an earlier line)' : ''}`), [
       'A: fix round', 'B: being built', 'C: merged (merge on an earlier line)', 'D: merged (merge on an earlier line)',
     ]);
+  });
+
+  test('undeclared lanes: one label rule, any case, up to 25 characters; no lane from prose or from "None:"', async () => {
+    const lanes = await lanesOf(['A'], [
+      '2026-12-18 10:00 UTC Lane A: opened from main; a Sonnet worker.',
+      '2026-12-18 11:00 UTC Lane HarnessFollowUp: opened from main at 1a2b3c4; an Opus worker.',
+      '2026-12-18 12:00 UTC Lane docs-tie: opened from main at 1a2b3c4; a Sonnet worker.',
+      '2026-12-18 13:00 UTC The TL: Lane Ghost follows the docs, in prose only.',
+      '2026-12-18 14:00 UTC Lane ThisNameIsFarTooLongToBeALane: opened.',
+    ]);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}${l.undeclared ? ' (not in the list)' : ''}: ${l.word}`), [
+      'A: being built', 'HarnessFollowUp (not in the list): being built', 'docs-tie (not in the list): being built',
+    ]);
+    // A file with no list of lanes: "None:" names no lane.
+    assert.deepStrictEqual(await lanesOf([], ['None: this consult opens no lane. Its build is brief demo-20261216-2.']), []);
+  });
+
+  test('the whole latest line gives the state: its last sentence with one, unless the first says the lane is finished', async () => {
+    const lanes = await lanesOf(['X', 'Y', 'Z', 'M'], [
+      '2026-12-19 00:35 UTC Lane X: branch (2) built at 69dc046 (Sonnet, 104k of context): the tests pass. Its Opus review runs.',
+      '2026-12-19 00:36 UTC Lane Y: fix round 1 built at a1b2c3d. A worker had 133k of context.',
+      '2026-12-19 00:37 UTC Lane Z: MERGED at cca0ce9 (head 0207015). The worker that built it is running checks elsewhere.',
+      '2026-12-18 10:00 UTC Lane M: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane M: the live checks are running on the merged main.',
+    ]);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}${l.merged ? ' (merge on an earlier line)' : ''}`), [
+      'X: in review', 'Y: fix round', 'Z: merged', 'M: merged (merge on an earlier line)',
+    ]);
+    // The view still shows the first sentence.
+    assert.strictEqual(lanes[0].said, 'branch (2) built at 69dc046 (Sonnet, 104k of context): the tests pass.');
   });
 
   test('a lane\'s heading or description is not its state: only a state line gives one', async () => {

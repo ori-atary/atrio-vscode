@@ -15,53 +15,100 @@ const DAY = 86_400_000;
  * word fits is "state not read": the panel does not guess.
  */
 export function laneWord(said: string): LaneWord {
+  return wordOf(said).word;
+}
+
+/** Words that end a lane's account: said first in a line, what follows in it is detail. */
+const FINAL_WORDS = new Set<LaneWord>(['merged', 'part merged', 'folded', 'done', 'not yet opened']);
+
+/**
+ * The state a lane's whole latest line gives: the line's first sentence where it says the lane is finished or not yet
+ * opened; otherwise the last sentence that gives a state, so "built at 69dc046 (...). Its Opus review runs." reads in
+ * review. A later sentence's loose words ("a worker", "running" with no review or check) do not override.
+ */
+export function lineWord(line: string): LaneWord {
+  const parts = sentencesOf(plain(line, 4000));
+  if (!parts.length) {
+    return 'state not read';
+  }
+  const first = wordOf(parts[0]);
+  if (FINAL_WORDS.has(first.word)) {
+    return first.word;
+  }
+  let word = first.word;
+  for (const p of parts.slice(1)) {
+    const d = wordOf(p);
+    if (d.word !== 'state not read' && !d.loose && !FINAL_WORDS.has(d.word)) {
+      word = d.word;
+    } else if (d.word === 'merged' || d.word === 'part merged') {
+      word = d.word;
+    }
+  }
+  return word;
+}
+
+/** The verdict a line gives last: "PASS" or "FAIL", by position. One inside an "after ..." clause's own words ("after
+ * round 1 FAILED") tells of an earlier round, and counts only when no verdict stands outside such a clause. */
+export function lastVerdict(s: string): 'PASS' | 'FAIL' | undefined {
+  // Brackets are references: blanked, keeping every position.
+  let t = s;
+  for (let i = 0; i < 2; i++) {
+    t = t.replace(/\([^()]*\)/g, (m) => ' '.repeat(m.length));
+  }
+  const spans = [...t.matchAll(/\bafter\b[^,;.:]*/gi)].map((m) => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  const all = [...t.matchAll(/\b(PASS|FAIL)(?:ED|ed|ES|S)?\b/g)].map((m) => ({ v: m[1] as 'PASS' | 'FAIL', at: m.index ?? 0 }));
+  const outside = all.filter((x) => !spans.some(([a, b]) => x.at > a && x.at < b));
+  const pick = outside.length ? outside : all;
+  return pick.length ? pick[pick.length - 1].v : undefined;
+}
+
+function wordOf(said: string): { word: LaneWord; loose?: boolean } {
+  const w = (word: LaneWord, loose = false) => ({ word, loose });
   const s = plain(said, 2000);
   if (!s || /^no state line yet\b/i.test(s)) {
-    return 'state not read';
+    return w('state not read');
   }
   const merged = /^merged\b/i.exec(s) ?? /\bMERGED at\b/.exec(s);
   if (merged) {
     // "its code part MERGED at 76c5c45": a part of the lane, not the lane.
-    return /\bpart\b/i.test(s.slice(0, merged.index)) ? 'part merged' : 'merged';
+    return w(/\bpart\b/i.test(s.slice(0, merged.index)) ? 'part merged' : 'merged');
   }
   if (/^fold(?:s|ed)\s+into\b/i.test(s)) {
-    return 'folded';
+    return w('folded');
   }
   if (/^done\b/i.test(s)) {
-    return 'done';
+    return w('done');
   }
   if (/^not (?:yet )?opened\b/i.test(s)) {
-    return 'not yet opened';
+    return w('not yet opened');
   }
   if (/^re-?opened\b/i.test(s)) {
-    return 'being built';
+    return w('being built');
   }
   if (/\bREFUSED\b/.test(s)) {
-    return 'state not read';
+    return w('state not read');
   }
-  // The line's last verdict, outside brackets and outside an "after ..." clause that tells of an earlier one: "PASSED
-  // its review after round 1 FAILED" is a pass.
-  const bare = s.replace(/\([^()]*\)/g, ' ').replace(/\([^()]*\)/g, ' ').replace(/\bafter\b[^.;]*/gi, ' ');
-  const verdicts = [...bare.matchAll(/\b(PASS|FAIL)(?:ED|ed|ES|S)?\b/g)];
-  if (verdicts.length) {
-    return verdicts[verdicts.length - 1][1] === 'FAIL' ? 'fix round' : 'in review';
+  const verdict = lastVerdict(s);
+  if (verdict) {
+    return w(verdict === 'FAIL' ? 'fix round' : 'in review');
   }
   if (/\b(?:fix )?round \d+ opened\b|^fix round(?: \d+)? opened\b|^fold opened\b/i.test(s)) {
-    return 'fix round';
+    return w('fix round');
   }
-  if (/\breview\b[^.;]*\b(?:is running|runs|running)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s)) {
-    return 'in review';
+  // A review, or checks on merged code, under way: "its Opus review runs", "the live checks are running on main".
+  if (/\b(?:review|checks?)\b[^.;]*\b(?:is running|are running|runs|running|launched|started)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s)) {
+    return w('in review');
   }
   if (/\bfix round\b/i.test(s) || /^fold built\b/i.test(s)) {
-    return 'fix round';
+    return w('fix round');
   }
   if (/^(?:\S+\s+){0,3}(?:built|drafted)\b|\bbuilt at\b/i.test(s)) {
-    return 'built';
+    return w('built');
   }
   if (/\bopened\b|\blaunched\b|\bworker\b|\brunning\b|\bresumed\b/i.test(s)) {
-    return 'being built';
+    return w('being built', true);
   }
-  return 'state not read';
+  return w('state not read');
 }
 
 /** The date a merge line gives in brackets after the commit, when it restates an older merge. */
@@ -132,7 +179,7 @@ export function afterClause(said: string): string | undefined {
 export function queueLane(l: BriefView['lanes'][number]): QueueLane {
   // A state read from a heading or the lane's description, not from a state line, gives only a plain final word: its
   // words ("worker", "running") describe the lane.
-  const read = laneWord(l.state);
+  const read = l.full !== undefined ? lineWord(l.full) : laneWord(l.state);
   const word = l.fromHeading && !FINISHED.has(read) && read !== 'not yet opened' ? 'state not read' : read;
   // A merge an earlier line records stands when a later line tells of checks after it ("the live checks PASSED").
   // Only over a later line that tells of checks on it (a review, or words that give no state): a fix round, a build or

@@ -230,6 +230,8 @@ export interface LaneItem {
   undeclared?: boolean;
   /** The state is a heading's words ("## Lane P: parked"), not a state line's. */
   fromHeading?: boolean;
+  /** The lane's whole part of its latest state line, plain, for its state word (`state` is its first sentence). */
+  full?: string;
   src: Source;
 }
 
