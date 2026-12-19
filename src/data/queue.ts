@@ -33,13 +33,23 @@ export function laneWord(said: string): LaneWord {
   if (/^not (?:yet )?opened\b/i.test(s)) {
     return 'not yet opened';
   }
+  if (/^re-?opened\b/i.test(s)) {
+    return 'being built';
+  }
   if (/\bREFUSED\b/.test(s)) {
     return 'state not read';
   }
-  if (/\bFAILED\b/.test(s) || /\b(?:fix )?round \d+ opened\b|^fix round(?: \d+)? opened\b|^fold opened\b/i.test(s)) {
+  // The line's last verdict, outside brackets and outside an "after ..." clause that tells of an earlier one: "PASSED
+  // its review after round 1 FAILED" is a pass.
+  const bare = s.replace(/\([^()]*\)/g, ' ').replace(/\([^()]*\)/g, ' ').replace(/\bafter\b[^.;]*/gi, ' ');
+  const verdicts = [...bare.matchAll(/\b(PASS|FAIL)(?:ED|ed|ES|S)?\b/g)];
+  if (verdicts.length) {
+    return verdicts[verdicts.length - 1][1] === 'FAIL' ? 'fix round' : 'in review';
+  }
+  if (/\b(?:fix )?round \d+ opened\b|^fix round(?: \d+)? opened\b|^fold opened\b/i.test(s)) {
     return 'fix round';
   }
-  if (/\bPASS(?:ED)?\b/.test(s) || /\breview\b[^.;]*\b(?:is running|runs|running)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s)) {
+  if (/\breview\b[^.;]*\b(?:is running|runs|running)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s)) {
     return 'in review';
   }
   if (/\bfix round\b/i.test(s) || /^fold built\b/i.test(s)) {
@@ -120,15 +130,21 @@ export function afterClause(said: string): string | undefined {
 
 /** The lane's state as the queue shows it: its word, its line's words and the date the line carries. */
 export function queueLane(l: BriefView['lanes'][number]): QueueLane {
-  const word = laneWord(l.state);
+  // A state read from a heading or the lane's description, not from a state line, gives only a plain final word: its
+  // words ("worker", "running") describe the lane.
+  const read = laneWord(l.state);
+  const word = l.fromHeading && !FINISHED.has(read) && read !== 'not yet opened' ? 'state not read' : read;
   // A merge an earlier line records stands when a later line tells of checks after it ("the live checks PASSED").
-  const merged = l.merged && word !== 'merged' && !FINISHED.has(word) ? { merged: { ...(l.merged.at ? { at: l.merged.at } : {}), src: { file: l.src.file, line: l.merged.line } } } : {};
+  // Only over a later line that tells of checks on it (a review, or words that give no state): a fix round, a build or
+  // a reopening after the merge is the lane's state now.
+  const merged = l.merged && (word === 'in review' || word === 'state not read') ? { merged: { ...(l.merged.at ? { at: l.merged.at } : {}), src: { file: l.src.file, line: l.merged.line } } } : {};
   return {
     name: l.name,
     word: 'merged' in merged ? 'merged' : word,
     said: l.state,
     ...(l.at ? { at: l.at } : {}),
     ...(l.item ? { item: l.item } : {}),
+    ...(l.undeclared ? { undeclared: true } : {}),
     ...merged,
     src: l.src,
   };
@@ -202,12 +218,18 @@ export function matchStep(step: TimelineStep, lanes: (QueueLane & { brief: strin
   }
   const id = stepId(step);
   const toks = tokens(id);
-  const nums = new Set<string>([...toks.filter((t) => /^\d+$/.test(t)), ...[...step.label.matchAll(/\bitems? #?(\d+)\b/gi)].map((m) => m[1])]);
+  // An item number counts only where it is written as an item: "i107" or "#107" in the id, "item 107" or "#107" in
+  // the label. A digit elsewhere in an id ("pass2", "d2", "g83") names nothing.
+  const nums = new Set<string>([
+    ...[...id.matchAll(/(?:^|[^a-z0-9])(?:i|#)(\d+)(?=$|[^a-z0-9])/gi)].map((m) => m[1]),
+    ...[...step.label.matchAll(/\bitems? #?(\d+)\b|(?:^|\s)#(\d+)\b/gi)].map((m) => m[1] ?? m[2]),
+  ]);
   const found = new Map<string, StepMatch>();
   for (const l of lanes) {
     const name = l.name.toLowerCase();
     const byNum = nums.has(name) || (l.item !== undefined && nums.has(l.item.replace(/^#/, '').toLowerCase()));
-    const byName = !/^\d+$/.test(name) && (id.toLowerCase() === name || (name.length > 1 && toks.includes(name)));
+    // A lane named by a number matches its name only as the whole id.
+    const byName = id.toLowerCase() === name || (!/^\d+$/.test(name) && name.length > 1 && toks.includes(name));
     const byLabel = new RegExp('\\b[Ll]ane ' + l.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(step.label);
     if (byNum || byName || byLabel) {
       const how = byNum ? `the item number in "${byLabel ? step.label : id}"` : byName ? `the lane's name in the step's id "${id}"` : `"Lane ${l.name}" in the step's label`;

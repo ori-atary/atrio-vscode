@@ -178,7 +178,13 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       }
       if (declared.length) {
         const c = canonLane(m[1], declared);
-        return c ? Object.assign(m, { lane: c }) : undefined;
+        if (c) {
+          return Object.assign(m, { lane: c });
+        }
+        // A lane the list does not declare still counts when a line is labelled with it in full, "Lane Docs-Text:" at
+        // its start (after its date): the TL opened it. A passing mention in prose never adds one.
+        const strict = /^\*{0,2}Lane\s+([A-Za-z0-9][\w.-]{0,24}?)\*{0,2}\s*:\s*(?:\*\*\s*)?/.exec(u);
+        return strict ? Object.assign(strict, { lane: strict[1] }) : undefined;
       }
       return !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? Object.assign(m, { lane: m[1] }) : undefined;
     };
@@ -193,6 +199,17 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         // A lane of another brief ("Lane P of brief 2", "Lane P (brief 2)") is not one of this brief's lanes.
         for (const m of laneMentions(stripDate(b.text).replace(/\b[Ll]anes?\s+[\w.-]+\s*(?:of\s+(?:the\s+)?brief\b|\(\s*brief\b)/g, ' '))) {
           note(m, b.line);
+        }
+      }
+    }
+    // Labelled lanes the list does not declare, after the declared ones, in the order they first appear.
+    const undeclared = new Set<string>();
+    if (declared.length) {
+      for (const b of items) {
+        const lab = labelOf(b.text);
+        if (lab && !names.has(lab)) {
+          note(lab, b.line);
+          undeclared.add(lab);
         }
       }
     }
@@ -230,6 +247,8 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         name,
         ...(item ? { item } : {}),
         ...(at ? { at } : {}),
+        ...(undeclared.has(name) ? { undeclared: true } : {}),
+        ...(useHead ? { fromHeading: true } : {}),
         ...(mergedLine && mergedLine !== mine ? { merged: { ...(lineDate(mergedLine.text) ? { at: lineDate(mergedLine.text) } : {}), line: mergedLine.line } } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },

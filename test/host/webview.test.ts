@@ -914,7 +914,7 @@ suite('webview pages on ATRIO main\'s own board', () => {
     const heads = [...doc.querySelectorAll('.page h3')].map((x) => x.textContent ?? '');
     assert.deepStrictEqual(heads, ['In progress', 'Next', 'The CTO\'s plan', 'Forecast', 'The next five days']);
     // What moves leads, in the lane file's order; the finished lanes fold into one line, closed until opened.
-    assert.match(doc.querySelector('.q-counts')?.textContent ?? '', /^\(7 moving, 3 finished\) $/);
+    assert.match(doc.querySelector('.q-counts')?.textContent ?? '', /^\(7 open, 3 finished\) $/);
     const moving = [...doc.querySelectorAll('ol.q-moving li')].map((li) => li.textContent ?? '');
     assert.deepStrictEqual(moving.map((t) => /^Lane (\S+) (.+?) /.exec(t)?.slice(1, 2)[0]), ['S', 'K', '83', '107', 'Tie', 'Drills', 'Docs']);
     assert.match(moving[2], /^Lane 83 not yet opened /);
@@ -950,6 +950,14 @@ suite('webview pages on ATRIO main\'s own board', () => {
       assert.strictEqual(m.type, 'open');
       assert.ok(m.src.file && m.src.line, r.textContent ?? '');
     }
+    // A lane the lane file's list does not declare says so on its row.
+    const odd = JSON.parse(JSON.stringify(main));
+    odd.timeline.queue.inProgress[0].lanes.push({ name: 'Docs-Text', word: 'being built', said: 'opened from main; a Sonnet worker.', undeclared: true, at: '2026-12-19 00:26 UTC', src: { file: 'board/briefs/atrio-20261216-2/lanes.md', line: 60 } });
+    const u = page('main.js');
+    u.send({ type: 'data', data: odd, tab: 'timeline' });
+    const last = [...u.dom.window.document.querySelectorAll('ol.q-moving li')].pop();
+    assert.match(last?.textContent ?? '', /^Lane Docs-Text not in the lane list being built /);
+    assert.match(u.dom.window.document.querySelector('.q-counts')?.textContent ?? '', /^\(8 open, 3 finished\)/);
     // No clock time or date the records do not give: the plan's hours stay hours.
     assert.doesNotMatch([...doc.querySelectorAll('ol.plan-order li')].map((li) => li.textContent).join(' '), /\d{1,2}:\d{2}|\b20\d\d-\d\d-\d\d\b/);
   });

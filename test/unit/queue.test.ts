@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readBacklog, readBriefs } from '../../src/data/board';
 import { buildBoard } from '../../src/data/workboard';
-import { ageText, afterClause, buildQueue, laneWord, matchStep, readBoardSpend } from '../../src/data/queue';
+import { ageText, afterClause, buildQueue, laneWord, matchStep, queueLane, readBoardSpend } from '../../src/data/queue';
 import { fromPlan } from '../../src/data/timeline';
 import { QueueLane, TimelineStep } from '../../src/data/types';
 import { cleanup, tmp } from '../helpers';
@@ -54,6 +54,8 @@ Every state bullet starts with its UTC time, then "Lane", the lane's name and a 
 - 2026-12-18 23:00 UTC Lane Odd: the TL's call under /cto/62; one owner of the gauge at a time.
 - 2026-12-18 23:10 UTC Lane S: final at ef9a3bc5, PASS-WITH-MINORS with no should-fix.
 - 2026-12-18 23:11 UTC Lane K: round 2 built at 9743633d; a fresh Opus delta review is running.
+- 2026-12-18 23:20 UTC Lane Docs-Text: opened from main at 1a2b3c4; a Sonnet worker. Lane Phantom follows it in prose only.
+- 2026-12-18 23:21 UTC The TL: the docs text waits for Lane Ghost, which no line labels.
 `;
 
 const BACKLOG = `# Backlog
@@ -128,6 +130,22 @@ function project(): string {
   return root;
 }
 
+/** The lanes of a one-brief project whose lane file lists `names` and holds these state lines, as the queue reads them. */
+async function lanesOf(names: string[], states: string[], extra = ''): Promise<QueueLane[]> {
+  const root = tmp('queue-lanes-');
+  try {
+    fs.mkdirSync(path.join(root, 'board', 'briefs', 'demo-20261216-2'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'board/briefs/demo-20261216-2.md'), BRIEF);
+    const list = names.map((n) => `- **Lane ${n}**: \`issue/demo-${n.toLowerCase()}\`.`).join('\n');
+    fs.writeFileSync(path.join(root, 'board/briefs/demo-20261216-2/lanes.md'), `# Lanes of brief demo-20261216-2\n\n## Lanes\n${list}\n${extra}\n## Lane states\n${states.map((s) => '- ' + s).join('\n')}\n`);
+    const b = (await readBriefs(root)).find((x) => x.id === 'demo-20261216-2');
+    assert.ok(b);
+    return b.lanes.map(queueLane);
+  } finally {
+    cleanup(root);
+  }
+}
+
 async function queueOf(root: string, plan = true) {
   const briefs = await readBriefs(root);
   const backlog = await readBacklog(root);
@@ -173,6 +191,10 @@ suite('the queue', () => {
       ['built at 8d3a893 in three phases (Opus; 176 targeted pass).', 'built'],
       ['opened from main at e41ec8e, worktree x; an Opus worker.', 'being built'],
       ['the merge at 287c2a7d was REFUSED by the merge tool.', 'state not read'],
+      ['f00ba12 PASSED its review after round 1 FAILED (record x).', 'in review'],
+      ['round 2 at f00ba12: FAIL (one must-fix).', 'fix round'],
+      ['8d3a893 FAILed its review; the worker resumed.', 'fix round'],
+      ['reopened from main at 9f9f9f9; a Sonnet worker.', 'being built'],
       ['/cto/43: DoD 4 now allows every change the one page lists; drill 4\'s fault folds into Lane 107.', 'state not read'],
       ['no state line yet', 'state not read'],
     ];
@@ -188,8 +210,11 @@ suite('the queue', () => {
     const lanes = q.inProgress[0].lanes;
     assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}`), [
       'C: merged', 'Gauge: being built', '12: merged', 'Tie: folded', 'Docs: part merged', 'Probes: done', 'Gates: merged',
-      'Signing: not yet opened', 'FU: fix round', 'Odd: state not read', 'S: in review', 'K: in review',
+      'Signing: not yet opened', 'FU: fix round', 'Odd: state not read', 'S: in review', 'K: in review', 'Docs-Text: being built',
     ]);
+    // A lane a state line labels in full but the list does not declare is listed after the declared ones, marked; a lane
+    // named only in prose is not.
+    assert.deepStrictEqual(lanes.filter((l) => l.undeclared).map((l) => l.name), ['Docs-Text']);
     const gates = lanes.find((l) => l.name === 'Gates');
     // The live checks after the merge do not undo it: the merge's own line is named.
     assert.strictEqual(gates?.at, '2026-12-18 18:55 UTC');
@@ -238,9 +263,45 @@ suite('the queue', () => {
     // Every step keeps its line in the plan file.
     assert.ok(steps.every((s) => s.src?.file === 'board/roadmap/plan.json' && (s.src.line ?? 0) > 1));
     // At work and in no step: S, K and FU (Gauge has its step; Odd's state is not read, so it is not called at work).
-    assert.deepStrictEqual(q.notInPlan.map((l) => l.name), ['FU', 'S', 'K']);
+    assert.deepStrictEqual(q.notInPlan.map((l) => l.name), ['FU', 'S', 'K', 'Docs-Text']);
     assert.match(q.planBehind?.text ?? '', /^The plan is as of 2026-12-17, older than the newest merge the board records: Lane Gates, recorded 2026-12-18 18:42 UTC\.$/);
     assert.deepStrictEqual(q.planBehind?.src, { file: 'board/briefs/demo-20261216-2/lanes.md', line: 27 });
+  });
+
+  test('a merge stands over later checks, not over a later fix round, build or reopening', async () => {
+    const lanes = await lanesOf(['A', 'B', 'C', 'D'], [
+      '2026-12-18 10:00 UTC Lane A: MERGED at abc1234 (head def5678).',
+      '2026-12-18 11:00 UTC Lane A: the follow-up fold FAILED its review (record x).',
+      '2026-12-18 10:00 UTC Lane B: merged at abc1234.',
+      '2026-12-18 11:00 UTC Lane B: reopened from main at 9f9f9f9; a Sonnet worker.',
+      '2026-12-18 10:00 UTC Lane C: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane C: the live checks PASSED on the merged code.',
+      '2026-12-18 10:00 UTC Lane D: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane D: the TL\'s note on its numbers.',
+    ]);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}${l.merged ? ' (merge on an earlier line)' : ''}`), [
+      'A: fix round', 'B: being built', 'C: merged (merge on an earlier line)', 'D: merged (merge on an earlier line)',
+    ]);
+  });
+
+  test('a lane\'s heading or description is not its state: only a state line gives one', async () => {
+    const lanes = await lanesOf(['2'], [], '\n## Lane 2: numbered releases (a worker on Sonnet, running)\n\nIts plan.\n');
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}`), ['2: state not read']);
+    const parked = await lanesOf(['P'], [], '\n## Lane P: not yet opened\n');
+    assert.deepStrictEqual(parked.map((l) => `${l.name}: ${l.word}`), ['P: not yet opened']);
+  });
+
+  test('an item number counts only written as an item; a digit inside an id names nothing', () => {
+    const lane = (name: string, word: QueueLane['word'], item?: string) => ({ name, word, said: '', brief: 'b', ...(item ? { item } : {}), src: { file: 'l.md', line: 1 } });
+    const row = { num: '2', level: 'P1', title: 'Two', size: 'S', accepted: true, src: { file: 'board/BACKLOG.md', line: 9 } };
+    const step = (id: string, label = 'A step'): TimelineStep => ({ id: 'r:' + id, label, who: 'v', kind: 'run' });
+    for (const id of ['pass2', 'd2', 'g2', 'v2-7']) {
+      assert.strictEqual(matchStep(step(id), [lane('2', 'merged', '2')], [row]), undefined, id);
+    }
+    assert.strictEqual(matchStep(step('i2'), [lane('2', 'merged', '2')], [])?.what, 'Lane 2');
+    assert.strictEqual(matchStep(step('x', 'Fix #2'), [], [row])?.what, 'item 2');
+    assert.strictEqual(matchStep(step('x', 'Item 2, the start'), [], [row])?.what, 'item 2');
+    assert.strictEqual(matchStep(step('2'), [lane('2', 'merged')], [])?.what, 'Lane 2');
   });
 
   test('two records for one step is not a strong match', () => {

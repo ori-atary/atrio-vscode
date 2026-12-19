@@ -226,6 +226,10 @@ export interface LaneItem {
   at?: string;
   /** An earlier line labelled with the lane that records its merge, when the latest line is a later one. */
   merged?: { at?: string; line: number };
+  /** A lane labelled in a state line ("Lane Docs-Text: opened") that the lane file's list does not declare. */
+  undeclared?: boolean;
+  /** The state is a heading's words ("## Lane P: parked"), not a state line's. */
+  fromHeading?: boolean;
   src: Source;
 }
 
@@ -428,6 +432,8 @@ export interface QueueLane {
   item?: string;
   /** The earlier line that records the lane's merge, when its latest line is a later one. */
   merged?: { at?: string; src: Source };
+  /** Labelled in a state line, but not in the lane file's list of lanes. */
+  undeclared?: boolean;
   src: Source;
 }
 

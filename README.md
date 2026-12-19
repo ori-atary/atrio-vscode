@@ -81,7 +81,7 @@ refresh button and **?** for help.
   numbers, quoted as written with their age (the plan's lead, its milestones' hours, its spend rows, the board's
   spend table): the panel adds no estimate and never turns hours of work into dates. Below, the next five days are
   drawn only when a record dates something in them; otherwise one sentence says so.
-  ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
+  ![The Timeline as the queue: the lanes in progress, the backlog next in rank, the CTO's plan checked against the board, and his forecast with its age](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
 - **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, with a filter by

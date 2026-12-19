@@ -449,6 +449,7 @@ function finishedCounts(lanes) {
 function laneLine(l, brief) {
   return h('li', { class: 'q-row q-lane' },
     h('span', { class: 'strong' }, 'Lane ' + l.name), brief ? h('span', { class: 'muted small' }, ' (' + shortId(brief) + ')') : null, ' ',
+    l.undeclared ? h('span', { class: 'tag q-undeclared', title: 'A state line is labelled with this lane, but the lane file\'s list of lanes does not name it' }, 'not in the lane list') : null, l.undeclared ? ' ' : null,
     h('span', { class: 'stage ' + (WORD_CLASS[l.word] || ''), title: l.word === 'state not read' ? 'No state word fits the lane\'s latest line; the panel does not guess' : 'Read from the lane\'s latest state line' }, l.word), ' ',
     l.merged ? h('span', { class: 'muted small' }, 'merge recorded ', srcLink(l.merged.src, l.merged.at ? 'on its line of ' + l.merged.at : 'on an earlier line'), '; latest: ') : null,
     h('span', { class: 'small ellipsis q-said', title: l.said }, l.said), ' ',
@@ -472,7 +473,7 @@ function timeline(page) {
       // What moves first, in the lane file's order; the finished lanes folded into one line below them.
       const moving = b.lanes.filter((l) => !FINISHED_WORDS.includes(l.word));
       const finished = b.lanes.filter((l) => FINISHED_WORDS.includes(l.word));
-      const counts = b.lanes.length ? moving.length + ' moving, ' + finished.length + ' finished' : '';
+      const counts = b.lanes.length ? moving.length + ' open, ' + finished.length + ' finished' : '';
       const box = h('div', { class: 'q-brief' }, h('div', { class: 'q-row' }, h('span', { class: 'strong' }, b.id), ' ', h('span', {}, b.title), ' ',
         counts ? h('span', { class: 'muted small q-counts' }, '(' + counts + ') ') : null, srcLink(b.src)));
       if (b.noLanes) {
