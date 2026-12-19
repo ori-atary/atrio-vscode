@@ -913,10 +913,25 @@ suite('webview pages on ATRIO main\'s own board', () => {
     const doc = p.dom.window.document;
     const heads = [...doc.querySelectorAll('.page h3')].map((x) => x.textContent ?? '');
     assert.deepStrictEqual(heads, ['In progress', 'Next', 'The CTO\'s plan', 'Forecast', 'The next five days']);
-    const lanes = [...doc.querySelectorAll('ol.q-lanes li')].map((li) => li.textContent ?? '');
-    assert.strictEqual(lanes.length, 10);
-    assert.match(lanes[0], /^Lane T merged merged at 26002e1 \(2026-12-17\)\. · line of 2026-12-18 02:20 UTC board\/briefs\/atrio-20261216-2\/lanes\.md:\d+$/);
-    assert.match(lanes[5], /^Lane 83 not yet opened /);
+    // What moves leads, in the lane file's order; the finished lanes fold into one line, closed until opened.
+    assert.match(doc.querySelector('.q-counts')?.textContent ?? '', /^\(7 moving, 3 finished\) $/);
+    const moving = [...doc.querySelectorAll('ol.q-moving li')].map((li) => li.textContent ?? '');
+    assert.deepStrictEqual(moving.map((t) => /^Lane (\S+) (.+?) /.exec(t)?.slice(1, 2)[0]), ['S', 'K', '83', '107', 'Tie', 'Drills', 'Docs']);
+    assert.match(moving[2], /^Lane 83 not yet opened /);
+    const fold = doc.querySelector('details.q-finished') as HTMLDetailsElement;
+    assert.ok(fold && !fold.open, 'the finished lanes start folded');
+    assert.strictEqual(fold.querySelector('summary')?.textContent, 'Finished: 3 merged');
+    const done = [...fold.querySelectorAll('li')].map((li) => li.textContent ?? '');
+    assert.strictEqual(done.length, 3);
+    assert.match(done[0], /^Lane T merged merged at 26002e1 \(2026-12-17\)\. · line of 2026-12-18 02:20 UTC board\/briefs\/atrio-20261216-2\/lanes\.md:\d+$/);
+    // Each lane's state is one line, the full line on hover.
+    const said = doc.querySelector('ol.q-moving li .q-said') as HTMLElement;
+    assert.ok(said.classList.contains('ellipsis') && said.title === said.textContent);
+    // Opened, it stays open across a redraw.
+    fold.open = true;
+    fold.dispatchEvent(new p.dom.window.Event('toggle'));
+    p.send({ type: 'data', data: main, tab: 'timeline' });
+    assert.ok((doc.querySelector('details.q-finished') as HTMLDetailsElement).open, 'kept open');
     const next = [...doc.querySelectorAll('ol.q-next li')].map((li) => li.textContent ?? '');
     assert.strictEqual(next.length, 5);
     assert.match(next[0], /^item 94 · P1 · M /);

@@ -435,12 +435,23 @@ const WORD_CLASS = {
   'being built': 'st-run', 'fix round': 'st-warn', 'not yet opened': '', 'state not read': 'st-bad',
 };
 
+const FINISHED_WORDS = ['merged', 'done', 'folded'];
+
+/** "16 merged, 1 folded, 1 done": the finished lanes counted by word, in the order the words first come. */
+function finishedCounts(lanes) {
+  const n = {};
+  for (const l of lanes) {
+    n[l.word] = (n[l.word] || 0) + 1;
+  }
+  return FINISHED_WORDS.filter((w) => n[w]).map((w) => n[w] + ' ' + w).join(', ');
+}
+
 function laneLine(l, brief) {
-  return h('li', { class: 'q-row' },
+  return h('li', { class: 'q-row q-lane' },
     h('span', { class: 'strong' }, 'Lane ' + l.name), brief ? h('span', { class: 'muted small' }, ' (' + shortId(brief) + ')') : null, ' ',
     h('span', { class: 'stage ' + (WORD_CLASS[l.word] || ''), title: l.word === 'state not read' ? 'No state word fits the lane\'s latest line; the panel does not guess' : 'Read from the lane\'s latest state line' }, l.word), ' ',
     l.merged ? h('span', { class: 'muted small' }, 'merge recorded ', srcLink(l.merged.src, l.merged.at ? 'on its line of ' + l.merged.at : 'on an earlier line'), '; latest: ') : null,
-    h('span', { class: 'small' }, l.said), ' ',
+    h('span', { class: 'small ellipsis q-said', title: l.said }, l.said), ' ',
     l.at ? h('span', { class: 'mono muted small' }, '\u00b7 line of ' + l.at + ' ') : null,
     srcLink(l.src));
 }
@@ -458,12 +469,24 @@ function timeline(page) {
       page.appendChild(h('p', { class: 'muted q-empty' }, 'No brief is in flight.'));
     }
     for (const b of q.inProgress) {
-      const box = h('div', { class: 'q-brief' }, h('div', { class: 'q-row' }, h('span', { class: 'strong' }, b.id), ' ', h('span', {}, b.title), ' ', srcLink(b.src)));
+      // What moves first, in the lane file's order; the finished lanes folded into one line below them.
+      const moving = b.lanes.filter((l) => !FINISHED_WORDS.includes(l.word));
+      const finished = b.lanes.filter((l) => FINISHED_WORDS.includes(l.word));
+      const counts = b.lanes.length ? moving.length + ' moving, ' + finished.length + ' finished' : '';
+      const box = h('div', { class: 'q-brief' }, h('div', { class: 'q-row' }, h('span', { class: 'strong' }, b.id), ' ', h('span', {}, b.title), ' ',
+        counts ? h('span', { class: 'muted small q-counts' }, '(' + counts + ') ') : null, srcLink(b.src)));
       if (b.noLanes) {
         box.appendChild(h('p', { class: 'note' }, b.noLanes));
       }
-      if (b.lanes.length) {
-        box.appendChild(h('ol', { class: 'plain small q-lanes' }, b.lanes.map((l) => laneLine(l))));
+      if (moving.length) {
+        box.appendChild(h('ol', { class: 'plain small q-lanes q-moving' }, moving.map((l) => laneLine(l))));
+      }
+      if (finished.length) {
+        ui.qOpen = ui.qOpen || {};
+        const fold = h('details', { class: 'q-finished', open: !!ui.qOpen[b.id], ontoggle: (e) => { ui.qOpen[b.id] = e.target.open; save(); } },
+          h('summary', { class: 'small' }, 'Finished: ' + finishedCounts(finished)),
+          h('ol', { class: 'plain small q-lanes' }, finished.map((l) => laneLine(l))));
+        box.appendChild(fold);
       }
       page.appendChild(box);
     }
