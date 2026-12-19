@@ -317,7 +317,7 @@ suite('webview pages', () => {
 
   test('main: the timeline, the CEO page and a role page each draw', () => {
     for (const [tab, want] of [
-      ['timeline', /Tue|Wed|Thu|Fri|Sat|Sun|Mon/],
+      ['timeline', /In progress[\s\S]*Next[\s\S]*Forecast[\s\S]*The next five days/],
       ['ceo', /Needs you|decision|CEO/i],
       ['role:tl', /Team Lead/],
       ['role:cto', /CTO/],
@@ -780,7 +780,7 @@ suite('webview pages', () => {
     t.send({ type: 'data', data: none, tab: 'timeline' });
     assert.deepStrictEqual(t.errors, []);
     assert.strictEqual(t.dom.window.document.querySelector('.tl'), null, 'no empty grid of days');
-    assert.strictEqual(t.dom.window.document.querySelector('.tl-empty')?.textContent, 'Nothing on record is dated in the next ' + none.timeline.days.length + ' days.');
+    assert.strictEqual(t.dom.window.document.querySelector('.tl-empty')?.textContent, 'No record dates anything in the next five days, so no days are drawn.');
     assert.strictEqual(t.dom.window.document.querySelector('.legend'), null);
   });
 
@@ -1009,10 +1009,66 @@ suite('webview pages on ATRIO main\'s own board', () => {
     const p = page('main.js');
     p.send({ type: 'data', data: main, tab: 'timeline' });
     assert.deepStrictEqual(p.errors, []);
-    assert.match(p.text(), /The plan, in order/);
+    assert.match(p.text(), /The CTO's plan/);
     const steps = [...p.dom.window.document.querySelectorAll('ol.plan-order li')];
     assert.strictEqual(steps.length, 20);
     assert.match(steps[0].textContent ?? '', /Standard and skills merge/);
+  });
+
+  test('the timeline as the queue: in progress, next, the plan and the forecast, top to bottom, every row linked to its line', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: main, tab: 'timeline' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    const heads = [...doc.querySelectorAll('.page h3')].map((x) => x.textContent ?? '');
+    assert.deepStrictEqual(heads, ['In progress', 'Next', 'The CTO\'s plan', 'Forecast', 'The next five days']);
+    // What moves leads, in the lane file's order; the finished lanes fold into one line, closed until opened.
+    assert.match(doc.querySelector('.q-counts')?.textContent ?? '', /^\(7 open, 3 finished\) $/);
+    const moving = [...doc.querySelectorAll('ol.q-moving li')].map((li) => li.textContent ?? '');
+    assert.deepStrictEqual(moving.map((t) => /^Lane (\S+) (.+?) /.exec(t)?.slice(1, 2)[0]), ['S', 'K', '83', '107', 'Tie', 'Drills', 'Docs']);
+    assert.match(moving[2], /^Lane 83 not yet opened /);
+    const fold = doc.querySelector('details.q-finished') as HTMLDetailsElement;
+    assert.ok(fold && !fold.open, 'the finished lanes start folded');
+    assert.strictEqual(fold.querySelector('summary')?.textContent, 'Finished: 3 merged');
+    const done = [...fold.querySelectorAll('li')].map((li) => li.textContent ?? '');
+    assert.strictEqual(done.length, 3);
+    assert.match(done[0], /^Lane T merged merged at 26002e1 \(2026-12-17\)\. · line of 2026-12-18 02:20 UTC board\/briefs\/atrio-20261216-2\/lanes\.md:\d+$/);
+    // Each lane's state is one line, the full line on hover.
+    const said = doc.querySelector('ol.q-moving li .q-said') as HTMLElement;
+    assert.ok(said.classList.contains('ellipsis') && said.title === said.textContent);
+    // Opened, it stays open across a redraw.
+    fold.open = true;
+    fold.dispatchEvent(new p.dom.window.Event('toggle'));
+    p.send({ type: 'data', data: main, tab: 'timeline' });
+    assert.ok((doc.querySelector('details.q-finished') as HTMLDetailsElement).open, 'kept open');
+    const next = [...doc.querySelectorAll('ol.q-next li')].map((li) => li.textContent ?? '');
+    assert.strictEqual(next.length, 5);
+    assert.match(next[0], /^item 94 · P1 · M /);
+    assert.ok(doc.querySelectorAll('ul.q-forecast li').length >= 3, 'the plan\'s figures and the board\'s spend');
+    assert.match(doc.querySelector('.q-age')?.textContent ?? '', /as of 2026-12-17, \d+ days? ago/);
+    // Every row of the queue has a link to the line it was read from, and the link opens that line.
+    const rows = [...doc.querySelectorAll('.q-row')];
+    assert.ok(rows.length >= 36, String(rows.length));
+    for (const r of rows) {
+      const links = [...r.querySelectorAll('button.link')];
+      assert.ok(links.length, 'a source link on: ' + r.textContent);
+      const last = links[links.length - 1] as HTMLElement;
+      p.posted.length = 0;
+      last.click();
+      const m = p.posted[0] as { type: string; src: { file: string; line?: number } };
+      assert.strictEqual(m.type, 'open');
+      assert.ok(m.src.file && m.src.line, r.textContent ?? '');
+    }
+    // A lane the lane file's list does not declare says so on its row.
+    const odd = JSON.parse(JSON.stringify(main));
+    odd.timeline.queue.inProgress[0].lanes.push({ name: 'Docs-Text', word: 'being built', said: 'opened from main; a Sonnet worker.', undeclared: true, at: '2026-12-19 00:26 UTC', src: { file: 'board/briefs/atrio-20261216-2/lanes.md', line: 60 } });
+    const u = page('main.js');
+    u.send({ type: 'data', data: odd, tab: 'timeline' });
+    const last = [...u.dom.window.document.querySelectorAll('ol.q-moving li')].pop();
+    assert.match(last?.textContent ?? '', /^Lane Docs-Text not in the lane list being built /);
+    assert.match(u.dom.window.document.querySelector('.q-counts')?.textContent ?? '', /^\(8 open, 3 finished\)/);
+    // No clock time or date the records do not give: the plan's hours stay hours.
+    assert.doesNotMatch([...doc.querySelectorAll('ol.plan-order li')].map((li) => li.textContent).join(' '), /\d{1,2}:\d{2}|\b20\d\d-\d\d-\d\d\b/);
   });
 
   test('a role with no window on this machine: a message opens no box, and nothing is sent', async () => {

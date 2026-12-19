@@ -281,6 +281,16 @@ export interface LaneItem {
   /** The backlog item the lane's own line in the lane file names ("**Lane 83**: backlog item 83"), when it names one. */
   item?: string;
   state: string;
+  /** The date, and the time where it gives one, that the lane's latest state line opens with, as written. */
+  at?: string;
+  /** An earlier line labelled with the lane that records its merge, when the latest line is a later one. */
+  merged?: { at?: string; line: number };
+  /** A lane labelled in a state line ("Lane Docs-Text: opened") that the lane file's list does not declare. */
+  undeclared?: boolean;
+  /** The state is a heading's words ("## Lane P: parked"), not a state line's. */
+  fromHeading?: boolean;
+  /** The lane's whole part of its latest state line, plain, for its state word (`state` is its first sentence). */
+  full?: string;
   src: Source;
 }
 
@@ -445,15 +455,112 @@ export interface TimelineStep {
   milestone?: boolean;
   key?: boolean;
   text?: string;
+  /** The step's line in the plan file. */
+  src?: Source;
+  /**
+   * The lane or done item on the board the step is matched to by a strong match of names: the same item number ("item
+   * 107", "i107"), or the lane's name in the step's id or as "Lane <name>" in its label. Inferred, so the view says so.
+   */
+  board?: StepMatch;
+}
+
+/** The board's record a plan step is matched to by name: inferred, never read from the plan. */
+export interface StepMatch {
+  /** "Lane 107" or "item 107". */
+  what: string;
+  /** The lane's state word, or "done" for a done item. */
+  word: LaneWord;
+  /** True where the board records it merged or done: the step reads "done per the board". */
+  done: boolean;
+  /** What matched: "i107" is item 107, "drills" is Lane Drills. */
+  how: string;
+  src: Source;
+}
+
+/**
+ * A lane's state, one word read from its latest state line. "state not read" where no word fits the line: the panel
+ * says so rather than guess.
+ */
+export type LaneWord = 'merged' | 'part merged' | 'done' | 'folded' | 'not yet opened' | 'fix round' | 'in review' | 'built' | 'being built' | 'state not read';
+
+export interface QueueLane {
+  name: string;
+  word: LaneWord;
+  /** The lane's latest state, in the line's words. */
+  said: string;
+  /** The date and time the line opens with, as written. */
+  at?: string;
+  item?: string;
+  /** The earlier line that records the lane's merge, when its latest line is a later one. */
+  merged?: { at?: string; src: Source };
+  /** Labelled in a state line, but not in the lane file's list of lanes. */
+  undeclared?: boolean;
+  src: Source;
+}
+
+export interface QueueBrief {
+  id: string;
+  title: string;
+  /** Its lanes, in the order its lane file lists them. */
+  lanes: QueueLane[];
+  /** Why no lanes are listed, when none are. */
+  noLanes?: string;
+  src: Source;
+}
+
+export interface QueueNext {
+  num: string;
+  level: string;
+  title: string;
+  size: string;
+  /** The row's own words that put a condition on it ("After item 49's plugin"), quoted, never inferred. */
+  after?: string;
+  src: Source;
+}
+
+/** One of the CTO's own numbers, quoted as written, with the record's age. The panel computes none. */
+export interface QueueFigure {
+  label: string;
+  text: string;
+  /** When the record says it was written, as written, and how long ago that is. */
+  asOf?: string;
+  age?: string;
+  src: Source;
+}
+
+/**
+ * The Timeline as the queue, top to bottom: what is in progress (the backlog's In flight list, each brief's lanes in its
+ * lane file's order), what is next (the backlog in rank), the CTO's plan checked against the board, and the CTO's own
+ * forecast with its age.
+ */
+export interface QueueView {
+  inProgress: QueueBrief[];
+  /** The backlog's In flight list, which decides what is in flight, when it keeps one. */
+  inFlightSrc?: Source;
+  next: QueueNext[];
+  /** How many ranked rows are open, and which were skipped as in progress. */
+  nextNote?: string;
+  /** In-progress lanes no plan step matches, listed under the plan. */
+  notInPlan: (QueueLane & { brief: string })[];
+  /** The plan's age: "as of 2026-12-17, 2 days ago". */
+  planAge?: string;
+  /** One line when the plan is older than the newest merge the board records. */
+  planBehind?: { text: string; src: Source };
+  forecast: QueueFigure[];
+  forecastNote?: string;
 }
 
 export interface TimelineView {
   days: string[];
   rows: TimelineRow[];
   note?: string;
+  /** What the five days hold, said of the rows drawn: one true sentence when none is. */
+  daysNote?: string;
   source: 'roadmap' | 'board';
   /** The roadmap plan's steps in order, when the plan counts hours rather than dates. */
   order?: { unitLabel: string; asOf?: string; file: string; steps: TimelineStep[] };
+  /** The queue, read from the board's records; drawn above the days. */
+  queue?: QueueView;
 }
 
 export interface GuardView {

@@ -444,47 +444,143 @@ function detail(e) {
 // ---------------------------------------------------------------------------------------------------------------
 // Timeline
 
+// The Timeline as the queue, top to bottom: in progress, next, the CTO's plan checked against the board, the CTO's
+// forecast, then the five days where a record dates something. Every row links to the line it was read from.
+const WORD_CLASS = {
+  merged: 'st-ok', done: 'st-ok', folded: 'st-ok', 'part merged': 'st-run', 'in review': 'st-run', built: 'st-run',
+  'being built': 'st-run', 'fix round': 'st-warn', 'not yet opened': '', 'state not read': 'st-bad',
+};
+
+const FINISHED_WORDS = ['merged', 'done', 'folded'];
+
+/** "16 merged, 1 folded, 1 done": the finished lanes counted by word, in the order the words first come. */
+function finishedCounts(lanes) {
+  const n = {};
+  for (const l of lanes) {
+    n[l.word] = (n[l.word] || 0) + 1;
+  }
+  return FINISHED_WORDS.filter((w) => n[w]).map((w) => n[w] + ' ' + w).join(', ');
+}
+
+function laneLine(l, brief) {
+  return h('li', { class: 'q-row q-lane' },
+    h('span', { class: 'strong' }, 'Lane ' + l.name), brief ? h('span', { class: 'muted small' }, ' (' + shortId(brief) + ')') : null, ' ',
+    l.undeclared ? h('span', { class: 'tag q-undeclared', title: 'A state line is labelled with this lane, but the lane file\'s list of lanes does not name it' }, 'not in the lane list') : null, l.undeclared ? ' ' : null,
+    h('span', { class: 'stage ' + (WORD_CLASS[l.word] || ''), title: l.word === 'state not read' ? 'No state word fits the lane\'s latest line; the panel does not guess' : 'Read from the lane\'s latest state line' }, l.word), ' ',
+    l.merged ? h('span', { class: 'muted small' }, 'merge recorded ', srcLink(l.merged.src, l.merged.at ? 'on its line of ' + l.merged.at : 'on an earlier line'), '; latest: ') : null,
+    h('span', { class: 'small ellipsis q-said', title: l.said }, l.said), ' ',
+    l.at ? h('span', { class: 'mono muted small' }, '\u00b7 line of ' + l.at + ' ') : null,
+    srcLink(l.src));
+}
+
 function timeline(page) {
   const t = data.timeline;
-  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, t.source === 'roadmap' ? 'From the CTO\'s dated roadmap plan' : t.order ? 'From the board records and the CTO\'s roadmap plan' : 'From the board records')));
+  const q = t.queue;
+  page.appendChild(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'Timeline'), h('span', { class: 'muted small' }, 'The queue, from the board\'s records' + (t.order || t.source === 'roadmap' ? ' and the CTO\'s roadmap plan' : ''))));
+  if (q) {
+    // 1. In progress: the backlog's In flight list, each brief's lanes in its lane file's order.
+    page.appendChild(h('h3', {}, 'In progress'));
+    page.appendChild(h('p', { class: 'note' }, q.inFlightSrc ? h('span', {}, 'The backlog\'s In flight list decides what is in flight ', srcLink(q.inFlightSrc), '. ') : null,
+      'Each lane\'s state is one word read from its latest state line, with the date that line carries.'));
+    if (!q.inProgress.length) {
+      page.appendChild(h('p', { class: 'muted q-empty' }, 'No brief is in flight.'));
+    }
+    for (const b of q.inProgress) {
+      // What moves first, in the lane file's order; the finished lanes folded into one line below them.
+      const moving = b.lanes.filter((l) => !FINISHED_WORDS.includes(l.word));
+      const finished = b.lanes.filter((l) => FINISHED_WORDS.includes(l.word));
+      const counts = b.lanes.length ? moving.length + ' open, ' + finished.length + ' finished' : '';
+      const box = h('div', { class: 'q-brief' }, h('div', { class: 'q-row' }, h('span', { class: 'strong' }, b.id), ' ', h('span', {}, b.title), ' ',
+        counts ? h('span', { class: 'muted small q-counts' }, '(' + counts + ') ') : null, srcLink(b.src)));
+      if (b.noLanes) {
+        box.appendChild(h('p', { class: 'note' }, b.noLanes));
+      }
+      if (moving.length) {
+        box.appendChild(h('ol', { class: 'plain small q-lanes q-moving' }, moving.map((l) => laneLine(l))));
+      }
+      if (finished.length) {
+        ui.qOpen = ui.qOpen || {};
+        const fold = h('details', { class: 'q-finished', open: !!ui.qOpen[b.id], ontoggle: (e) => { ui.qOpen[b.id] = e.target.open; save(); } },
+          h('summary', { class: 'small' }, 'Finished: ' + finishedCounts(finished)),
+          h('ol', { class: 'plain small q-lanes' }, finished.map((l) => laneLine(l))));
+        box.appendChild(fold);
+      }
+      page.appendChild(box);
+    }
+    // 2. Next: the backlog's open rows in rank order.
+    page.appendChild(h('h3', {}, 'Next'));
+    page.appendChild(h('p', { class: 'note' }, 'The backlog\'s ranked table, in rank order, the first ' + q.next.length + ' not in progress. A condition is the row\'s own words, quoted.'));
+    if (!q.next.length) {
+      page.appendChild(h('p', { class: 'muted q-empty' }, 'No open ranked row.'));
+    } else {
+      page.appendChild(h('ol', { class: 'plain small q-next' }, q.next.map((n) => h('li', { class: 'q-row' },
+        h('span', { class: 'strong' }, (n.num ? 'item ' + n.num : '') + (n.level ? ' \u00b7 ' + n.level : '') + (n.size ? ' \u00b7 ' + n.size : '')), ' ',
+        h('span', {}, n.title), ' ',
+        n.after ? h('span', { class: 'muted' }, '\u00b7 the row says: \u201c' + n.after + '\u201d ') : null,
+        srcLink(n.src)))));
+    }
+    if (q.nextNote) {
+      page.appendChild(h('p', { class: 'note' }, q.nextNote));
+    }
+  }
+  // 3. The CTO's plan, in hours of running work: its steps in order, each checked against the board by name.
+  if (t.order && t.order.steps.length) {
+    const hrs = (n) => (n === undefined ? '' : String(Math.round(n * 10) / 10));
+    page.appendChild(h('h3', {}, 'The CTO\'s plan'));
+    page.appendChild(h('p', { class: 'note q-age' }, t.order.unitLabel + ', from ', srcLink({ file: t.order.file }), q && q.planAge ? ', ' + q.planAge : t.order.asOf ? ' as of ' + t.order.asOf : '', '. No step has a date: the plan gives none.'));
+    if (q && q.planBehind) {
+      page.appendChild(h('p', { class: 'note q-behind' }, q.planBehind.text, ' ', srcLink(q.planBehind.src)));
+    }
+    page.appendChild(h('ol', { class: 'plain small plan-order' }, t.order.steps.map((st) =>
+      h('li', { class: 'q-row' + (st.milestone ? ' milestone' : '') },
+        h('span', { class: 'mono muted' }, st.milestone ? (st.at !== undefined ? 'at ' + hrs(st.at) : '') : st.from !== undefined ? hrs(st.from) + (st.to !== undefined ? ' to ' + hrs(st.to) : '') : ''),
+        ' ', h('span', { class: 'swatch bar ' + st.kind + (st.milestone ? ' milestone' : ''), style: { margin: '0 4px' } }),
+        h('span', { class: st.key ? 'strong' : '' }, st.label), ' ',
+        h('span', { class: 'muted' }, st.who + (st.text ? ' \u00b7 ' + st.text : '')), ' ',
+        st.board ? h('span', { class: 'q-match', title: 'Inferred: matched by ' + st.board.how },
+          st.board.done ? h('span', { class: 'stage st-ok' }, 'done per the board') : h('span', { class: 'muted' }, 'on the board: ' + st.board.word),
+          ' ', h('span', { class: 'muted' }, '(matched by name, inferred: '), srcLink(st.board.src, st.board.what), h('span', { class: 'muted' }, ') ')) : null,
+        srcLink(st.src)))));
+    if (q && q.notInPlan.length) {
+      page.appendChild(h('h4', {}, 'In progress, not in the plan'));
+      page.appendChild(h('ol', { class: 'plain small q-notinplan' }, q.notInPlan.map((l) => laneLine(l, l.brief))));
+    }
+  }
+  // 4. Forecast: the CTO's own numbers, as written, with their age.
+  if (q) {
+    page.appendChild(h('h3', {}, 'Forecast'));
+    page.appendChild(h('p', { class: 'note' }, q.forecastNote || ''));
+    if (q.forecast.length) {
+      page.appendChild(h('ul', { class: 'plain small q-forecast' }, q.forecast.map((f) => h('li', { class: 'q-row' },
+        h('span', { class: 'strong' }, f.label + ': '), h('span', {}, f.text), ' ',
+        f.asOf || f.age ? h('span', { class: 'muted' }, '\u00b7 ' + [f.asOf, f.age].filter(Boolean).join(', ') + ' ') : null,
+        srcLink(f.src)))));
+    }
+  }
+  // 5. The next five days, drawn only when a record dates something in them.
+  const nDays = t.days.length === 5 ? 'five' : String(t.days.length);
+  page.appendChild(h('h3', {}, 'The next ' + nDays + ' days'));
   if (t.note) {
     page.appendChild(h('p', { class: 'note' }, t.note, t.source === 'board' && !t.order ? h('span', {}, ' ', h('button', { class: 'link', onclick: () => post({ type: 'openSettings', key: 'atrio.roadmapFile' }) }, 'Set a plan file')) : null));
   }
-  // Nothing dated: one sentence, not an empty grid of days.
   if (!t.rows.length) {
-    page.appendChild(h('p', { class: 'muted tl-empty' }, 'Nothing on record is dated in the next ' + t.days.length + ' days.'));
+    page.appendChild(h('p', { class: 'muted tl-empty' }, 'No record dates anything in the next ' + nDays + ' days, so no days are drawn.'));
+    return;
   }
-  const grid = !t.rows.length ? null : h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
-  if (grid) {
-    grid.appendChild(h('div', { class: 'hd' }, 'Work'));
-    t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
+  if (t.daysNote) {
+    page.appendChild(h('p', { class: 'note' }, t.daysNote));
   }
+  const grid = h('div', { class: 'tl', style: { 'grid-template-columns': 'minmax(180px, 2fr) repeat(' + t.days.length + ', minmax(70px, 1fr))' } });
+  grid.appendChild(h('div', { class: 'hd' }, 'Work'));
+  t.days.forEach((d, i) => grid.appendChild(h('div', { class: 'hd' + (i === 0 ? ' today' : '') }, d + (i === 0 ? ' (today)' : ''))));
   for (const r of t.rows) {
     grid.appendChild(h('div', { class: 'lbl', title: r.label, ...(r.src ? pressable(() => post({ type: 'open', src: r.src }), 'Open ' + r.label) : {}) },
       h('div', { class: 'ellipsis' }, r.label), h('div', { class: 'muted small ellipsis' }, r.who)));
     const row = h('div', { class: 'cell', style: { 'grid-column': '2 / -1', display: 'grid', 'grid-template-columns': 'repeat(' + t.days.length + ', 1fr)' } });
-    const bar = h('div', { class: 'bar ' + r.kind + (r.milestone ? ' milestone' : ''), title: r.label + (r.text ? ' \u00b7 ' + r.text : ''), style: { 'grid-column': (r.start + 1) + ' / ' + (r.end + 2) }, onclick: () => r.src && post({ type: 'open', src: r.src }) }, r.text || '');
-    row.appendChild(bar);
+    row.appendChild(h('div', { class: 'bar ' + r.kind + (r.milestone ? ' milestone' : ''), title: r.label + (r.text ? ' \u00b7 ' + r.text : ''), style: { 'grid-column': (r.start + 1) + ' / ' + (r.end + 2) }, onclick: () => r.src && post({ type: 'open', src: r.src }) }, r.text || ''));
     grid.appendChild(row);
   }
-  if (grid) {
-    page.appendChild(grid);
-  }
-  // A plan that counts hours of running work: its steps in order, each at its hour, and no date on any of them.
-  if (t.order && t.order.steps.length) {
-    const hrs = (n) => (n === undefined ? '' : String(Math.round(n * 10) / 10));
-    page.appendChild(h('h3', {}, 'The plan, in order'));
-    page.appendChild(h('p', { class: 'note' }, t.order.unitLabel + ', from ', srcLink({ file: t.order.file }), t.order.asOf ? ' as of ' + t.order.asOf : '', '. No step has a date: the plan gives none.'));
-    page.appendChild(h('ol', { class: 'plain small plan-order' }, t.order.steps.map((st) =>
-      h('li', { class: st.milestone ? 'milestone' : '' },
-        h('span', { class: 'mono muted' }, st.milestone ? (st.at !== undefined ? 'at ' + hrs(st.at) : '') : st.from !== undefined ? hrs(st.from) + (st.to !== undefined ? ' to ' + hrs(st.to) : '') : ''),
-        ' ', h('span', { class: 'swatch bar ' + st.kind + (st.milestone ? ' milestone' : ''), style: { margin: '0 4px' } }),
-        h('span', { class: st.key ? 'strong' : '' }, st.label), ' ',
-        h('span', { class: 'muted' }, st.who + (st.text ? ' \u00b7 ' + st.text : ''))))));
-  }
-  if (!grid && !(t.order && t.order.steps.length)) {
-    return;
-  }
+  page.appendChild(grid);
   page.appendChild(h('div', { class: 'legend' },
     h('span', {}, h('span', { class: 'swatch bar run', style: { margin: 0 } }), 'running'),
     h('span', {}, h('span', { class: 'swatch', style: { border: '1.5px dashed var(--acc)' } }), 'planned'),

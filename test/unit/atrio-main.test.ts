@@ -123,22 +123,30 @@ suite('ATRIO main\'s own board', () => {
     }
   });
 
-  test('timeline: under the plan\'s hours, a note over an empty grid says nothing on the days is dated', async () => {
+  test('timeline: the queue on main, the brief in flight and its lanes in order; no undated brief drawn on the days', async () => {
     const root = copy();
     const other = copy();
     try {
-      // The backlog's In flight list names nothing, so no brief is drawn on today.
+      const t = await snap(other);
+      const q = t.timeline.queue;
+      assert.ok(q && t.timeline.order, 'the queue and the plan\'s steps');
+      assert.deepStrictEqual(q.inProgress.map((b) => b.id), ['atrio-20261216-2']);
+      assert.deepStrictEqual(q.inProgress[0].lanes.map((l) => `${l.name} ${l.word}`), ['T merged', 'Gauge merged', 'Guard merged', 'S in review', 'K in review', '83 not yet opened', '107 not yet opened', 'Tie not yet opened', 'Drills not yet opened', 'Docs not yet opened']);
+      assert.ok(q.inProgress[0].lanes.every((l) => l.src.file === LANES && l.src.line && l.at === '2026-12-18 02:20 UTC'));
+      // Next starts at the first open ranked row the Board does not have in progress.
+      assert.strictEqual(q.next[0].num, '94');
+      assert.match(q.nextNote ?? '', /in progress, so not listed: item 83, /);
+      // T, the gauge and the guard merged on the plan's own day, as their lines say in brackets: the plan is not behind.
+      assert.strictEqual(q.planBehind, undefined);
+      assert.strictEqual(q.planAge, 'as of 2026-12-17, 1 day ago');
+      assert.deepStrictEqual(t.timeline.rows, []);
+      assert.strictEqual(t.timeline.daysNote, 'No record dates anything in the next five days, so no days are drawn.');
+      // The backlog's In flight list names nothing: nothing is in progress.
       const backlog = path.join(root, 'board', 'BACKLOG.md');
       fs.writeFileSync(backlog, fs.readFileSync(backlog, 'utf8').replace(/\*\*In flight:\*\*\r?\n- `atrio-20261216-2`[^\n]*\n/, '**In flight:**\n'));
       const s = await snap(root);
-      assert.ok(s.timeline.order, 'the plan\'s steps are listed in order');
+      assert.deepStrictEqual(s.timeline.queue?.inProgress, []);
       assert.deepStrictEqual(s.timeline.rows, []);
-      assert.doesNotMatch(s.timeline.note ?? '', /days show/);
-      assert.match(s.timeline.note ?? '', /No row is drawn on the days: nothing on the board is dated\.$/);
-      // With the brief in flight, the note says what the one row is.
-      const t = await snap(other);
-      assert.deepStrictEqual(t.timeline.rows.map((r) => r.id), ['brief:atrio-20261216-2']);
-      assert.match(t.timeline.note ?? '', /Briefs in flight are drawn on today only, because their records give no end date; no state file dates a later day\.$/);
     } finally {
       cleanup(root, other);
     }

@@ -162,6 +162,18 @@ body.main { padding: 0; }
 .strong { font-weight: 600; }
 .plan-order li { padding: 2px 0; }
 .plan-order li.milestone { font-style: italic; }
+/* The queue on the Timeline: each row wraps, and keeps its source link at its end. */
+.q-brief { margin: 4px 0 10px; }
+ol.q-lanes, ol.q-next, ol.q-notinplan { padding-left: 24px; margin: 4px 0; }
+ul.q-forecast { padding-left: 18px; margin: 4px 0; }
+.q-row { padding: 2px 0; line-height: 1.45; }
+/* A lane: one line, its state text clipped, the full line on hover. */
+.q-lane { display: flex; align-items: baseline; gap: 0.35em; white-space: nowrap; }
+.q-lane > * { flex: none; }
+.q-lane > .q-said { flex: 1 1 auto; min-width: 0; }
+.q-finished { margin: 2px 0 0 6px; }
+.q-finished summary { cursor: pointer; color: var(--muted); }
+.q-behind { color: var(--vscode-foreground); }
 
 /* Timeline */
 .tl { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }

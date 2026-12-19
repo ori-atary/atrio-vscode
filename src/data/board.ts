@@ -173,12 +173,21 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const labelMatch = (t: string) => {
       const u = stripDate(t);
       const m = LABEL.exec(u) ?? NAMED.exec(u);
-      if (!m) {
-        return undefined;
-      }
-      if (declared.length) {
+      if (m && declared.length) {
         const c = canonLane(m[1], declared);
-        return c ? Object.assign(m, { lane: c }) : undefined;
+        if (c) {
+          return Object.assign(m, { lane: c });
+        }
+      }
+      // One rule for a lane no list declares: a line labelled with it in full, "Lane <name>:" at its start (after its
+      // date), the name of letters, digits and hyphens, up to 25 characters, in any case. A passing mention in prose
+      // never adds one, nor does a word that names no lane ("None:").
+      const strict = STRICT_LABEL.exec(u);
+      if (strict && !NOT_A_NAME.test(strict[1]) && !(declared.length && canonLane(strict[1], declared))) {
+        return Object.assign(strict, { lane: strict[1] });
+      }
+      if (!m || declared.length || NOT_A_NAME.test(m[1])) {
+        return undefined;
       }
       return !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? Object.assign(m, { lane: m[1] }) : undefined;
     };
@@ -196,6 +205,17 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         }
       }
     }
+    // Labelled lanes the list does not declare, after the declared ones, in the order they first appear.
+    const undeclared = new Set<string>();
+    if (declared.length) {
+      for (const b of items) {
+        const lab = labelOf(b.text);
+        if (lab && !names.has(lab)) {
+          note(lab, b.line);
+          undeclared.add(lab);
+        }
+      }
+    }
     const known = declared.length ? declared : undefined;
     for (const [name, line] of names) {
       const rev = [...items].reverse();
@@ -205,18 +225,37 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const mine = labelled && (!named || labelled.line > named.line) ? labelled : named ?? labelled;
       const head = headed.get(name);
       const useHead = head && (!mine || head.line > mine.line);
-      const said = mine
+      // The whole of the lane's part of its latest line, for its state word; its first sentence, for the view.
+      const full = mine
         ? labelOf(mine.text) === name
-          ? firstSentence(stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length), 120)
-          : firstSentence(laneSentence(mine.text, name, known) ?? stripDate(mine.text), 120)
+          ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length)
+          : laneSentence(mine.text, name, known) ?? stripDate(mine.text)
         : undefined;
+      const said = full !== undefined ? firstSentence(full, 120) : undefined;
       // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83", or after a short run of
       // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
       const own = lineText.get(line) ?? '';
       const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?[^.;\\n]{0,60}?\\bbacklog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
+      // The date (and time) the lane's latest state line opens with, as written ("2026-12-18 21:56 UTC").
+      const at = !useHead && mine ? lineDate(mine.text) : undefined;
+      // A line labelled with the lane that records its merge ("Lane Gates: MERGED at 2bf5064"), the latest one: a merge
+      // stays a merge when later lines tell of checks on the merged code. A part merged ("its code part MERGED") is not.
+      const mergedLine = rev.find((b) => {
+        if (labelOf(b.text) !== name) {
+          return false;
+        }
+        const s = stripDate(b.text).slice((labelMatch(b.text) as RegExpExecArray)[0].length);
+        const m = /^merged\b/i.exec(s) ?? /\bMERGED at\b/.exec(s);
+        return !!m && !/\bpart\b/i.test(s.slice(0, m.index));
+      });
       brief.lanes.push({
         name,
         ...(item ? { item } : {}),
+        ...(at ? { at } : {}),
+        ...(undeclared.has(name) ? { undeclared: true } : {}),
+        ...(useHead ? { fromHeading: true } : {}),
+        ...(!useHead && full !== undefined ? { full: plain(full, 2000) } : {}),
+        ...(mergedLine && mergedLine !== mine ? { merged: { ...(lineDate(mergedLine.text) ? { at: lineDate(mergedLine.text) } : {}), line: mergedLine.line } } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
@@ -365,6 +404,17 @@ export function laneSentence(text: string, name: string, declared?: string[]): s
   }
   return undefined;
 }
+
+/** The date a state line opens with, and its time and zone where it gives them, as written. */
+export function lineDate(t: string): string | undefined {
+  const d = /^\s*(\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?)/.exec(t);
+  return d ? d[1].replace(/^(\S+),\s*/, '$1 ').trim() : undefined;
+}
+
+/** "Lane <name>:" at a state line's start: letters, digits and hyphens, up to 25 characters, in any case. */
+const STRICT_LABEL = /^\*{0,2}Lane\s+([A-Za-z0-9][A-Za-z0-9-]{0,24})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+/** Labels that name no lane: "None: this consult opens no lane." */
+const NOT_A_NAME = /^(?:none|nothing|n\/?a|tbd|todo|all|any|note|notes|status|update|state|states|plan|summary|today|now|next|later|see|also|other|others)$/i;
 
 function stripDate(t: string): string {
   const d = /^\s*\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?/.exec(t);
