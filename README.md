@@ -1,10 +1,10 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.3.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.4.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
-**Works with:** the [ATRIO Standard](https://github.com/ori-atary/atrio) 2.6. The panel only reads ATRIO's records
+**Works with:** the [ATRIO Standard](https://github.com/ori-atary/atrio) 2.7, and 2.6. The panel only reads ATRIO's records
 (the board, the role state files, the seat files and the gauge's state), so it lives in its own repo. CI reads a
 fresh checkout of ATRIO main every day with the panel's own readers (`tools/check-atrio.js`) and fails when a format
 it depends on changes.
@@ -43,17 +43,26 @@ refresh button and **?** for help.
   the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
   the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
-  line, what it is doing (working, supervising its live workers and reviewers, idle with nothing open, handed over,
-  booting, gauge fault, no reading), and its buttons: **Prepare**
-  (the 55 % notice), **Save** (the 60 % `/<role>-oldtonew`) and, when you turn it on, **Safe reset** (`/compact`).
-  In the sidebar the buttons show by themselves only when a role nears its notice line or has handed over; otherwise
-  one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing. With no seat file on
-  this machine the roles are one line each, with no buttons.
-  Each gauge has a mark at every line, named on hover: your own line for high-volume work (`atrio.heavyWorkAt`,
-  55 % by default), the gauge's notice and its hand-over line. Hover over the percentage for the tokens in use out of
-  the window the gauge measures against (for example *520k of 967k tokens in use*), from the gauge's own reading;
-  when the reading gives no window size, the panel says so rather than guess one. Once the reading passes a line, a
-  line under the bar says what it asks, such as *Past 55%: start no high-volume task*.
+  line, what it is doing (working, supervising its live workers and reviewers, draining its sub-agents, idle with
+  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and its
+  buttons: **Prepare** (the gauge's notice), **Save** (`/<role>-oldtonew`) and, when you turn it on, **Safe reset**
+  (`/compact`). In the sidebar the buttons show by themselves only when a role nears its notice line or has handed
+  over; otherwise one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing.
+  With no seat file on this machine the roles are one line each, with no buttons.
+  The panel reads both gauges and says on the role's tab which one a seat runs:
+  - **The ATRIO 2.7 gauge** names its lines as amounts of tokens, never percents: the short-step line, the
+    hand-over line, the compaction point and the auto-compact setting. The bar's marks are those lines, named on
+    hover with their tokens (for example *the hand-over line: 330,000 tokens*), and the reading is in tokens. The
+    role's word comes from the gauge's own cycle (working, past the short-step line, at the hand-over line, handed
+    over, compacting, booting), and its tab lists the cycle's last moves with their times. A boot the gauge never saw
+    end (roles do not log it while ATRIO's boot gate is off) is not shown as booting for hours: after 15 minutes, or
+    once the window has gone quiet, the role takes its word from its transcript and says *booted at 17:49 (7 h ago);
+    the gauge has no record of the boot ending*. A Team Lead past the short-step line with live sub-agents reads
+    *draining 2 sub-agents*.
+  - **The earlier gauge** (ATRIO 2.6) is shown as before: percent lines from the project's `roleopt.json`, your own
+    line for high-volume work (`atrio.heavyWorkAt`, 55 % by default), and a line under the bar once a reading passes
+    one, such as *Past 55%: start no high-volume task*.
+  A role that has handed over reads *Handed over at 22:57; the compaction comes next*, never "hand over".
   Under each role with live sub-agents, a line such as *1 worker, 1 reviewer running*: one click opens the role's
   tab on its **Sub-agents** section; **list** shows them here, each with its kind, lane and latest step, and a row
   opens the sub-agent's own transcript, read-only. The section on the role's tab has a card per live sub-agent: its
@@ -120,7 +129,7 @@ of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); t
 
 | Button | Sends | Proven | Default |
 |---|---|---|---|
-| Prepare to reset | The gauge's own 55 % notice | Only text, which you send | On |
+| Prepare to reset | The gauge's own notice (the short-step line on ATRIO 2.7) | Only text, which you send | On |
 | Save before reset | `/<role>-oldtonew` (from `.claude/roleopt.json`) | Only text, which you send; marked *recorded* when the gauge records the hand-over | On |
 | Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.experimental.safeReset` |
 
@@ -180,7 +189,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. Empty: `board/roadmap/plan.json` when the project keeps one. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
-| `atrio.heavyWorkAt` | 55 | Your line on each gauge, in percent: from here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
+| `atrio.heavyWorkAt` | 55 | Your line on each gauge that runs the earlier (ATRIO 2.6) gauge, in percent; a 2.7 seat uses the gauge's own named lines instead. From here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |

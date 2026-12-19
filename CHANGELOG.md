@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.4.0 (experimental)
+
+The version frozen with ATRIO v2.7. It reads v2.7's gauge, fixes what 0.3.0 got wrong on ATRIO's live records, shows
+the Team Lead's sub-agents in full, and turns the Timeline into the queue. The plan is
+`docs/plans/2026-12-18-0.4.0-v2.7.md`.
+
+**Install it from a VS Code window that holds no role panels, or after the roles have saved:** installing can reload
+the window, and a reload ends every Claude Code panel in it. Installing into its own VS Code profile keeps the role
+windows out of it.
+
+### Records read as they are
+
+- **Sub-agents are seen.** Claude Code now starts sub-agents in the background, and 0.3.0 took the "launched" reply for
+  their end, so a Team Lead with three workers read as having none. A sub-agent is now live or ended by its latest
+  state: its own meta file, its end notification (also when the notification names only its task, as after a
+  SendMessage, or is still queued), and later writes to its transcript. A worker woken again shows as running again;
+  a worker's own sub-agents are not listed as the Team Lead's.
+- **In flight is the backlog's list.** A brief was read as accepted because a bullet inside one of its lanes began
+  "**Accepted"; it is accepted now only by its own acceptance heading or the backlog's Accepted list. Where the backlog
+  keeps an In flight list, it alone decides, so a parked brief is not in flight.
+- **The Timeline's note** says only what is true of the grid under it.
+
+### ATRIO v2.7's gauge
+
+- The context lines are named amounts of tokens, as the gauge names them: the short-step line, the hand-over line, the
+  compaction point, the auto-compact setting. No percent is shown for a 2.7 seat, in text, hover, the status bar or the
+  Prepare step.
+- The role's word comes from the gauge's cycle (working, past the short-step line, at the hand-over line, handed over,
+  compacting, booting), with its last moves on the role's tab. A boot the gauge never saw end is not shown as booting
+  for hours. A Team Lead past the short-step line with live sub-agents reads "draining".
+- The earlier gauge still reads as before, and the role's tab says which gauge a seat runs.
+
+### Sub-agents, one click from the Team Lead
+
+- The sidebar's "1 worker, 1 reviewer running" opens the role's tab on its **Sub-agents** section: one card per live
+  sub-agent with its lane and brief (inferred, and marked), model, how long it has run, its latest step, and the
+  context it holds against the cap its definition declares (684,000 tokens for ATRIO's workers and reviewers). Those
+  that ended today fold below, each with how it ended. No prompt, command or path is shown.
+
+### The Timeline is the queue
+
+- **In progress:** each brief in flight, its open lanes first, each with the state its latest line gives and that
+  line's date; finished lanes fold into one line. A lane labelled in the lanes file but missing from its list is
+  shown and marked so.
+- **Next:** the backlog in rank, with its own "after" wording quoted.
+- **The CTO's plan:** its steps, its age, steps the board records as done (matched by name, inferred), and lanes at
+  work that the plan lacks.
+- **Forecast:** the CTO's own figures, quoted with their age. The panel computes no forecast and turns no hours into
+  dates.
+
+### Tests
+
+- Three host tests that failed under load now wait for the prompt they test, not a fixed time.
+
 ## 0.3.0 (experimental)
 
 The panel says only true things. A senior UI/UX review of 0.2.1 found the Needs you count wrong in both directions,
