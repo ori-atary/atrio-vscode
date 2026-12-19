@@ -4,14 +4,15 @@
 import * as path from 'path';
 import { readActivity } from './activity';
 import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
-import { isRecord, readJson, readText } from './fsutil';
+import { isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
 import { worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
 import { readSeats, Seat } from './seats';
-import { daysNote, fromBoard, fromRoadmap } from './timeline';
+import { fromBoard, fromPlan, readPlan } from './timeline';
+import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
 import { GaugeReading, GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
@@ -80,23 +81,40 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const board = buildBoard(briefs, backlog.rows ?? [], now, dates);
 
   const states = roles.map((r) => ({ role: r.label, state: r.state }));
-  let timeline = fromBoard(now, briefs, needs, states);
+  let timeline = fromBoard(now, states);
   // The plan the setting names, else the one the CTO keeps in the repository, when it is there.
   const kept = path.join(opts.root, 'board', 'roadmap', 'plan.json');
   const roadmapFile = opts.roadmapFile || ((await readText(kept, 1)) !== null ? kept : undefined);
+  let planInput: PlanInput | undefined;
   if (roadmapFile) {
-    const fromPlan = await safe(() => fromRoadmap(roadmapFile, now), undefined, warnings, 'roadmap plan');
-    if (fromPlan && fromPlan.rows.length) {
-      timeline = fromPlan;
-    } else if (fromPlan?.order) {
-      // The days under the plan's ordered steps are the board's: the note says what they hold.
-      timeline = { ...timeline, order: { ...fromPlan.order, file: path.relative(opts.root, roadmapFile).split(path.sep).join('/') }, note: `${fromPlan.note} ${daysNote(timeline.rows)}` };
-    } else if (fromPlan?.note) {
-      timeline = { ...timeline, note: `${fromPlan.note} ${daysNote(timeline.rows)}` };
-    } else if (!fromPlan) {
+    const label = path.relative(opts.root, roadmapFile).split(path.sep).join('/');
+    const plan = await safe(() => readPlan(roadmapFile), undefined, warnings, 'roadmap plan');
+    const fromPlanView = plan ? fromPlan(plan.data, plan.text, now, label) : undefined;
+    if (fromPlanView && fromPlanView.rows.length) {
+      timeline = { ...fromPlanView, daysNote: `From the CTO's dated roadmap plan${str(plan?.data.asOf) ? ' as of ' + str(plan?.data.asOf) : ''}.` };
+    } else if (fromPlanView?.order) {
+      // The days under the plan's ordered steps are the state files': the days' note says what they hold.
+      timeline = { ...timeline, order: fromPlanView.order, note: fromPlanView.note };
+    } else if (fromPlanView?.note) {
+      timeline = { ...timeline, note: fromPlanView.note };
+    } else if (!plan) {
       warnings.push(opts.roadmapFile ? 'The roadmap plan set in atrio.roadmapFile could not be read as JSON.' : 'The roadmap plan at board/roadmap/plan.json could not be read as JSON.');
     }
+    if (plan && timeline.order) {
+      planInput = { data: plan.data, text: plan.text, file: label, steps: timeline.order.steps, unitLabel: timeline.order.unitLabel };
+    }
   }
+  const boardText = await readText(path.join(opts.root, 'board', 'BOARD.md'), 256 * 1024);
+  timeline.queue = buildQueue({
+    now,
+    briefs,
+    rows: backlog.rows ?? [],
+    board,
+    backlogFile: 'board/BACKLOG.md',
+    inFlightLine: backlog.inFlight?.line,
+    plan: planInput,
+    spend: boardText !== null ? readBoardSpend(boardText, 'board/BOARD.md') : undefined,
+  });
 
   return {
     ok: true,

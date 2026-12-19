@@ -1,11 +1,10 @@
 // The next five days, by task, and nothing beyond (the CEO's limit: long range belongs to the fuller control panel).
 // Two sources, both records: the CTO's roadmap plan when it is a dated plan (the roadmap page skill's JSON), else
-// what the board itself dates. No row gets a date that no record gives it.
+// what the state files date. No row gets a date that no record gives it. The queue above the days is queue.ts.
 
-import { isRecord, readJson, str } from './fsutil';
-import { plain } from './markdown';
-import { BarKind, BriefView, NeedItem, StateFileSummary, TimelineRow, TimelineStep, TimelineView } from './types';
-import { inFlight } from './board';
+import { isRecord, readText, str } from './fsutil';
+import { lines, plain } from './markdown';
+import { BarKind, StateFileSummary, TimelineRow, TimelineStep, TimelineView } from './types';
 
 const DAY = 86_400_000;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -37,11 +36,36 @@ export function dayIndex(date: string, now: number): number | undefined {
 
 const KIND: Record<string, BarKind> = { scoped: 'run', estimate: 'plan', owner: 'you', window: 'you', done: 'done' };
 
-export async function fromRoadmap(file: string, now: number): Promise<TimelineView | undefined> {
-  const data = await readJson(file, 1024 * 1024);
-  if (!isRecord(data)) {
+/** The roadmap plan, parsed, with its text for the lines its steps are on; undefined when it is not JSON. */
+export async function readPlan(file: string): Promise<{ data: Record<string, unknown>; text: string } | undefined> {
+  const text = await readText(file, 1024 * 1024);
+  if (text === null) {
     return undefined;
   }
+  try {
+    const data = JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
+    return isRecord(data) ? { data, text } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The line of the plan's text where a row's id is written, for its source link. */
+export function idLine(text: string, id: string | undefined): number | undefined {
+  if (!id) {
+    return undefined;
+  }
+  const re = new RegExp('"id"\\s*:\\s*"' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"');
+  return lines(text).find((l) => re.test(l.text))?.line;
+}
+
+export async function fromRoadmap(file: string, now: number, label = file): Promise<TimelineView | undefined> {
+  const plan = await readPlan(file);
+  return plan ? fromPlan(plan.data, plan.text, now, label) : undefined;
+}
+
+/** The plan as the Timeline shows it; `file` is the plan's path as the views name it. */
+export function fromPlan(data: Record<string, unknown>, text: string, now: number, file: string): TimelineView {
   const days = dayLabels(now);
   const tl = isRecord(data.timeline) ? data.timeline : undefined;
   const axis = tl && isRecord(tl.axis) ? tl.axis : undefined;
@@ -49,7 +73,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
     return { days, rows: [], source: 'roadmap', note: 'The roadmap plan has no timeline, so it has no five-day form.' };
   }
   if (str(axis.mode) !== 'dates') {
-    return { days, rows: [], source: 'roadmap', order: inOrder(tl, axis, data, file), note: 'The roadmap plan counts hours of running work, not dates, so its steps are listed in order below the days, with no date on any.' };
+    return { days, rows: [], source: 'roadmap', order: inOrder(tl, axis, data, file, text), note: 'The roadmap plan counts hours of running work, not dates, so its steps are listed in order, with no date on any.' };
   }
   const rows: TimelineRow[] = [];
   const lanes = Array.isArray(tl.lanes) ? tl.lanes : [];
@@ -68,7 +92,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
         if (at === undefined || at < 0 || at > 4) {
           continue;
         }
-        rows.push({ id: `m:${str(r.id) ?? rows.length}`, label, who, start: at, end: at, kind: r.key === true ? 'you' : 'plan', text: label, milestone: true, src: { file: 'roadmap plan' } });
+        rows.push({ id: `m:${str(r.id) ?? rows.length}`, label, who, start: at, end: at, kind: r.key === true ? 'you' : 'plan', text: label, milestone: true, src: { file, line: idLine(text, str(r.id)) } });
         continue;
       }
       const s = dayIndex(str(r.start) ?? '', now);
@@ -85,7 +109,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
         end: Math.min(4, e),
         kind,
         text: plain(str(r.sub) ?? label, 80),
-        src: { file: 'roadmap plan' },
+        src: { file, line: idLine(text, str(r.id)) },
       });
     }
   }
@@ -94,7 +118,7 @@ export async function fromRoadmap(file: string, now: number): Promise<TimelineVi
 }
 
 /** A plan in hours of running work, as an ordered list: by where each step starts, milestones at their hour. */
-function inOrder(tl: Record<string, unknown>, axis: Record<string, unknown>, data: Record<string, unknown>, file: string): TimelineView['order'] {
+function inOrder(tl: Record<string, unknown>, axis: Record<string, unknown>, data: Record<string, unknown>, file: string, text: string): TimelineView['order'] {
   const steps: TimelineStep[] = [];
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   const lanes = Array.isArray(tl.lanes) ? tl.lanes : [];
@@ -112,7 +136,7 @@ function inOrder(tl: Record<string, unknown>, axis: Record<string, unknown>, dat
         continue;
       }
       if (r.milestone === true) {
-        steps.push({ id: `m:${str(r.id) ?? steps.length}`, label, who, kind: r.key === true ? 'you' : 'plan', at: num(r.at), milestone: true, key: r.key === true });
+        steps.push({ id: `m:${str(r.id) ?? steps.length}`, label, who, kind: r.key === true ? 'you' : 'plan', at: num(r.at), milestone: true, key: r.key === true, src: { file, line: idLine(text, str(r.id)) } });
         continue;
       }
       const from = num(r.start);
@@ -125,6 +149,7 @@ function inOrder(tl: Record<string, unknown>, axis: Record<string, unknown>, dat
         from,
         to: from !== undefined && len !== undefined ? from + len : undefined,
         text: str(r.sub) ? plain(str(r.sub) as string, 100) : undefined,
+        src: { file, line: idLine(text, str(r.id)) },
       });
     }
   }
@@ -168,52 +193,19 @@ export function datesIn(text: string, now: number): number[] {
 }
 
 /**
- * What the days drawn from the board hold, said of the rows actually drawn: a note under an empty grid must not say
- * the days show anything.
+ * What the days drawn from the state files hold, said of the rows actually drawn: a note under an empty grid must not
+ * say the days show anything.
  */
 export function daysNote(rows: TimelineRow[]): string {
   if (!rows.length) {
-    return 'No row is drawn on the days: nothing on the board is dated.';
+    return 'No record dates anything in the next five days, so no days are drawn.';
   }
-  const parts: string[] = [];
-  if (rows.some((r) => r.kind === 'you')) {
-    parts.push('the decisions waiting on you are drawn on today');
-  }
-  if (rows.some((r) => r.id.startsWith('brief:'))) {
-    parts.push('briefs in flight are drawn on today only, because their records give no end date');
-  }
-  parts.push(rows.some((r) => r.milestone) ? 'later days show only what a state file dates' : 'no state file dates a later day');
-  const s = parts.join('; ');
-  return s.charAt(0).toUpperCase() + s.slice(1) + '.';
+  return 'The days show only what a state file dates; briefs in flight and decisions waiting are not drawn on them, because no record dates them.';
 }
 
-export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], states: { role: string; state?: StateFileSummary }[]): TimelineView {
+export function fromBoard(now: number, states: { role: string; state?: StateFileSummary }[]): TimelineView {
   const days = dayLabels(now);
   const rows: TimelineRow[] = [];
-  if (needs.length) {
-    rows.push({
-      id: 'needs',
-      label: needs.length === 1 ? 'One decision waits on you' : `${needs.length} decisions wait on you`,
-      who: 'You',
-      start: 0,
-      end: 0,
-      kind: 'you',
-      text: 'today',
-      src: needs[0].src,
-    });
-  }
-  for (const b of briefs.filter(inFlight).slice(-8)) {
-    rows.push({
-      id: `brief:${b.id}`,
-      label: `${b.id}: ${b.title}`,
-      who: b.lanes.length ? `TL, ${b.lanes.map((l) => l.name).join(', ')}` : 'TL',
-      start: 0,
-      end: 0,
-      kind: 'run',
-      text: b.date ? `in flight since ${b.date}` : 'in flight',
-      src: b.src,
-    });
-  }
   for (const s of states) {
     for (const item of [...(s.state?.inFlight ?? []), ...(s.state?.openChecklist ?? [])]) {
       for (const sentence of item.text.split(/(?<=[.;])\s+/)) {
@@ -241,7 +233,8 @@ export function fromBoard(now: number, briefs: BriefView[], needs: NeedItem[], s
     days,
     rows: drawn,
     source: 'board',
-    note: `No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json. ${daysNote(drawn)}`,
+    note: `No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json.`,
+    daysNote: daysNote(drawn),
   };
 }
 

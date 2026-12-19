@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { readBriefs, readNeeds, readStateFile } from '../../src/data/board';
+import { readStateFile } from '../../src/data/board';
 import { datesIn, dayIndex, dayLabels, fromBoard, fromRoadmap } from '../../src/data/timeline';
 import { NOW, cleanup, makeProject, tmp } from '../helpers';
 
@@ -22,28 +22,22 @@ suite('timeline', () => {
     assert.deepStrictEqual(datesIn('merge planned for 2026-12-16, then the tag on Dec 17', NOW), [1, 2]);
   });
 
-  test('from the board: what waits on the CEO today, open briefs today, dated lines as planned milestones', async () => {
-    const briefs = await readBriefs(root);
+  test('from the state files: only dated lines, as planned milestones; no undated brief or decision on today', async () => {
     const cto = await readStateFile(root, 'cto');
     const tl = await readStateFile(root, 'tl');
-    const needs = await readNeeds(root, briefs, cto);
-    const t = fromBoard(NOW, briefs, needs, [{ role: 'CTO', state: cto }, { role: 'Team Lead', state: tl }]);
+    const t = fromBoard(NOW, [{ role: 'CTO', state: cto }, { role: 'Team Lead', state: tl }]);
     assert.strictEqual(t.source, 'board');
-    const you = t.rows.find((r) => r.kind === 'you');
-    assert.ok(you && you.start === 0);
-    const brief = t.rows.find((r) => r.id === 'brief:demo-20261215-1');
-    assert.ok(brief && brief.kind === 'run' && brief.start === 0 && brief.end === 0);
+    assert.ok(!t.rows.some((r) => r.kind === 'you' || r.id.startsWith('brief:')));
     const later = t.rows.filter((r) => r.milestone).map((r) => [r.who, r.start]);
     assert.deepStrictEqual(later, [['CTO', 2], ['Team Lead', 1]]);
     assert.match(t.note ?? '', /No roadmap plan is set/);
-    assert.match(t.note ?? '', /briefs in flight are drawn on today only.*; later days show only what a state file dates\.$/);
+    assert.match(t.daysNote ?? '', /^The days show only what a state file dates/);
   });
 
-  test('from the board, nothing dated: the note says no row is drawn, not what the days show', () => {
-    const t = fromBoard(NOW, [], [], [{ role: 'CTO', state: undefined }]);
+  test('from the state files, nothing dated: one true sentence, not what the days show', () => {
+    const t = fromBoard(NOW, [{ role: 'CTO', state: undefined }]);
     assert.deepStrictEqual(t.rows, []);
-    assert.doesNotMatch(t.note ?? '', /drawn on today|days show|later days/);
-    assert.match(t.note ?? '', /No row is drawn on the days: nothing on the board is dated\.$/);
+    assert.strictEqual(t.daysNote, 'No record dates anything in the next five days, so no days are drawn.');
   });
 
   test('a dated plan file draws real bars, clipped to the five days', async () => {

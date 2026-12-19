@@ -214,9 +214,23 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
       const own = lineText.get(line) ?? '';
       const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?[^.;\\n]{0,60}?\\bbacklog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
+      // The date (and time) the lane's latest state line opens with, as written ("2026-12-18 21:56 UTC").
+      const at = !useHead && mine ? lineDate(mine.text) : undefined;
+      // A line labelled with the lane that records its merge ("Lane Gates: MERGED at 2bf5064"), the latest one: a merge
+      // stays a merge when later lines tell of checks on the merged code. A part merged ("its code part MERGED") is not.
+      const mergedLine = rev.find((b) => {
+        if (labelOf(b.text) !== name) {
+          return false;
+        }
+        const s = stripDate(b.text).slice((labelMatch(b.text) as RegExpExecArray)[0].length);
+        const m = /^merged\b/i.exec(s) ?? /\bMERGED at\b/.exec(s);
+        return !!m && !/\bpart\b/i.test(s.slice(0, m.index));
+      });
       brief.lanes.push({
         name,
         ...(item ? { item } : {}),
+        ...(at ? { at } : {}),
+        ...(mergedLine && mergedLine !== mine ? { merged: { ...(lineDate(mergedLine.text) ? { at: lineDate(mergedLine.text) } : {}), line: mergedLine.line } } : {}),
         state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
@@ -364,6 +378,12 @@ export function laneSentence(text: string, name: string, declared?: string[]): s
     }
   }
   return undefined;
+}
+
+/** The date a state line opens with, and its time and zone where it gives them, as written. */
+export function lineDate(t: string): string | undefined {
+  const d = /^\s*(\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?)/.exec(t);
+  return d ? d[1].replace(/^(\S+),\s*/, '$1 ').trim() : undefined;
 }
 
 function stripDate(t: string): string {
