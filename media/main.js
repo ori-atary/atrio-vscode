@@ -23,6 +23,10 @@ window.addEventListener('message', (e) => {
     if (m.tab) {
       if (m.tab === 'board' && typeof m.focus === 'string') {
         focusCard(m.focus);
+      } else if (m.tab.startsWith('role:') && m.focus === 'subagents') {
+        // The sidebar's line for a role's sub-agents: its tab, on the Sub-agents section.
+        ui.scrollTo = 'subagents';
+        save();
       }
       openTab(m.tab, true);
     }
@@ -64,6 +68,18 @@ function focusCard(key) {
 }
 
 function scrollToFocus() {
+  if (ui.scrollTo === 'subagents' && ui.tab.startsWith('role:')) {
+    ui.scrollTo = null;
+    save();
+    const sec = app.querySelector('#subagents');
+    if (sec) {
+      if (sec.scrollIntoView) {
+        sec.scrollIntoView({ block: 'start' });
+      }
+      sec.focus({ preventScroll: true });
+    }
+    return;
+  }
   if (!ui.scrollTo || ui.tab !== 'board') {
     return;
   }
@@ -501,6 +517,11 @@ function rolePage(page, seat) {
   if (r.gaugeNote) {
     page.appendChild(h('p', { class: 'note gauge-note' }, 'Gauge: ' + r.gaugeNote + '.'));
   }
+  // Its sub-agents at the top of the page while any runs; otherwise in the side column, with those ended today.
+  const subs = r.subAgents.length || r.kind === 'tl' || (r.endedToday || []).length ? subAgentSection(r, data.builtAt, store) : null;
+  if (subs && r.subAgents.length) {
+    page.appendChild(subs);
+  }
   page.appendChild(roleButtons(r, data.settings, false));
   page.appendChild(h('div', { class: 'btns' },
     btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
@@ -561,9 +582,8 @@ function rolePage(page, seat) {
     right.appendChild(h('h3', {}, 'The cycle\'s last moves'));
     right.appendChild(cycleMoves(r));
   }
-  if (r.subAgents.length || r.kind === 'tl') {
-    right.appendChild(h('h3', {}, 'Sub-agents'));
-    right.appendChild(r.subAgents.length ? subAgentList(r) : h('p', { class: 'note' }, 'None running, as far as the transcript shows.' + (r.recentSubAgentFiles ? ' ' + r.recentSubAgentFiles + ' sub-agent transcripts were written to recently.' : '')));
+  if (subs && !r.subAgents.length) {
+    right.appendChild(subs);
   }
   if (r.state) {
     right.appendChild(h('h3', {}, 'State file'));

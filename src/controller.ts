@@ -16,6 +16,7 @@ export type Intent =
   | { type: 'ready' }
   | { type: 'refresh' }
   | { type: 'open'; src: Source }
+  | { type: 'openSubAgent'; seat: string; id: string }
   | { type: 'step'; kind: StepKind; seat: string }
   | { type: 'message'; seat: string; text?: string }
   | { type: 'answer'; needId: string; text?: string; via?: string }
@@ -64,6 +65,11 @@ export class Controller {
           return;
         case 'open':
           return await this.openSource(m.src);
+        case 'openSubAgent':
+          if (SEAT_RE.test(String(m.seat)) && typeof m.id === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(m.id)) {
+            await this.openSubAgent(m.seat, m.id);
+          }
+          return;
         case 'selectProject':
           await vscode.commands.executeCommand('atrio.selectProject');
           return;
@@ -87,8 +93,14 @@ export class Controller {
           return await this.grill(String(m.needId));
         case 'openTab':
           if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
-            // A card on the Board to bring into view: its key, as the view model gave it.
-            const focus = m.tab === 'board' && typeof m.focus === 'string' && /^(row|brief):[A-Za-z0-9._#-]{1,80}$/.test(m.focus) ? m.focus : undefined;
+            // A card on the Board to bring into view: its key, as the view model gave it. On a role's tab, the
+            // Sub-agents section.
+            const focus =
+              m.tab === 'board' && typeof m.focus === 'string' && /^(row|brief):[A-Za-z0-9._#-]{1,80}$/.test(m.focus)
+                ? m.focus
+                : String(m.tab).startsWith('role:') && m.focus === 'subagents'
+                  ? 'subagents'
+                  : undefined;
             this.openTab(m.tab, focus);
           }
           return;
@@ -145,6 +157,29 @@ export class Controller {
       await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos), preview: true, viewColumn: vscode.ViewColumn.Beside });
     } catch {
       void vscode.window.showWarningMessage(`The record ${file} is not in this folder any more.`);
+    }
+  }
+
+  /**
+   * Opens a sub-agent's own transcript, read-only. The view names the role and the sub-agent's id, never a path: the
+   * path is the one the snapshot read, a sub-agent file of that role's session, and nothing else is opened.
+   */
+  async openSubAgent(seat: string, id: string): Promise<void> {
+    const t = this.model.snapshot?.roles.find((r) => r.seat === seat)?.transcript;
+    const a = [...(t?.subAgents ?? []), ...(t?.endedToday ?? [])].find((x) => x.id === id);
+    const file = a?.file;
+    if (!file || !/[\\/]subagents[\\/]agent-[A-Za-z0-9_-]+\.jsonl$/.test(file)) {
+      void vscode.window.showInformationMessage('That sub-agent\'s transcript is not on this machine.');
+      return;
+    }
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      const end = new vscode.Position(Math.max(0, doc.lineCount - 1), 0);
+      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(end, end), preview: true, viewColumn: vscode.ViewColumn.Beside });
+      // A record outside the project, shown to be read: the editor is made read-only for this session.
+      await Promise.resolve(vscode.commands.executeCommand('workbench.action.files.setActiveEditorReadonlyInSession')).catch(() => undefined);
+    } catch {
+      void vscode.window.showWarningMessage('The sub-agent\'s transcript could not be opened.');
     }
   }
 

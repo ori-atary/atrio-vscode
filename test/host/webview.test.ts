@@ -828,6 +828,113 @@ suite('webview pages', () => {
     assert.deepStrictEqual(shape(notes[1]), ['First:', ['a', 'b'], 'Second:', ['c', 'd']]);
   });
 
+  test('the Team Lead\'s tab: a Sub-agents section on top that says what each kind is, a card per sub-agent, no prompt', () => {
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'role:tl' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    const sec = doc.querySelector('#subagents') as HTMLElement;
+    assert.ok(sec, 'a Sub-agents section');
+    assert.ok(sec.compareDocumentPosition(doc.querySelector('.cols') as Node) & p.dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'above the conversation and the window');
+    assert.strictEqual(sec.getAttribute('aria-label'), 'Sub-agents of the Team Lead');
+    const kinds = 'A worker builds one lane in its own worktree; a reviewer checks one change, fresh, and gives a verdict; a helper reads for its role.';
+    assert.strictEqual(p.text().split(kinds).length - 1, 1, 'the sentence once on the page');
+    const cards = [...sec.querySelectorAll('article.subcard')] as HTMLElement[];
+    assert.deepStrictEqual(cards.map((c) => c.getAttribute('aria-label')), ['worker: Build lane E1: the export command', 'reviewer: Review lane E1 at 0a1b2c3d']);
+    const rev = cards[1].textContent ?? '';
+    for (const want of ['Lane', 'E1', 'inferred', 'demo-20261215-1', 'model-r', 'atrio-reviewer', 'Running for', 'Last written', 'Bash: Run the export tests', '42,002 of 684,000 tokens (6%)', 'atrio-reviewer.md:7']) {
+      assert.ok(rev.includes(want), `the reviewer's card has ${want}: ${rev}`);
+    }
+    assert.ok(cards[1].querySelector('[role="meter"]'), 'its context as a meter');
+    assert.match(cards[0].textContent ?? '', /its transcript is not on this machine/, 'a foreground call with no file of its own');
+    assert.ok(!cards[0].querySelector('button[title="Opens its own transcript, read-only"]'));
+    // Nothing of the prompt, the command or a machine path, on the page or in what was posted to it.
+    for (const bad of ['PROMPT-ONLY-WORDS', 'token-XYZ', '.secrets', '/home/someone']) {
+      assert.ok(!p.text().includes(bad) && !JSON.stringify(mainData).includes(bad), bad);
+    }
+    p.posted.length = 0;
+    button(p, 'Open its transcript').click();
+    button(p, 'Lane E1 on the Board').click();
+    const key = (mainData as { roles: { seat: string; subAgents: { id: string; boardKey?: string }[] }[] }).roles.find((r) => r.seat === 'tl')?.subAgents.find((a) => a.id === 'toolu_r1')?.boardKey;
+    assert.strictEqual(key, 'row:9', 'the card that holds lane E1');
+    assert.deepStrictEqual(p.posted, [{ type: 'openSubAgent', seat: 'tl', id: 'toolu_r1' }, { type: 'openTab', tab: 'board', focus: key }]);
+    // Those ended today fold under one line.
+    const fold = button(p, '\u25b8 Ended today (1)');
+    assert.strictEqual(fold.getAttribute('aria-expanded'), 'false');
+    fold.click();
+    const ended = doc.querySelector('#subagents ul.ended') as HTMLElement;
+    assert.match(ended.textContent ?? '', /worker Lane E2 first build · lane E2inferred · completed at \d\d:\d\d transcript/);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('the sidebar\'s Team Lead line opens its tab on the Sub-agents section; its list shows kind, lane and step', () => {
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: sideData });
+    const doc = p.dom.window.document;
+    const role = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+    const line = [...role.querySelectorAll('button')].find((b) => /running$/.test(b.textContent ?? '')) as HTMLElement;
+    assert.strictEqual(line.textContent, '1 worker, 1 reviewer running');
+    assert.match(line.getAttribute('aria-label') ?? '', /Open the Team Lead's sub-agents/);
+    p.posted.length = 0;
+    line.click();
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'role:tl', focus: 'subagents' }], 'one click');
+    const list = [...role.querySelectorAll('button')].find((b) => b.textContent === 'list') as HTMLElement;
+    assert.strictEqual(list.getAttribute('aria-expanded'), 'false');
+    list.click();
+    const rows = [...doc.querySelectorAll('.role .subrow')].map((r) => r.textContent ?? '');
+    assert.ok(rows.some((r) => /^reviewer E1 · Bash: Run the export tests/.test(r)), rows.join(' | '));
+    const row = doc.querySelectorAll('.role .subrow-main[role="button"]');
+    assert.strictEqual(row.length, 1, 'only the one with a transcript on this machine opens one');
+    assert.match((row[0] as HTMLElement).getAttribute('aria-label') ?? '', /^Open the transcript of the reviewer, lane E1/);
+    assert.ok(!p.text().includes('PROMPT-ONLY-WORDS'));
+    // "supervising 1 worker, 1 reviewer" opens it too; another word ("handed over") stays a word.
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    snap.roles.find((r: { seat: string }) => r.seat === 'tl').activity = 'supervising';
+    const sup = page('sidebar.js');
+    sup.send({ type: 'data', data: toView(snap, [], readSettings()) });
+    const word = sup.dom.window.document.querySelector('.role button.sub-open') as HTMLElement;
+    assert.strictEqual(word.textContent, 'supervising 1 worker, 1 reviewer');
+    sup.posted.length = 0;
+    word.click();
+    assert.deepStrictEqual(sup.posted, [{ type: 'openTab', tab: 'role:tl', focus: 'subagents' }]);
+    snap.roles.find((r: { seat: string }) => r.seat === 'tl').activity = 'handed over';
+    const ho = page('sidebar.js');
+    ho.send({ type: 'data', data: toView(snap, [], readSettings()) });
+    assert.strictEqual(ho.dom.window.document.querySelector('.role button.sub-open'), null);
+    // The tab, asked for with the section, brings it into view and gives it the focus.
+    const m = page('main.js');
+    const scrolled: string[] = [];
+    (m.dom.window.HTMLElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: HTMLElement) { scrolled.push(this.id); };
+    m.send({ type: 'data', data: mainData, tab: 'role:tl', focus: 'subagents' });
+    assert.deepStrictEqual(scrolled, ['subagents']);
+    assert.strictEqual(m.dom.window.document.activeElement?.id, 'subagents');
+    m.send({ type: 'data', data: mainData });
+    assert.deepStrictEqual(scrolled, ['subagents'], 'a refresh does not scroll again');
+    assert.deepStrictEqual([p.errors, m.errors], [[], []]);
+  });
+
+  test('host: the sidebar line opens the tab with the section; a transcript opens read-only, by id, nothing else', async () => {
+    const panel = host.panels[host.panels.length - 1] as FakePanel;
+    const tick = () => new Promise((r) => setTimeout(r, 30));
+    panel.webview.send({ type: 'openTab', tab: 'role:tl', focus: 'subagents' });
+    await tick();
+    const last = panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { tab?: string; focus?: string };
+    assert.deepStrictEqual([last.tab, last.focus], ['role:tl', 'subagents']);
+    const docs = host.shownDocs.length;
+    const runs = host.executed.length;
+    panel.webview.send({ type: 'openSubAgent', seat: 'tl', id: 'toolu_r1' });
+    await tick();
+    const shown = host.shownDocs.slice(docs);
+    assert.strictEqual(shown.length, 1);
+    assert.ok(/[\\/]subagents[\\/]agent-r1\.jsonl$/.test(shown[0].file), shown[0].file);
+    assert.ok(host.executed.slice(runs).some((e) => e.id === 'workbench.action.files.setActiveEditorReadonlyInSession'), 'read-only');
+    for (const bad of [{ seat: 'tl', id: '../../x' }, { seat: 'tl', id: 'toolu_nope' }, { seat: '../tl', id: 'toolu_r1' }, { seat: 'tl', id: 'toolu_w1' }]) {
+      panel.webview.send({ type: 'openSubAgent', ...bad });
+    }
+    await tick();
+    assert.strictEqual(host.shownDocs.length, docs + 1, 'nothing else opened');
+  });
+
   test('preview pages, when asked for', function () {
     const dir = process.env.ATRIO_VSCODE_PREVIEW_DIR;
     if (!dir) {

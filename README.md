@@ -54,7 +54,14 @@ refresh button and **?** for help.
   the window the gauge measures against (for example *520k of 967k tokens in use*), from the gauge's own reading;
   when the reading gives no window size, the panel says so rather than guess one. Once the reading passes a line, a
   line under the bar says what it asks, such as *Past 55%: start no high-volume task*.
-  Under each Team Lead, its live workers and reviewers, each with the short title its sub-agent call gave.
+  Under each role with live sub-agents, a line such as *1 worker, 1 reviewer running*: one click opens the role's
+  tab on its **Sub-agents** section; **list** shows them here, each with its kind, lane and latest step, and a row
+  opens the sub-agent's own transcript, read-only. The section on the role's tab has a card per live sub-agent: its
+  lane and brief (inferred, and marked so), model, how long it has run, when it last wrote, its latest step (a tool
+  call in its own short description, a file by its name, never a command or a path) and the context it holds against
+  the cap its definition in `.claude/agents/` declares (`autoCompactWindow`); with none declared it shows tokens only
+  and says so. Those that ended today fold under **Ended today**, each with how it ended. The prompt a sub-agent was
+  given is never shown.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
 - **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
