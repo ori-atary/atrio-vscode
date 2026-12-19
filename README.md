@@ -69,10 +69,18 @@ refresh button and **?** for help.
   under the map holds every move, newest first, including a role's moves inside its own records. Hover for one or
   two sentences; click a move for the record, opened at its line, or a `×N` line for its moves. An optional, opt-in
   summary by a model call is offered per event (see the settings).
-- **Timeline.** The next five days by task, from the dates on the board and the CTO's roadmap plan
-  (`board/roadmap/plan.json`, or the file `atrio.roadmapFile` names). Nothing past five days. A plan counted in hours
-  of work is listed below the days in its own order, with no date: the panel never turns hours into dates. With
-  nothing dated, the timeline says so in one sentence.
+- **Timeline.** The queue of work, top to bottom, every row linked to the line it was read from. *In progress*:
+  each brief on the backlog's In flight list, then its lanes in the order its lane file lists them, each with one
+  state word read from its latest state line (merged, part merged, in review, built, being built, fix round, not yet
+  opened, done, folded, or "state not read" where no word fits) and the date that line carries. *Next*: the
+  backlog's ranked rows in rank, the first five not in progress, with any "after ..." condition quoted from the row.
+  *The CTO's plan* (`board/roadmap/plan.json`, or the file `atrio.roadmapFile` names): its steps in order with its
+  age ("as of 2026-12-17, 2 days ago"); a step reads "done per the board" only where its id or label names the same
+  item or lane as a merged lane or a done item, marked *matched by name (inferred)*; lanes at work that no step names
+  are listed under it, and one line says when the plan is older than the newest merge. *Forecast*: only the CTO's own
+  numbers, quoted as written with their age (the plan's lead, its milestones' hours, its spend rows, the board's
+  spend table): the panel adds no estimate and never turns hours of work into dates. Below, the next five days are
+  drawn only when a record dates something in them; otherwise one sentence says so.
   ![The timeline: the next five days by task, from the dates on the board](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
   transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
