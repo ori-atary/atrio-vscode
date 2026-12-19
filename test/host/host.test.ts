@@ -20,6 +20,16 @@ const pickIndex = (prefix: string) => {
   return q?.items?.findIndex((l) => l.startsWith(prefix)) ?? -1;
 };
 const tick = () => new Promise((r) => setTimeout(r, 20));
+/**
+ * Wait until a condition holds, polling every tick, for at most `ms`. Generous on purpose: a step first rebuilds the
+ * snapshot, and on a busy machine that alone can take seconds. It does not assert; the test's assertions do.
+ */
+const until = async (cond: () => boolean, ms = 10_000): Promise<void> => {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) {
+    await tick();
+  }
+};
 
 suite('host: activation, views and the reset buttons', () => {
   let workspace: string;
@@ -132,9 +142,7 @@ suite('host: activation, views and the reset buttons', () => {
     assert.ok(e);
     const panel = host.panels[0] as FakePanel;
     panel.webview.send({ type: 'explain', eventId: e.id });
-    for (let i = 0; i < 50 && !panel.webview.posted.some((m) => (m as { type: string }).type === 'explanation'); i++) {
-      await tick();
-    }
+    await until(() => panel.webview.posted.some((m) => (m as { type: string }).type === 'explanation'));
     const x = panel.webview.posted.find((m) => (m as { type: string }).type === 'explanation') as { data: { long: string[] } };
     assert.ok(x, 'an explanation was posted');
     assert.ok(x.data.long.length > 0);
@@ -151,9 +159,7 @@ suite('host: activation, views and the reset buttons', () => {
     host.clipboard = '';
     host.pickAnswers = [0];
     sidebar.webview.send({ type: 'step', kind: 'prepare', seat: 'cto' });
-    for (let i = 0; i < 50 && !host.clipboard; i++) {
-      await tick();
-    }
+    await until(() => !!host.clipboard);
     const q = host.prompts.find((p) => p.kind === 'quickPick');
     assert.match(q?.message ?? '', /Prepare to reset: the CTO window/);
     assert.strictEqual(host.clipboard, prepareText(60));
@@ -377,9 +383,7 @@ suite('host: activation, views and the reset buttons', () => {
     host.pickAnswers = [0];
     host.clipboard = '';
     sidebar.webview.send({ type: 'answer', needId: need.id });
-    for (let i = 0; i < 50 && !host.clipboard; i++) {
-      await tick();
-    }
+    await until(() => !!host.clipboard);
     assert.ok(host.clipboard.startsWith('The CEO, on "'), host.clipboard);
     assert.ok(host.clipboard.endsWith(': Yes, the CSV first.'));
     assert.match(host.clipboard, /\(board\/[^)]+:\d+\)/);
@@ -391,9 +395,7 @@ suite('host: activation, views and the reset buttons', () => {
     host.buttonAnswers = ['Copy'];
     host.clipboard = '';
     sidebar.webview.send({ type: 'answer', needId: need.id, text: 'Yes, the CSV first.', via: 'clipboard' });
-    for (let i = 0; i < 50 && !host.clipboard; i++) {
-      await tick();
-    }
+    await until(() => !!host.clipboard);
     assert.ok(host.clipboard.startsWith('The CEO, on "'), host.clipboard);
     assert.ok(host.clipboard.endsWith(': Yes, the CSV first.'));
     assert.ok(!host.prompts.some((p) => p.kind === 'inputBox' || p.kind === 'quickPick'), 'no input box and no list at the top of the window');
@@ -405,16 +407,17 @@ suite('host: activation, views and the reset buttons', () => {
     host.buttonAnswers = [undefined];
     host.clipboard = 'untouched';
     sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'clipboard' });
-    for (let i = 0; i < 20; i++) {
-      await tick();
-    }
+    // The step rebuilds the snapshot before it asks. Wait for the confirmation itself, so this message is answered
+    // (cancelled) here, not left running into the next part or the next test, where it would take their answers.
+    const confirmation = () => host.prompts.some((p) => p.kind === 'info' && (p.items ?? []).includes('Copy'));
+    await until(confirmation);
+    assert.ok(confirmation(), 'the whole-text confirmation was shown');
+    await tick();
     assert.strictEqual(host.clipboard, 'untouched');
     host.reset();
     host.pickAnswers = [-1];
     sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'No.', via: 'rm -rf' });
-    for (let i = 0; i < 20 && !host.prompts.length; i++) {
-      await tick();
-    }
+    await until(() => host.prompts.length > 0);
     assert.ok(host.prompts.some((p) => p.kind === 'quickPick'), 'the setting (ask) decides');
     assert.strictEqual(host.clipboard, 'untouched');
   });
@@ -435,9 +438,7 @@ suite('host: activation, views and the reset buttons', () => {
       host.pickAnswers = [0];
       host.buttonAnswers = ['Copy'];
       sidebar.webview.send({ type: 'grill', needId: need.id });
-      for (let i = 0; i < 50 && host.clipboard === 'untouched'; i++) {
-        await tick();
-      }
+      await until(() => host.clipboard !== 'untouched');
       assert.match(host.clipboard, /^The CEO, on "Whether the export includes the reviews, or the briefs only\." \(board\/briefs\/demo-20261215-1\.md:\d+\): before I answer, grill me/);
     } finally {
       delete host.config['atrio.grillMe'];
