@@ -287,3 +287,28 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .rec-para { margin: 4px 0 0; }
 .guard:focus { outline: none; }
 .guard:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 2px; border-radius: 2px; }
+
+/* Sub-agents: a card per live one, on a role's tab; the ended ones folded under one line. */
+.subagents { margin: 10px 0 12px; }
+.subagents:focus { outline: none; }
+.subagents:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 2px; }
+.subagents h3 .count { margin-left: 8px; font-weight: 400; }
+.subagents .sub-kinds { margin: 0 0 6px; }
+.subcard { padding: 6px 10px; }
+.subcard .subhead { margin-bottom: 4px; }
+.subcard .subtitle { font-weight: 600; }
+.subcard .kv { grid-template-columns: 100px minmax(0, 1fr); }
+.subcard .btns { margin-top: 6px; }
+.subctx { display: block; }
+.gauge.subgauge { max-width: 260px; height: 5px; margin: 3px 0 1px; }
+.tag.helper { border-color: var(--warn); color: var(--warn); }
+.ended-toggle { margin-top: 4px; }
+.subagents ul.ended { margin: 4px 0 0 4px; }
+.subagents ul.ended li { margin: 2px 0; }
+.how-failed, .how-killed { color: var(--bad); }
+.subrow { display: flex; gap: 6px; align-items: baseline; }
+.subrow-main { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.subrow-main[role=button] { cursor: pointer; }
+.subrow-main[role=button]:hover { background: var(--hover); }
+.sub-open { color: var(--acc); }
+.gauge.subgauge .fill { background: var(--muted); }

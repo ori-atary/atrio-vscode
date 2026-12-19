@@ -96,14 +96,71 @@ export interface TranscriptMessage {
   at?: number;
 }
 
+export type SubAgentKind = 'worker' | 'reviewer' | 'helper' | 'other';
+
+/** The last thing a sub-agent did, from its own transcript: a tool call in safe words, or its last sentence. */
+export interface SubAgentStep {
+  /** The tool's name, for a tool call; absent for a sentence. */
+  tool?: string;
+  /** One line, clipped: never a raw command, a prompt or a full path. */
+  text: string;
+  at?: number;
+}
+
+/** The context a sub-agent holds, from its own transcript's last usage, and the cap its definition declares. */
+export interface SubAgentContext {
+  tokens: number;
+  at?: number;
+  /** The definition's `autoCompactWindow` (ATRIO's backstop); absent when no definition or no key declares one. */
+  cap?: number;
+  /** The definition file, project-relative, with the key's line; or the file alone when it declares no cap. */
+  capSrc?: Source;
+}
+
 export interface SubAgent {
   id: string;
-  kind: 'worker' | 'reviewer' | 'other';
+  kind: SubAgentKind;
   /** The short description the Team Lead gave the call: the "what it is doing now" line. */
   title: string;
   agentType?: string;
   startedAt?: number;
   background: boolean;
+  src: Source;
+  /** The sub-agent's own id, from its file name (agent-<id>.jsonl). */
+  agentId?: string;
+  /**
+   * Host only: the absolute path of its own transcript, to open it on a click. The view model never passes it to a
+   * webview; the view asks by role and id.
+   */
+  file?: string;
+  /** The model its own transcript names, else the one its call asked for (the meta's `model`). */
+  model?: string;
+  modelFrom?: 'transcript' | 'meta';
+  /** The lane, inferred from its title ("Lane Gates phase 1 worker"). */
+  lane?: string;
+  /** The brief id, inferred from the first lines of the prompt it was given; the prompt itself is never kept. */
+  brief?: string;
+  /** When its own transcript was last written. */
+  lastWrite?: number;
+  step?: SubAgentStep;
+  context?: SubAgentContext;
+}
+
+/** How a sub-agent ended: the end notification's status, or "finished" where only its meta says so. */
+export type SubAgentEnd = 'completed' | 'failed' | 'killed' | 'stopped' | 'finished';
+
+export interface EndedSubAgent {
+  id: string;
+  agentId?: string;
+  kind: SubAgentKind;
+  title: string;
+  agentType?: string;
+  lane?: string;
+  how: SubAgentEnd;
+  /** When it ended: the notification's time, else its transcript's last write. */
+  at?: number;
+  /** Host only, as on SubAgent. */
+  file?: string;
   src: Source;
 }
 
@@ -114,6 +171,8 @@ export interface TranscriptView {
   lastActivity?: number;
   messages: TranscriptMessage[];
   subAgents: SubAgent[];
+  /** Sub-agents of this window that ended today (since local midnight), newest first, at most 20. */
+  endedToday?: EndedSubAgent[];
   /** Count of sub-agent transcript files written to recently, a cross-check on subAgents. */
   recentSubAgentFiles: number;
   compactions: number;

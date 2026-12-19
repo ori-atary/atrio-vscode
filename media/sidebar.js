@@ -122,10 +122,15 @@ function draw(d) {
       r.session ? gaugeBar(r) : null,
       pastLine(r),
       r.session ? h('div', { class: 'small' },
-        h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
+        // "supervising 2 workers, 1 reviewer" opens the role's tab on its Sub-agents section.
+        subs && /^(supervising|draining)/.test(activityWord(r)) ? h('button', { class: 'link sub-open', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': activityWord(r) + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, activityWord(r))
+          : h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
         h('span', { class: 'wrap' }, r.status || '')) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
-      subs ? h('div', { class: 'small' }, h('button', { class: 'link', onclick: () => toggle('role:' + r.seat) }, subs)) : null,
+      subs ? h('div', { class: 'small subs-line' },
+        h('button', { class: 'link', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': subs + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, subs),
+        ' ',
+        h('button', { class: 'link muted', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' the list of sub-agents here', onclick: () => toggle('role:' + r.seat) }, open ? 'hide list' : 'list')) : null,
       open ? subAgentList(r) : null,
       !r.session ? null : showBtns ? roleButtons(r, d.settings, true) : null,
       r.session && !near ? h('div', { class: 'small' }, h('button', { class: 'link', 'aria-expanded': String(showBtns), onclick: () => toggle('btns:' + r.seat) }, showBtns ? 'Hide reset and message' : 'Reset and message')) : null));
