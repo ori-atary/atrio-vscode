@@ -96,20 +96,25 @@ What the button does, in order:
    In every route the command runs in a VS Code terminal the CEO can watch, after the view has shown the exact command
    and he has pressed **Install**. The docs warn that "a plugin can run hooks and MCP servers, so read the pane before
    you install", and the shell command skips Claude Code's own details pane. So the confirm step shows the plugin
-   README's section "What ATRIO runs, writes and sends", or links to it, before the go. A quieter alternative, **Review
-   in Claude Code**, opens a Claude Code terminal with `/plugin install atrio` typed and not sent, so the CEO sees
-   Claude Code's own "Will install" pane and picks the scope there.
+   README's section "What ATRIO runs, writes and sends", or links to it, before the go.
+
+   Under the button, one hint line, and nothing more: **"Prefer clicking? Type /plugins in the Claude Code panel."**
+   It is a hint, not a second button, because opening Claude Code's dialog from another extension is not documented
+   (below), and the extension could not tell whether the CEO finished an install there.
 4. **Reports the result** from the command's own output. With `--json`, "the last line of stdout is one JSON object";
    the extension parses only that line and says which version and scope were installed, or why it failed. It ends
    with one line: open a new Claude Code session, or run `/reload-plugins` in an open one ("Loading the plugin: start a
    new session, or run `/reload-plugins` in a session that's already open").
+5. **Confirms it** by running `claude plugin list --json` again and showing **ATRIO installed (plugin, version x)**
+   only when an enabled `atrio@...` entry is there; otherwise it shows the install command's error.
 
 **Is there a way for an extension to trigger the install directly?** In the docs read on 2026-12-20 I found none: no
 documented link or VS Code command that installs a plugin. Claude Code's VS Code panel installs through its own
 `/plugins` dialog, and the documented `vscode://anthropic.claude-code/open?prompt=...` link (already used by
-`deliver.ts`) only opens the panel with a prompt. So the extension uses the shell command, or that link with
-`/plugins` as the prompt, which opens the dialog for the CEO to click **Install**. **GUESS:** whether `/plugins` sent
-through that link opens the dialog was not tried.
+`deliver.ts`) only opens the panel with a prompt. So the button's action is the shell command: it is documented, the
+extension can check its result with `claude plugin list`, and with `--marketplace` it can install from the repository
+before the directory listing is live (if the repository carries a marketplace file, open question 9). The `/plugins`
+dialog stays a hint for the CEO to open himself; the extension does not open it.
 
 **Fallback: `install.py`.** Where the plugin cannot be installed (an older Claude Code, an offline machine, a
 development checkout, or before any marketplace exists), the button offers the installer path from ATRIO's README,
