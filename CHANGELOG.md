@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Install ATRIO and set up a project from the welcome view
+
+The design is `docs/requests/install-atrio-button.md` (draft PR 6). Not yet tried with a signed-in Claude Code.
+
+- **Install ATRIO** reads what is installed (`claude plugin list --json`, and install.py's link), checks what ATRIO
+  needs, and installs the Claude Code plugin with `claude plugin install` after you see the command, then reads the
+  list again to confirm. While no marketplace offers the plugin, it offers install.py: clone, the dry run's plan,
+  then the install, each on your yes. The output is in the new **ATRIO install** panel.
+- **Set up a project** opens Claude Code in the repository you pick with `/atrio:atrio` (or `/atrio`) typed and not
+  sent, and offers to show the project once the setup has written ATRIO's files.
+- **Open the profile** opens `LOCAL.md` and counts its `<...>` placeholders.
+- Three settings: `atrio.install.plugin`, `atrio.install.marketplace`, `atrio.install.typeDelaySeconds`.
+
 ## 0.4.0 (experimental)
 
 The version frozen with ATRIO v2.7. It reads v2.7's gauge, fixes what 0.3.0 got wrong on ATRIO's live records, shows

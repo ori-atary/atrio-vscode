@@ -23,6 +23,12 @@ export interface Settings {
   grillMe: boolean;
   /** The CEO's line for high-volume work on the gauge, in percent; 0 turns it off. Earlier-form seats only: a v2.7 seat has the gauge's own short-step line. */
   heavyWorkAt: number;
+  /** ATRIO's plugin: its name, or a full name@marketplace id once a marketplace Claude Code knows lists it. */
+  installPlugin: string;
+  /** A marketplace source to add and install the plugin from in one step; empty while none offers it. */
+  installMarketplace: string;
+  /** Seconds to wait for Claude Code to start before the entry command is typed into its prompt. */
+  installTypeDelaySeconds: number;
 }
 
 function clamp(n: number, lo: number, hi: number, fallback: number): number {
@@ -49,5 +55,8 @@ export function readSettings(): Settings {
     claudeCommand: c.get<string>('claudeCommand', 'claude').trim() || 'claude',
     grillMe: c.get<boolean>('grillMe', false),
     heavyWorkAt: clamp(Math.round(c.get<number>('heavyWorkAt', 55)), 0, 95, 55),
+    installPlugin: c.get<string>('install.plugin', 'atrio').trim() || 'atrio',
+    installMarketplace: c.get<string>('install.marketplace', '').trim(),
+    installTypeDelaySeconds: clamp(c.get<number>('install.typeDelaySeconds', 6), 1, 60, 6),
   };
 }
