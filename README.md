@@ -166,12 +166,12 @@ until you paste it. The panel never presses Enter.
 
 ## Install
 
-CI runs on Windows, Linux and macOS. At 0.4.0 (`12cfb2a`), the suite in a real VS Code, 1.94 and the current
-stable, passes on all three. The unit and host tests pass on Windows and fail on Linux and macOS: one unit test, "no
-absolute path from the machine reaches the snapshot", fails there (CI on the push of `12cfb2a`, 2026-12-19, and the
-daily run of 2026-12-20). It has been run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac
-with a signed-in Claude Code session. The Safe reset, the terminal typing into a live role window and the Claude Code
-tab link have not yet been tried against a live role.
+CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
+run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite passes on all three. The unit and
+host tests, which CI runs in plain Node, pass on Windows and fail on Linux and macOS on one unit test, "no absolute
+path from the machine reaches the snapshot" (CI on the push of `12cfb2a`, 2026-12-19, and the daily run of
+2026-12-20). No one has yet used it on a Mac with a signed-in Claude Code session. The Safe reset, the terminal
+typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. Get `atrio-vscode-0.4.0.vsix`. No download of it is published yet: check out the tag `v0.4.0` and run `npm ci`
    and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's folder.
