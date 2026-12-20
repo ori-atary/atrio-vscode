@@ -48,7 +48,9 @@
         "atrio.projectFolder",
         "atrio.claudeConfigDir",
         "atrio.gaugeStateDir",
-        "atrio.roadmapFile"
+        "atrio.roadmapFile",
+        "atrio.install.plugin",
+        "atrio.install.marketplace"
       ]
     },
     "virtualWorkspaces": {
@@ -103,6 +105,41 @@
         "view": "atrio.welcome",
         "contents": "The setting atrio.projectFolder names a folder that holds no ATRIO project, and no open folder holds one either.\n[Choose the project folder](command:atrio.chooseProjectFolder)\n[Open the setting](command:workbench.action.openSettings?%5B%22atrio.projectFolder%22%5D)\n[Help](command:atrio.help)",
         "when": "atrio.state == badSetting"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "Install and set up ATRIO from here: trust this folder first. In a folder that is not trusted, the panel runs no program and types into no terminal.",
+        "when": "(atrio.state == none || atrio.state == noFolder) && !isWorkspaceTrusted"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "Looking for ATRIO on this machine...",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && !atrio.installState"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "ATRIO is not installed on this machine yet.\n[Install ATRIO](command:atrio.installAtrio)\nPrefer clicking? Type /plugins in the Claude Code panel.",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && atrio.installState == none"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "The panel could not read Claude Code's plugin list, so it cannot tell whether ATRIO is installed. The log says why.\n[Install ATRIO](command:atrio.installAtrio)\n[Show the log](command:atrio.showLog)\nPrefer clicking? Type /plugins in the Claude Code panel.",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && atrio.installState == unknown"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "ATRIO is installed as a Claude Code plugin. Set up a repository: a Claude Code window opens there with /atrio:atrio typed, and you press Enter.\n[Set up a project](command:atrio.setupProject)\n[Open the profile](command:atrio.openProfile)",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && atrio.installState == plugin"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "ATRIO is installed with install.py. Fill in your profile's <...> placeholders, then set up a repository: a Claude Code window opens there with /atrio typed, and you press Enter.\n[Open the profile](command:atrio.openProfile)\n[Set up a project](command:atrio.setupProject)",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && atrio.installState == installer"
+      },
+      {
+        "view": "atrio.welcome",
+        "contents": "ATRIO is installed twice, as a Claude Code plugin and with install.py. Use one or the other.\n[Show how to remove one](command:atrio.installAtrio)",
+        "when": "(atrio.state == none || atrio.state == noFolder) && isWorkspaceTrusted && atrio.installState == both"
       }
     ],
     "commands": [
@@ -195,6 +232,21 @@
       {
         "command": "atrio.showLog",
         "title": "Show the panel's log",
+        "category": "ATRIO"
+      },
+      {
+        "command": "atrio.installAtrio",
+        "title": "Install ATRIO",
+        "category": "ATRIO"
+      },
+      {
+        "command": "atrio.setupProject",
+        "title": "Set up a project with ATRIO",
+        "category": "ATRIO"
+      },
+      {
+        "command": "atrio.openProfile",
+        "title": "Open the ATRIO profile",
         "category": "ATRIO"
       }
     ],
@@ -346,6 +398,25 @@
           "default": "claude",
           "description": "The Claude Code command the longer explanation runs.",
           "scope": "machine-overridable"
+        },
+        "atrio.install.plugin": {
+          "type": "string",
+          "default": "atrio",
+          "markdownDescription": "ATRIO's Claude Code plugin for **Install ATRIO**: its name, or a full `name@marketplace` id once a marketplace Claude Code already knows lists it (such as Anthropic's directory, after ATRIO's listing goes live).",
+          "scope": "machine-overridable"
+        },
+        "atrio.install.marketplace": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A marketplace source to add and install ATRIO's plugin from in one step (`claude plugin install <plugin> --marketplace <source>`): a GitHub `owner/repo`, a git URL or a local path. Empty while no marketplace offers the plugin; **Install ATRIO** then offers `install.py` instead. Not proven: ATRIO's repository holds no marketplace file yet.",
+          "scope": "machine-overridable"
+        },
+        "atrio.install.typeDelaySeconds": {
+          "type": "number",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 60,
+          "markdownDescription": "**Set up a project** starts Claude Code in a new terminal, waits this many seconds, then types the entry command into its prompt without pressing Enter. Raise it if the command lands before Claude Code is ready (it is also on the clipboard)."
         }
       }
     }

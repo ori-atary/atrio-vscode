@@ -184,6 +184,27 @@ tried against a live role.
 
 The checks to run on Windows before relying on it are in [docs/windows-check.md](docs/windows-check.md).
 
+## Install ATRIO and set up a project from here
+
+ATRIO is a Claude Code plugin; this extension is the view. With no ATRIO project in the window, the welcome view says
+whether ATRIO is installed on this machine (it reads `claude plugin list --json` and looks for install.py's copy) and
+offers the next step. Not yet tried with a signed-in Claude Code, and no marketplace offers ATRIO's plugin yet.
+
+- **Install ATRIO** checks what ATRIO needs (Claude Code 2.1.340 or later, Git, on Windows Git Bash, Python 3.13 or
+  later) and installs nothing of that itself. Then it shows the exact command and runs it only on your yes, with its
+  output in the **ATRIO install** panel: `claude plugin install` from the marketplace that `atrio.install.marketplace`
+  or `atrio.install.plugin` names, confirmed afterwards by reading the plugin list again. While no marketplace offers
+  the plugin, it offers ATRIO's installer instead: clone, `install.py --dry-run` to show the plan, then `install.py`.
+  Prefer clicking? Type `/plugins` in the Claude Code panel.
+- **Set up a project** opens a terminal in the repository you pick, starts Claude Code, and types the entry command
+  (`/atrio:atrio` for the plugin, `/atrio` for install.py) without pressing Enter: typing it is how you grant the setup
+  its authority, and it stops for your answers. When the setup has written ATRIO's files, the panel offers to show
+  the project.
+- **Open the profile** opens your private profile, `LOCAL.md`, whose `<...>` placeholders (the models and the launch
+  lines) are yours to fill in. With install.py, Set up a project waits until they are filled in.
+
+The design, with its open questions, is `docs/requests/install-atrio-button.md` (draft PR 6).
+
 ## Settings
 
 | Setting | Default | What it does |
@@ -203,7 +224,10 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.experimental.safeReset` | off | Show Safe reset (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
 | `atrio.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
-| `atrio.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |
+| `atrio.claudeCommand` | claude | The Claude Code command: for the summary, the install checks and Set up a project. On Windows, give the full path of `claude.exe`. |
+| `atrio.install.plugin` | atrio | ATRIO's plugin for Install ATRIO: its name, or `name@marketplace` once a marketplace Claude Code knows lists it. |
+| `atrio.install.marketplace` | empty | A marketplace source to install the plugin from in one step. Empty while none offers it: Install ATRIO then offers install.py. |
+| `atrio.install.typeDelaySeconds` | 6 | Seconds Set up a project waits for Claude Code to start before it types the entry command. |
 
 The paths and the command can only be set in a trusted folder's settings, not by a folder you have not trusted.
 

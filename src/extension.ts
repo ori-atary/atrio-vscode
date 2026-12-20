@@ -7,6 +7,7 @@ import { Deliverer, DeliveryUi } from './actions/deliver';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Controller } from './controller';
 import { pickHelp } from './actions/help';
+import { InstallFlow } from './actions/installFlow';
 import { isProject, MARKERS, projectsBelow } from './data/project';
 import { Snapshot } from './data/types';
 import { PanelModel } from './model';
@@ -39,6 +40,8 @@ export interface PanelApi {
   statusText(): string | undefined;
   setDeliveryUi(ui: DeliveryUi): void;
   steps(): ResetSteps | undefined;
+  /** What the welcome view last read about ATRIO on this machine (the context key `atrio.installState`). */
+  installState(): string;
 }
 
 /**
@@ -100,6 +103,9 @@ export function idleState(): PanelState {
 
 export async function activate(context: vscode.ExtensionContext): Promise<PanelApi> {
   const log = vscode.window.createOutputChannel('ATRIO');
+  // Install ATRIO, Set up a project, Open the profile: offered on the welcome view, and as commands in any window.
+  const install = new InstallFlow(log);
+  context.subscriptions.push(install);
   context.subscriptions.push(log);
   const welcome: vscode.TreeDataProvider<never> = { getChildren: () => [], getTreeItem: (e) => e };
   context.subscriptions.push(vscode.window.registerTreeDataProvider('atrio.welcome', welcome));
@@ -120,6 +126,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     statusText: () => undefined,
     setDeliveryUi: () => undefined,
     steps: () => undefined,
+    installState: () => install.last.state,
   };
 
   const reload = async (message: string) => {
@@ -169,6 +176,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
 
   context.subscriptions.push(
     vscode.commands.registerCommand('atrio.showLog', () => log.show()),
+    vscode.commands.registerCommand('atrio.installAtrio', () => install.install()),
+    vscode.commands.registerCommand('atrio.setupProject', () => install.setupProject()),
+    vscode.commands.registerCommand('atrio.openProfile', () => install.openProfile()),
     vscode.commands.registerCommand('atrio.chooseProjectFolder', () => chooseProjectFolder()),
     vscode.commands.registerCommand('atrio.selectProject', async () => {
       const all = await findRoots(context.workspaceState.get<string>(PICKED_KEY));
@@ -191,6 +201,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     const state = idleState();
     api.state = state;
     log.appendLine(`[panel] no ATRIO project in this window (${state}); the sidebar says so and offers to open or choose one.`);
+    // The welcome view offers Install ATRIO or Set up a project by what is installed (atrio.installState).
+    void install.refresh();
+    context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => void install.refresh()));
     void vscode.commands.executeCommand('setContext', 'atrio.active', false);
     void vscode.commands.executeCommand('setContext', 'atrio.state', state);
     const idle = async () => {
