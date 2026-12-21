@@ -51,3 +51,16 @@ id `<brief id>/<team lead>/<n>`, an answer with the id `<brief id>/architect/<n>
 Lead's line to the Architect from those ids. The record is `board/consults/<brief id>-<n>.md` in the Team Lead's own
 repository, cleaned for publication: no quotes of the CEO, no machine paths, nothing private. This work's brief is
 `atrio-20261222-4`.
+
+## For lane 2, from lane 1's findings
+
+- **An answer must go to the Team Lead that asked.** Today a decision knows only the role kind, and an answer would go to
+  plain `tl` (`src/controller.ts:221-235`, `media/common.js:486`, `src/data/types.ts:283`).
+- A named seat keeps its name everywhere: `project.ts:140-145` (hyphens and long names), `snapshot.ts:174-194` (settings,
+  label, and the gauge fallback that could pick another Team Lead's window), `activity.ts:58-106`, and the map in
+  `media/main.js:113, 240-250, 301, 347`.
+- Opening a sub-agent's transcript looks only in `roles`; it needs the sub-projects too. So does opening a state file
+  that lies outside the project.
+- A reviewer run as a general agent counts as "other". Take its kind from its title when the type says nothing, marked
+  inferred.
+- The README says that sibling folders are read, when, and what is not read.
