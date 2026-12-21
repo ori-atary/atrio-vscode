@@ -20,7 +20,7 @@ ATRIO itself runs two of the second kind now, each with live sub-agents that the
 - **Organisation:** the CTO and the Architect once, then **Team Leads (3)**: each by name ("Team Lead", "Team Lead ·
   The benchmark"), with its state, its workers and reviewers, and its latest line. Its own tab, like any role.
 - **Activity map:** one node per Team Lead under the CTO, each with its own workers and reviewers. The Architect is
-  shared: a line to it is drawn only where a record shows a consult.
+  shared: every Team Lead may consult it directly (the CEO, 2026-12-22). A line is drawn where a record shows a consult.
 - **Status bar:** the count of Team Leads at work, not a gauge for each.
 - **One Team Lead:** nothing changes on screen.
 
