@@ -4,11 +4,11 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { readBacklog, readBriefs } from '../../src/data/board';
+import { latestLine, lineDate, readBacklog, readBriefs, recordTime } from '../../src/data/board';
 import { buildBoard } from '../../src/data/workboard';
 import { ageText, afterClause, buildQueue, laneWord, matchStep, queueLane, readBoardSpend } from '../../src/data/queue';
 import { fromPlan } from '../../src/data/timeline';
-import { QueueLane, TimelineStep } from '../../src/data/types';
+import { BriefView, QueueLane, TimelineStep } from '../../src/data/types';
 import { cleanup, tmp } from '../helpers';
 
 const NOW = Date.parse('2026-12-19T10:00:00Z');
@@ -146,6 +146,9 @@ async function lanesOf(names: string[], states: string[], extra = ''): Promise<Q
   }
 }
 
+/** The lanes the panel shows as open (media/main.js folds the finished words away), each with its word. */
+const openOf = (lanes: QueueLane[]) => lanes.filter((l) => !['merged', 'done', 'folded'].includes(l.word)).map((l) => `${l.name}: ${l.word}`);
+
 async function queueOf(root: string, plan = true) {
   const briefs = await readBriefs(root);
   const backlog = await readBacklog(root);
@@ -195,6 +198,30 @@ suite('the queue', () => {
       ['round 2 at f00ba12: FAIL (one must-fix).', 'fix round'],
       ['8d3a893 FAILed its review; the worker resumed.', 'fix round'],
       ['reopened from main at 9f9f9f9; a Sonnet worker.', 'being built'],
+      ['run 3 SIGNED (/cto/90).', 'signed'],
+      // A passing verdict after the word confirms it; a FAIL, a fix round, a build, a reopening or a running review wins.
+      ['/cto/91: drill 4 accepted; the stranger check kept and PASSED (a fresh Sonnet reviewer).', 'accepted'],
+      ['run 3 SIGNED; its review runs.', 'in review'],
+      ['run 3 SIGNED; PASS-WITH-MINORS, and a delta review runs.', 'in review'],
+      ['drill 4 accepted; then its rerun FAILED.', 'fix round'],
+      ['run 3 SIGNED; built again at abc1234.', 'built'],
+      ['run 3 SIGNED; reopened from main at 9f9f9f9.', 'being built'],
+      ['accepted by the CEO on 2026-12-19.', 'accepted'],
+      // The reviewer's misreads: they may read "accepted", shown as written and open, never done.
+      ['/cto/88: accepted; the ledger item\'s wording is fixed first.', 'accepted'],
+      ['`booted` was accepted with its checks passed.', 'accepted'],
+      ['accepted by replaying the 3,340-call corpus.', 'accepted'],
+      ['the CEO accepted.', 'accepted'],
+      ['waits until run 3 is SIGNED.', 'state not read'],
+      ['merges once it is accepted.', 'state not read'],
+      ['the TL\'s runs, awaiting the key before they are signed.', 'state not read'],
+      ['accepted the TL\'s five points; round 2 opened on /cto/42.', 'fix round'],
+      ['the CEO accepted option (a); a fresh Opus worker runs the fold.', 'being built'],
+      ['not yet signed; the run waits for the CEO\'s key.', 'state not read'],
+      ['built at abc1234; to be accepted at the next review.', 'built'],
+      ['drill 4 accepted; then its rerun FAILED (record x).', 'fix round'],
+      ['fix round built at abc1234 (run 2 SIGNED).', 'fix round'],
+      ['fix round built at abc1234, after run 2 was SIGNED.', 'fix round'],
       ['built at abc1234; FAILED its review; after the fix round, PASSED its delta review.', 'in review'],
       ['review after the rebase PASSED.', 'in review'],
       ['the live checks are running on the merged main.', 'in review'],
@@ -301,6 +328,241 @@ suite('the queue', () => {
     ]);
     // A file with no list of lanes: "None:" names no lane.
     assert.deepStrictEqual(await lanesOf([], ['None: this consult opens no lane. Its build is brief demo-20261216-2.']), []);
+  });
+
+  test('a block written newest first: the latest line is the latest by its date and time, not the last in the file', async () => {
+    // The shape of ATRIO v2.7's lane file on 2026-12-19: time order, then a block written newest first.
+    const lanes = await lanesOf(['Signing', 'LedgerText', 'ReleaseNote', 'Drills', 'Undated'], [
+      '2026-12-19 11:10 UTC Lane Signing: the second signing run launched (12M/18M, cap $50).',
+      '2026-12-19 11:21 UTC Lane Signing: the second run ended cleanly, about 9M.',
+      '2026-12-19 12:05 UTC Lane LedgerText: MERGED at 5015adc (head 873ff73; required check 5646 passed).',
+      '2026-12-19 12:05 UTC Lane Signing: run 3, the run that can sign, launched (12M/18M, cap $50).',
+      '2026-12-19 12:31 UTC Lane Drills: drill 4 accepted; the stranger check kept and PASSED.',
+      '2026-12-19 13:11 UTC Lane ReleaseNote: MERGED at 8148f29 (head 8a4aee04).',
+      '2026-12-19 12:42 UTC Lane ReleaseNote: fix round built at 8a4aee0 (Sonnet, about 68k tokens).',
+      '2026-12-19 12:37 UTC Lane ReleaseNote: built at 8ab1f7d (Sonnet, about 78k tokens).',
+      '2026-12-19 12:31 UTC Lane ReleaseNote: opened from main at 856f0fa; a Sonnet worker.',
+      '2026-12-19 12:30 UTC Lane Drills: drill 4\'s final run launched (cap $7).',
+      '2026-12-19 12:18 UTC Lane Signing: run 3 SIGNED (/cto/90). The release road\'s one fresh Opus reviewer: PASS.',
+      '2026-12-19 12:13 UTC Lane Signing: run 3 scored, 14 PASS.',
+      '2026-12-19 11:37 UTC Lane LedgerText: fix round built at 873ff73; merging on its verdict.',
+      '2026-12-19 11:26 UTC Lane Signing: run 2\'s diagnosis went to the CTO.',
+      '2026-12-19 11:18 UTC Lane LedgerText: opened from main at ec13d09; a Sonnet worker.',
+      '2026-12-19 11:00 UTC Lane Undated: opened from main; a worker.',
+      'Lane Undated: MERGED at 1234567 (an undated line after every dated one).',
+    ]);
+    const by = (n: string) => lanes.find((l) => l.name === n);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word} (${l.at ?? 'no date'})`), [
+      'Signing: signed (2026-12-19 12:18 UTC)',
+      'LedgerText: merged (2026-12-19 12:05 UTC)',
+      'ReleaseNote: merged (2026-12-19 13:11 UTC)',
+      'Drills: accepted (2026-12-19 12:31 UTC)',
+      'Undated: merged (no date)',
+    ]);
+    assert.strictEqual(by('Signing')?.said, 'run 3 SIGNED (/cto/90).');
+    assert.strictEqual(by('LedgerText')?.merged, undefined, 'the merge is the latest line, not an earlier one');
+  });
+
+  test('signed and accepted are their own open words, never done; a pass after them confirms, any other later state wins', async () => {
+    const lanes = await lanesOf(['L', 'M', 'N', 'O'], [
+      '2026-12-19 10:00 UTC Lane L: accepted the TL\'s five points. Round 2 opened on /cto/42.',
+      '2026-12-19 10:00 UTC Lane M: drill 4 accepted. A fix round opened on /cto/95.',
+      '2026-12-19 10:00 UTC Lane N: run 3 SIGNED (/cto/90). The release road\'s one fresh Opus reviewer: PASS.',
+      '2026-12-19 10:00 UTC Lane O: run 3 scored, 14 PASS. Signed by the CEO.',
+      // The real shapes, as ATRIO's lane file writes them (atrio-20261216-2, lines 422 and 408).
+      '2026-12-19 12:18 UTC Lane P: run 3 SIGNED (`/cto/90`). The release road\'s one fresh Opus reviewer: PASS-WITH-MINORS, no must-fix (about 72k tokens); signature record `board/reviews/signing-v2.7-run3-20261219.md`; the ignored-warning leg named there as unproven live, unit tests only.',
+      '2026-12-19 12:31 UTC Lane Q: `/cto/91`: drill 4 accepted; the stranger check kept and PASSED (a fresh Sonnet reviewer, about 22k tokens, read only the charter and the human\'s words; three yes, each quoting the charter). Filled into the drill\'s record.',
+      '2026-12-19 10:00 UTC Lane R: run 3 SIGNED (/cto/90). Its review runs.',
+      '2026-12-19 10:00 UTC Lane S: drill 4 accepted. Then its rerun FAILED.',
+    ]);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}`), [
+      'L: fix round', 'M: fix round', 'N: signed', 'O: signed', 'P: signed', 'Q: accepted', 'R: in review', 'S: fix round',
+    ]);
+  });
+
+  test('a signed or accepted lane stays open: in the queue\'s open lanes and in "not in the plan", never a done mark', async () => {
+    const lanes = await lanesOf(['Drills', 'Signing', 'Docs'], [
+      '2026-12-19 10:00 UTC Lane Drills: drill 4 accepted; done by noon tomorrow.',
+      '2026-12-19 10:00 UTC Lane Signing: run 3 SIGNED; done with the key.',
+      '2026-12-19 10:00 UTC Lane Docs: MERGED at abc1234.',
+    ]);
+    const brief = { id: 'b', title: 'b', src: { file: 'b.md' }, lanes: lanes.map((l) => ({ name: l.name, state: l.said, full: l.said, src: l.src, ...(l.word === 'merged' ? { finish: 'merged' as const } : {}) })), consult: false, listed: true } as unknown as BriefView;
+    const step: TimelineStep = { id: 'r:drills', label: 'Drills', who: 'v', kind: 'run' };
+    const q = buildQueue({ now: NOW, briefs: [brief], rows: [], board: [], backlogFile: 'board/BACKLOG.md', plan: { data: {}, text: '{}', file: 'p.json', steps: [step], unitLabel: 'h' } });
+    assert.deepStrictEqual(openOf(q.inProgress[0].lanes), ['Drills: accepted', 'Signing: signed']);
+    assert.deepStrictEqual(q.notInPlan.map((l) => l.name), ['Signing']);
+    assert.strictEqual(step.board?.done, false);
+  });
+
+  test('a finish is the line\'s own opening words, in the forms the lane files write, or a later "MERGED at <sha>"', async () => {
+    const said = [
+      'MERGED at abc1234 (head def5678; Estimate 3M, measured 7M: the build 5M, the review (FAIL) 1M, fix round 1 1M).',
+      'merged at abc1234 (2026-12-17).',
+      'merged `abc1234` (PASS-WITH-MINORS at def5678).',
+      'merged abc1234 on its round-2 PASS-WITH-MINORS.',
+      'merged through the merge tool.',
+      '**merged at abc1234** by the merge tool.',
+      'DONE (records in the scratch folder).',
+      'folded into Lane Docs; no work of its own.',
+      'folds into Lane Docs.',
+      'review PASS at def5678: the words match. MERGED at abc1234 (squash). Its one failure is main\'s own.',
+    ];
+    for (const s of said) {
+      const [lane] = await lanesOf(['A'], ['2026-12-19 10:00 UTC Lane A: ' + s]);
+      assert.ok(['merged', 'done', 'folded'].includes(lane.word), s + ' -> ' + lane.word);
+    }
+  });
+
+  test('words that only mention a finish leave the lane open', async () => {
+    const said = [
+      'run 3 SIGNED; done with the key.',
+      'run 3 SIGNED; merged main into the branch, the worker goes on.',
+      'drill 4 accepted; done by noon tomorrow.',
+      'accepted: folds into the next round.',
+      'built at abc1234. Lane B MERGED at abc1234.',
+      'built at abc1234. It will be MERGED at abc1234 once the key is set.',
+      'its code part MERGED at abc1234.',
+      'merged main into the branch.',
+      'done by noon tomorrow.',
+      'MERGED at abc1234; reopened for one fault.',
+      'MERGED at abc1234. Its Opus review runs.',
+      'DONE. A fix round opened.',
+      'fault 3 folds into Lane B.',
+      'phase 1 MERGED at abc1234; phase 2 next.',
+      'branch (1) MERGED at abc1234; branch (2) waits for the go.',
+      'the first half MERGED at abc1234. The second half is being drafted.',
+      'PR 9 MERGED at abc1234; PR 10 waits.',
+      'MERGED at abc1234; the worker goes on.',
+      'MERGED at abc1234 and pushed. Phase 2 opened from main.',
+      'merged. The fix worker is still running.',
+      'merged, but the required check on main is red; a fix is due.',
+      'done, except the live check, which waits.',
+      'DONE: phase 1. Phase 2 next.',
+    ];
+    for (const s of said) {
+      const lanes = await lanesOf(['A', 'B'], ['2026-12-19 10:00 UTC Lane A: ' + s]);
+      assert.deepStrictEqual(openOf(lanes).map((x) => x.split(':')[0]), ['A', 'B'], s);
+    }
+  });
+
+  test('a later line that waits, or says the work is not finished, reopens a merge', async () => {
+    for (const s of ['waits for the go on phase 2.', 'not finished: the docs are untrue.', 'one more change; a new branch from main.']) {
+      const lanes = await lanesOf(['A'], ['2026-12-18 10:00 UTC Lane A: MERGED at abc1234.', '2026-12-18 11:00 UTC Lane A: ' + s]);
+      assert.deepStrictEqual(openOf(lanes).map((x) => x.split(':')[0]), ['A'], s);
+    }
+  });
+
+  test('a listed lane with a note after its name is that lane, and makes no other', async () => {
+    const lanes = await lanesOf(['Words', 'Templates (B)'], ['2026-12-18 10:00 UTC Lane Words: built at abc1234.', '2026-12-18 11:00 UTC Lane Templates: opened from lane A\'s head.']);
+    assert.deepStrictEqual(lanes.map((l) => l.name), ['Words', 'Templates']);
+    const idle = await lanesOf(['Words', 'Templates (B)'], ['2026-12-18 10:00 UTC Lane Words: built at abc1234.']);
+    assert.deepStrictEqual(idle.map((l) => l.name), ['Words', 'Templates']);
+  });
+
+  test('a merge stands over later passed checks only, not over a reopening, even with checks or a review after it', async () => {
+    const lanes = await lanesOf(['A', 'B', 'C', 'D'], [
+      '2026-12-18 10:00 UTC Lane A: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane A: reopened for one fault.',
+      '2026-12-18 12:00 UTC Lane A: its Opus review runs.',
+      '2026-12-18 10:00 UTC Lane B: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane B: the live checks PASSED (two runs).',
+      '2026-12-18 10:00 UTC Lane C: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane C: reopened for one fault.',
+      '2026-12-18 12:00 UTC Lane C: the live checks PASSED.',
+      '2026-12-18 10:00 UTC Lane D: MERGED at abc1234.',
+      '2026-12-18 11:00 UTC Lane D: reopened for one fault.',
+      '2026-12-18 12:00 UTC Lane D: MERGED at def5678.',
+    ]);
+    assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}`), ['A: in review', 'B: merged', 'C: in review', 'D: merged']);
+  });
+
+  test('in the same minute, or on a day with a date alone, an unfinished line wins, in either place and any time zone', async () => {
+    const tz = process.env.TZ;
+    try {
+      for (const zone of ['UTC', 'Asia/Jerusalem', 'America/New_York']) {
+        process.env.TZ = zone;
+        const pairs: [string, string][] = [
+          ['2026-12-19:', '2026-12-19 01:00 local'],
+          ['2026-12-19 01:00 local', '2026-12-19:'],
+          ['2026-12-19 10:00 UTC', '2026-12-19 10:00 UTC'],
+          ['2026-12-19:', '2026-12-19:'],
+        ];
+        for (const [merge, reopen] of pairs) {
+          const two = [`${merge} Lane A: MERGED at abc1234.`, `${reopen} Lane A: reopened for one fault.`];
+          for (const states of [two, [two[1], two[0]]]) {
+            const [lane] = await lanesOf(['A'], states);
+            assert.strictEqual(lane.word, 'being built', zone + ' ' + states.join(' / '));
+          }
+        }
+      }
+    } finally {
+      if (tz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = tz;
+      }
+    }
+  });
+
+  test('an impossible date or time is no date, never rolled forward', async () => {
+    for (const bad of ['2026-12-91', '2026-13-01', '2026-02-30', '2026-12-19 25:99 UTC']) {
+      assert.strictEqual(recordTime(bad), undefined, bad);
+      assert.strictEqual(lineDate(bad + ' Lane A: x'), undefined, bad);
+      // Written newest first: rolled forward, the merge would read as the latest.
+      const [lane] = await lanesOf(['A'], [`${bad}: Lane A: MERGED at abc1234.`, '2026-12-19 10:00 UTC Lane A: reopened for one fault.']);
+      assert.strictEqual(lane.word, 'being built', bad);
+    }
+  });
+
+  test('"nothing is signed" and its like do not read signed', () => {
+    for (const s of ['nothing is signed.', 'the run cannot be signed.', 'run 3 isn\'t signed.', 'run 3 isn\u2019t signed.', 'run 3 must be signed.', 'run 3 should be signed by the CEO.']) {
+      assert.strictEqual(laneWord(s), 'state not read', s);
+    }
+    assert.strictEqual(laneWord('run 3 SIGNED by the CEO.'), 'signed');
+  });
+
+  test('"Lanes A and B:" is a line for each lane, listed or not; a mention of "the gauge lane\'s" work makes none', async () => {
+    for (const label of ['Lanes Spend12 and Checker7', 'Lanes Spend12, Checker7 and Docs', 'Lanes Spend12 & Checker7']) {
+      const lanes = await lanesOf([], [`2026-12-19 10:00 UTC ${label}: opened at their heads; one review each running.`, '2026-12-19 11:00 UTC Notes: the gauge lane\'s brief is written.']);
+      const names = label.replace('Lanes ', '').split(/, | and | & /);
+      assert.deepStrictEqual(lanes.map((l) => `${l.name}: ${l.word}`), names.map((n) => `${n}: in review`), label);
+    }
+    const listed = await lanesOf(['A', 'B'], ['2026-12-19 10:00 UTC Lanes A and B: MERGED at abc1234.']);
+    assert.deepStrictEqual(listed.map((l) => l.word), ['merged', 'merged']);
+  });
+
+  test('a "Report" heading alone finishes no lane', async () => {
+    const [lane] = await lanesOf(['A'], [], '\n## Report\nThe cost.\n');
+    assert.strictEqual(lane.word, 'state not read');
+  });
+
+  test('lines in one total order: a date alone sits after the timed line above it that day; times in their stated zone', () => {
+    const l = (line: number, text: string) => ({ line, text });
+    // 12:00, a date-only line, then 10:00: the date-only line follows 12:00, so it is the latest.
+    assert.strictEqual(latestLine([l(1, '2026-12-19 12:00 UTC Lane A: x'), l(2, '2026-12-19: Lane A: y'), l(3, '2026-12-19 10:00 UTC Lane A: z')])?.line, 2);
+    // Every order of the same lines gives the same answer.
+    const ls = [l(1, '2026-12-19 12:00 UTC Lane A: x'), l(2, '2026-12-19: Lane A: y'), l(3, '2026-12-19 10:00 UTC Lane A: z')];
+    assert.strictEqual(latestLine([ls[2], ls[0], ls[1]])?.line, 2);
+    assert.strictEqual(latestLine([ls[1], ls[2], ls[0]])?.line, 2);
+    const tz = process.env.TZ;
+    process.env.TZ = 'Asia/Jerusalem';
+    try {
+      // 13:00 local is 11:00 UTC there: the 12:30 UTC line is the later, though its clock reads earlier.
+      assert.strictEqual(latestLine([l(1, '2026-12-19 12:30 UTC Lane A: x'), l(2, '2026-12-19 13:00 local Lane A: y')])?.line, 1);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  test('at equal times the later place wins; a date alone ties with any time that day', () => {
+    const l = (line: number, text: string) => ({ line, text });
+    assert.strictEqual(latestLine([l(1, '2026-12-19 12:00 UTC Lane A: x'), l(2, '2026-12-19 12:00 UTC Lane A: y')])?.line, 2);
+    assert.strictEqual(latestLine([l(1, '2026-12-19 13:00 UTC Lane A: x'), l(2, '2026-12-19 12:00 UTC Lane A: y')])?.line, 1);
+    assert.strictEqual(latestLine([l(1, '2026-12-19 13:00 UTC Lane A: x'), l(2, '2026-12-19: Lane A: y')])?.line, 2);
+    assert.strictEqual(latestLine([l(1, '2026-12-20: Lane A: x'), l(2, '2026-12-19 23:00 UTC Lane A: y')])?.line, 1);
+    // An undated line before the last dated one does not count as latest.
+    assert.strictEqual(latestLine([l(1, 'Lane A: x'), l(2, '2026-12-19 12:00 UTC Lane A: y')])?.line, 2);
+    assert.strictEqual(latestLine([l(1, 'Lane A: x'), l(2, 'Lane A: y')])?.line, 2);
   });
 
   test('the whole latest line gives the state: its last sentence with one, unless the first says the lane is finished', async () => {

@@ -17,6 +17,24 @@
   of the CTO's records.
 - **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
   and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.
+
+## 0.4.1 (experimental)
+
+The Timeline shows ATRIO v2.7's lanes as they stand, and no machine path is left in the extension's own data.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
+- **A lane's latest line is the latest by its time.** ATRIO now writes some lane files newest first, and 0.4.0 took the
+  last line in the file, so it showed merged lanes as being built. Lines are compared by the date and time they open
+  with, in the time zone they state.
+- **A lane folds away only when its record plainly says it is finished:** a line that opens with "merged", "done" or
+  "folded into Lane X", or a sentence that opens with "MERGED at <commit>", with nothing as new or newer that says
+  otherwise. When in doubt, the lane stays in view.
+- **"signed" and "accepted" are shown as written,** and such a lane stays open.
+- **No open lane is left out.** "Lanes A and B:" counts for both, and a listed lane with a note after its name, such as
+  "Lane C (B)", is shown.
+
 - **No path from the Claude config folder in the snapshot.** Since 0.4.0 the snapshot held the full path of each
   sub-agent's own transcript, under the Claude config folder, for its "Open its transcript" button. The views never
   showed it, but the snapshot is also what the extension hands out as its API. It now holds only the file name,

@@ -276,8 +276,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.strictEqual(a.soWhat, undefined);
     assert.strictEqual(a.soWhatMissing, true);
     assert.strictEqual(a.stands, 'Its brief is already accepted.');
-    const lane = (name: string, state: string) => ({ name, state, src: b.src });
-    const three = { ...b, lanes: [lane('A', 'merged at 9d3a87d'), lane('B', 'folded into A'), lane('C', 'built at 9d3a87d; its review runs')] };
+    const lane = (name: string, state: string, finish?: 'merged' | 'folded') => ({ name, state, finish, src: b.src });
+    const three = { ...b, lanes: [lane('A', 'merged at 9d3a87d', 'merged'), lane('B', 'folded into A', 'folded'), lane('C', 'built at 9d3a87d; its review runs')] };
     assert.strictEqual(summarise(ask, { briefs: [three], briefId: b.id }).stands, 'Its brief is in flight: 2 of 3 lanes finished.');
   });
 

@@ -5,42 +5,53 @@
 import { findSection, lines, plain, tables } from './markdown';
 import { isRecord, str } from './fsutil';
 import { BacklogRow, BoardCard, BriefView, LaneWord, QueueBrief, QueueFigure, QueueLane, QueueNext, QueueView, Source, StepMatch, TimelineStep } from './types';
-import { inFlight, sentencesOf } from './board';
+import { finishOf, inFlight, recordTime, sentencesOf, statesUnfinished } from './board';
 
 const DAY = 86_400_000;
 
 /**
- * The one state word a lane's latest state line gives, read from its words, in order: a merge, a fold, done, not yet
- * opened, a failed review (its fix round), a review running or passed, a fix round built, built, at work. A line no
- * word fits is "state not read": the panel does not guess.
+ * The one state word a lane's latest state line gives, read from its words. A finish is only what `finishOf` reads and
+ * nothing in the line says otherwise; the other words are a best effort: not yet opened, a failed review (its fix
+ * round), a review running or passed, a fix round built, built, at work. A line no word fits is "state not read": the
+ * panel does not guess.
  */
 export function laneWord(said: string): LaneWord {
-  return wordOf(said).word;
+  return statedFinish(said) ?? wordOf(said).word;
 }
 
-/** Words that end a lane's account: said first in a line, what follows in it is detail. */
-const FINAL_WORDS = new Set<LaneWord>(['merged', 'part merged', 'folded', 'done', 'not yet opened']);
+/** The finish these words state with nothing in them saying otherwise, or a part merged. */
+function statedFinish(said: string): LaneWord | undefined {
+  const finish = finishOf(said);
+  return finish === 'part merged' || (finish && !statesUnfinished(said, '', [], false)) ? finish : undefined;
+}
 
 /**
- * The state a lane's whole latest line gives: the line's first sentence where it says the lane is finished or not yet
- * opened; otherwise the last sentence that gives a state, so "built at 69dc046 (...). Its Opus review runs." reads in
- * review. A later sentence's loose words ("a worker", "running" with no review or check) do not override.
+ * The state a lane's whole latest line gives: the finish it states, if nothing in it says otherwise; else its first
+ * sentence where that says not yet opened; else the last sentence that gives a state, so "built at 69dc046 (...). Its
+ * Opus review runs." reads in review. A later sentence's loose words ("a worker", "running" with no review or check)
+ * do not override. After "signed" or "accepted", a passing verdict only confirms it: "run 3 SIGNED. The review:
+ * PASS-WITH-MINORS" reads signed.
  */
 export function lineWord(line: string): LaneWord {
+  const finish = statedFinish(line);
+  if (finish) {
+    return finish;
+  }
   const parts = sentencesOf(plain(line, 4000));
   if (!parts.length) {
     return 'state not read';
   }
   const first = wordOf(parts[0]);
-  if (FINAL_WORDS.has(first.word)) {
+  if (first.word === 'not yet opened') {
     return first.word;
   }
   let word = first.word;
   for (const p of parts.slice(1)) {
     const d = wordOf(p);
-    if (d.word !== 'state not read' && !d.loose && !FINAL_WORDS.has(d.word)) {
-      word = d.word;
-    } else if (d.word === 'merged' || d.word === 'part merged') {
+    if (d.passed && (word === 'signed' || word === 'accepted')) {
+      continue;
+    }
+    if (d.word !== 'state not read' && !d.loose && d.word !== 'not yet opened') {
       word = d.word;
     }
   }
@@ -62,22 +73,48 @@ export function lastVerdict(s: string): 'PASS' | 'FAIL' | undefined {
   return pick.length ? pick[pick.length - 1].v : undefined;
 }
 
-function wordOf(said: string): { word: LaneWord; loose?: boolean } {
+/**
+ * Where a sentence says "SIGNED" or "accepted" of the lane, and which (at -1 where none does). Not inside brackets or
+ * an "after ..." clause; not where the clause before the word holds a negation or a wait ("not yet", "to be", "until",
+ * "once", "awaiting", "waits", "before", "for", "when", "if"), nor "unsigned"; not "accepted the TL's five points",
+ * where accepted takes an object and says what someone agreed to, not where the lane stands.
+ */
+export function resultAt(s: string): { at: number; word: 'signed' | 'accepted' } {
+  let t = s;
+  for (let i = 0; i < 2; i++) {
+    t = t.replace(/\([^()]*\)/g, (m) => ' '.repeat(m.length));
+  }
+  t = t.replace(/\bafter\b[^,;.:]*/gi, (m) => ' '.repeat(m.length));
+  let found: { at: number; word: 'signed' | 'accepted' } = { at: -1, word: 'accepted' };
+  for (const m of t.matchAll(/\b(signed|accepted)\b/gi)) {
+    const i = m.index ?? 0;
+    // The whole clause before the word: "waits until run 3 is SIGNED", "nothing is signed", "must be signed".
+    const clause = t.slice(0, i).split(/[;,.:]/).pop() ?? '';
+    const next = t.slice(i + m[0].length);
+    if (/\b(?:not|no|nothing|none|never|cannot|can|could|must|should|shall|may|might|will|would|be|until|unless|before|once|when|if|awaits?|awaiting|waits?|waiting|for)\b|n['\u2019]t\b/i.test(clause)) {
+      continue;
+    }
+    // A result ends its clause or goes on with who or when ("accepted by the CEO", "SIGNED on 2026-12-19"); a word
+    // that takes an object ("accepted the TL's five points", "accepted option (a)") is someone agreeing to something.
+    if (!/^\s*(?:$|[;,.:\u2014-]|(?:by|on|at|in|and|with|as|from|today|now)\b)/i.test(next)) {
+      continue;
+    }
+    found = { at: i, word: m[1].toLowerCase() as 'signed' | 'accepted' };
+  }
+  return found;
+}
+
+/** A review, or checks on merged code, under way: "its Opus review runs", "the live checks are running on main". */
+function reviewRuns(s: string): boolean {
+  return /\b(?:review|checks?)\b[^.;]*\b(?:is running|are running|runs|running|launched|started)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s);
+}
+
+/** A sentence's state word, never a finish (`finishOf` alone reads one); passed where it is "in review" only for a passing verdict, with no review still running. */
+function wordOf(said: string): { word: LaneWord; loose?: boolean; passed?: boolean } {
   const w = (word: LaneWord, loose = false) => ({ word, loose });
   const s = plain(said, 2000);
   if (!s || /^no state line yet\b/i.test(s)) {
     return w('state not read');
-  }
-  const merged = /^merged\b/i.exec(s) ?? /\bMERGED at\b/.exec(s);
-  if (merged) {
-    // "its code part MERGED at 76c5c45": a part of the lane, not the lane.
-    return w(/\bpart\b/i.test(s.slice(0, merged.index)) ? 'part merged' : 'merged');
-  }
-  if (/^fold(?:s|ed)\s+into\b/i.test(s)) {
-    return w('folded');
-  }
-  if (/^done\b/i.test(s)) {
-    return w('done');
   }
   if (/^not (?:yet )?opened\b/i.test(s)) {
     return w('not yet opened');
@@ -88,15 +125,22 @@ function wordOf(said: string): { word: LaneWord; loose?: boolean } {
   if (/\bREFUSED\b/.test(s)) {
     return w('state not read');
   }
+  // "run 3 SIGNED", "drill 4 accepted", "accepted by the CEO": shown as written, "signed" or "accepted", and never
+  // finished, since the word may be a part's result or a ruling. A passing verdict after it confirms it; any other
+  // state later in the sentence (a FAIL, a fix round, a build, a reopening, a review still running) is the last, and wins.
+  const result = resultAt(s);
+  if (result.at >= 0) {
+    const after = wordOf(s.slice(result.at).replace(/^\S+/, ''));
+    return after.word !== 'state not read' && !after.loose && !after.passed ? after : w(result.word);
+  }
   const verdict = lastVerdict(s);
   if (verdict) {
-    return w(verdict === 'FAIL' ? 'fix round' : 'in review');
+    return verdict === 'FAIL' ? w('fix round') : { word: 'in review', loose: false, passed: !reviewRuns(s) };
   }
   if (/\b(?:fix )?round \d+ opened\b|^fix round(?: \d+)? opened\b|^fold opened\b/i.test(s)) {
     return w('fix round');
   }
-  // A review, or checks on merged code, under way: "its Opus review runs", "the live checks are running on main".
-  if (/\b(?:review|checks?)\b[^.;]*\b(?:is running|are running|runs|running|launched|started)\b/i.test(s) || /\bmerging on its verdict\b/i.test(s)) {
+  if (reviewRuns(s)) {
     return w('in review');
   }
   if (/\bfix round\b/i.test(s) || /^fold built\b/i.test(s)) {
@@ -117,26 +161,14 @@ export function mergeDate(said: string): string | undefined {
 }
 
 const FINISHED = new Set<LaneWord>(['merged', 'done', 'folded']);
+const AT_WORK = new Set<LaneWord>(['being built', 'built', 'in review', 'fix round', 'part merged', 'signed', 'accepted']);
 
 /** How many of a brief's lanes the records say are finished. */
 export function finishedLanes(b: Pick<BriefView, 'lanes'>): number {
   return b.lanes.filter((l) => FINISHED.has(queueLane(l).word)).length;
 }
-const AT_WORK = new Set<LaneWord>(['being built', 'built', 'in review', 'fix round', 'part merged']);
 
-/** A date as a record writes it ("2026-12-18", "2026-12-18 21:56 UTC", "2026-12-19 01:27 local"), in epoch ms. */
-export function recordTime(at: string, endOfDay = false): number | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(UTC|GMT|Z|local)?/.exec(at.trim());
-  if (!m) {
-    return undefined;
-  }
-  const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
-  if (m[4] === undefined) {
-    return endOfDay ? new Date(y, mo, d, 23, 59, 59).getTime() : new Date(y, mo, d).getTime();
-  }
-  const [h, mi, s] = [Number(m[4]), Number(m[5]), Number(m[6] ?? 0)];
-  return m[7] && m[7] !== 'local' ? Date.UTC(y, mo, d, h, mi, s) : new Date(y, mo, d, h, mi, s).getTime();
-}
+export { recordTime };
 
 /**
  * How old a record is, from the date (and time) it carries: "today", "1 day ago", "2 days ago" for a date alone, by
@@ -185,14 +217,13 @@ export function queueLane(l: BriefView['lanes'][number]): QueueLane {
   // A state read from a heading or the lane's description, not from a state line, gives only a plain final word: its
   // words ("worker", "running") describe the lane.
   const read = l.full !== undefined ? lineWord(l.full) : laneWord(l.state);
-  const word = l.fromHeading && !FINISHED.has(read) && read !== 'not yet opened' ? 'state not read' : read;
-  // A merge an earlier line records stands when a later line tells of checks after it ("the live checks PASSED").
-  // Only over a later line that tells of checks on it (a review, or words that give no state): a fix round, a build or
-  // a reopening after the merge is the lane's state now.
-  const merged = l.merged && (word === 'in review' || word === 'state not read') ? { merged: { ...(l.merged.at ? { at: l.merged.at } : {}), src: { file: l.src.file, line: l.merged.line } } } : {};
+  // Whether the lane is finished is the board's decision, over all its lines; this line's own words never add one.
+  const open = FINISHED.has(read) || (l.fromHeading && read !== 'not yet opened') ? 'state not read' : read;
+  const word = l.finish ?? open;
+  const merged = l.merged ? { merged: { ...(l.merged.at ? { at: l.merged.at } : {}), src: { file: l.src.file, line: l.merged.line } } } : {};
   return {
     name: l.name,
-    word: 'merged' in merged ? 'merged' : word,
+    word,
     said: l.state,
     ...(l.at ? { at: l.at } : {}),
     ...(l.item ? { item: l.item } : {}),

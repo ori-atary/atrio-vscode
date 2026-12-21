@@ -448,7 +448,7 @@ function detail(e) {
 // forecast, then the five days where a record dates something. Every row links to the line it was read from.
 const WORD_CLASS = {
   merged: 'st-ok', done: 'st-ok', folded: 'st-ok', 'part merged': 'st-run', 'in review': 'st-run', built: 'st-run',
-  'being built': 'st-run', 'fix round': 'st-warn', 'not yet opened': '', 'state not read': 'st-bad',
+  'being built': 'st-run', 'fix round': 'st-warn', signed: 'st-run', accepted: 'st-run', 'not yet opened': '', 'state not read': 'st-bad',
 };
 
 const FINISHED_WORDS = ['merged', 'done', 'folded'];
