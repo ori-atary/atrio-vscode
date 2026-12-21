@@ -14,6 +14,7 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import { buildSnapshot } from './data/snapshot';
 import { machinePaths } from './data/gauge';
+import { subAgentTranscript } from './data/transcripts';
 import { Snapshot } from './data/types';
 import { Settings, readSettings } from './settings';
 
@@ -77,6 +78,15 @@ export class PanelModel implements vscode.Disposable {
 
   get snapshot(): Snapshot | undefined {
     return this.current;
+  }
+
+  /**
+   * The absolute path of a sub-agent's own transcript, found on this machine when asked. The snapshot carries only
+   * the file name, so no machine path reaches it or anything built from it.
+   */
+  subAgentTranscript(sessionId: string, name: string): Promise<string | undefined> {
+    const { claudeDir } = machinePaths({ claudeConfigDir: this.settings.claudeConfigDir, gaugeStateDir: this.settings.gaugeStateDir });
+    return subAgentTranscript(claudeDir, sessionId, name);
   }
 
   /** A view reports that it became visible or hidden, so the poll can slow down while nobody looks. */

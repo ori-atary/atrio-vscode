@@ -241,7 +241,7 @@ suite('sub-agents', () => {
 
     test('nothing read keeps the prompt, a command or a full path', async () => {
       const v = await readTranscriptView(file, { now, activeMinutes: 5, projectRoot: root, dayStart: now - 6 * 3600_000 });
-      const shown = JSON.stringify({ ...v, subAgents: v.subAgents.map((a) => ({ ...a, file: undefined })), endedToday: (v.endedToday ?? []).map((a) => ({ ...a, file: undefined })) });
+      const shown = JSON.stringify(v);
       assert.ok(!shown.includes(SECRET), 'no prompt text');
       assert.ok(!/someone|echo /.test(shown), 'no command and no full path');
     });

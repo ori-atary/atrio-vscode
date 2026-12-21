@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd, taskEndIds } from '../../src/data/transcripts';
+import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, subAgentTranscript, taskEnd, taskEndIds } from '../../src/data/transcripts';
 import { NOW, SID, cleanup, makeMachine, tmp } from '../helpers';
 
 suite('transcripts', () => {
@@ -18,6 +18,17 @@ suite('transcripts', () => {
     assert.strictEqual(v.messages[1].text, 'Is the export on track?');
     assert.strictEqual(v.compactions, 1);
     assert.strictEqual(v.model, 'model-a');
+  });
+
+  test('a sub-agent\'s transcript is found again by its session and file name, and by nothing else', async () => {
+    const tl = await findTranscript(machine, SID.tl);
+    const want = path.join((tl as string).slice(0, -'.jsonl'.length), 'subagents', 'agent-r1.jsonl');
+    assert.strictEqual(await subAgentTranscript(machine, SID.tl, 'agent-r1.jsonl'), want);
+    for (const name of ['agent-nope.jsonl', '../agent-r1.jsonl', 'agent-r1.jsonl/../x', 'subagents/agent-r1.jsonl', want, 'agent-r1.meta.json', 'agent-..jsonl']) {
+      assert.strictEqual(await subAgentTranscript(machine, SID.tl, name), undefined, name);
+    }
+    assert.strictEqual(await subAgentTranscript(machine, SID.cto, 'agent-r1.jsonl'), undefined, 'another session\'s folder');
+    assert.strictEqual(await subAgentTranscript(machine, '../x', 'agent-r1.jsonl'), undefined, 'no such session');
   });
 
   test('the Team Lead\'s sub-agents: a foreground call without a result and a background one whose file moves', async () => {
@@ -203,7 +214,12 @@ suite('transcripts', () => {
       const call = (id: string) => ({ type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'atrio-worker', description: id, prompt: 'Build a lane' } });
       const filler = { type: 'assistant', timestamp: at, message: { content: [{ type: 'text', text: 'x'.repeat(4000) }] } };
       const note = '<task-notification>\n<tool-use-id>toolu_01F</tool-use-id>\n<status>completed</status>\n</task-notification>';
-      const recs: object[] = [{ type: 'assistant', timestamp: at, message: { content: [call('toolu_01E'), call('toolu_01F')] } }, launched('toolu_01E', 'a5'), launched('toolu_01F', 'a6')];
+      const recs: object[] = [
+        { type: 'assistant', timestamp: at, message: { content: [call('toolu_01E'), call('toolu_01F'), call('toolu_01G')] } },
+        launched('toolu_01E', 'a5'),
+        launched('toolu_01F', 'a6'),
+        launched('toolu_01G', 'a.b'),
+      ];
       // More than the tail the reader takes, so both calls lie before it.
       for (let i = 0; i < Math.ceil(TAIL_BYTES / 4000) + 10; i++) {
         recs.push(filler);
@@ -212,8 +228,15 @@ suite('transcripts', () => {
       fs.writeFileSync(file, recs.map((x) => JSON.stringify(x)).join('\n') + '\n');
       writeAgent(dir, 'a5', 'Build a lane', { agentType: 'atrio-worker', description: 'Lane Harness worker (item 115)', toolUseId: 'toolu_01E', requestShape: 'background' });
       writeAgent(dir, 'a6', 'Build a lane', { agentType: 'atrio-reviewer', description: 'Review Lane GitEnv', toolUseId: 'toolu_01F', requestShape: 'background' });
+      // A file name the open button could not find again: listed, but with no name, so no button.
+      writeAgent(dir, 'a.b', 'Build a lane', { agentType: 'atrio-worker', description: 'Lane Odd worker', toolUseId: 'toolu_01G', requestShape: 'background' });
       const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
-      assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.kind, a.title, a.background]), [['toolu_01E', 'worker', 'Lane Harness worker (item 115)', true]]);
+      const listed = [...v.subAgents].sort((x, y) => x.id.localeCompare(y.id));
+      assert.deepStrictEqual(listed.map((a) => [a.id, a.kind, a.title, a.background]), [
+        ['toolu_01E', 'worker', 'Lane Harness worker (item 115)', true],
+        ['toolu_01G', 'worker', 'Lane Odd worker', true],
+      ]);
+      assert.deepStrictEqual(listed.map((a) => a.transcriptName), ['agent-a5.jsonl', undefined], 'the file name, never its folder, and only one that opens');
     } finally {
       cleanup(dir);
     }

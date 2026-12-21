@@ -42,8 +42,29 @@ suite('snapshot', () => {
   });
 
   test('no absolute path from the machine reaches the snapshot', async () => {
-    const s = JSON.stringify(await build());
-    assert.ok(!s.includes(machine), 'the machine folder path leaked');
+    // Each string is looked at as it is, not in JSON: JSON doubles a backslash, so a Windows path never matched there
+    // and this test passed on Windows while the path was in the snapshot.
+    const fs = await import('fs');
+    // As given, as resolved (macOS /var is /private/var), and with forward slashes (a Windows path in a URI's form).
+    // Windows paths compare without case (VS Code writes the drive letter in lower case).
+    const fold = (t: string) => (process.platform === 'win32' ? t.toLowerCase() : t);
+    const forms = [...new Set([machine, fs.realpathSync(machine)].flatMap((m) => [m, m.replace(/\\/g, '/')]).map(fold))];
+    const leaks: string[] = [];
+    const walk = (x: unknown, at: string): void => {
+      if (typeof x === 'string') {
+        if (forms.some((f) => fold(x).includes(f))) {
+          leaks.push(at);
+        }
+      } else if (x && typeof x === 'object') {
+        for (const [k, v] of Object.entries(x)) {
+          walk(v, `${at}.${k}`);
+        }
+      }
+    };
+    const s = await build();
+    walk(s, 'snapshot');
+    assert.deepStrictEqual(leaks, [], 'the machine folder path leaked');
+    assert.deepStrictEqual(s.roles[2].transcript?.subAgents.map((a) => a.transcriptName), [undefined, 'agent-r1.jsonl'], 'a file name, not a path');
   });
 
   test('activity: a fault outranks everything; a hand-over shows; no reading is said plainly', () => {

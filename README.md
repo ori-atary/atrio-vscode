@@ -167,10 +167,11 @@ until you paste it. The panel never presses Enter.
 ## Install
 
 CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
-run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite passes on all three. The unit and
-host tests, which CI runs in plain Node, pass on Windows and fail on Linux and macOS on one unit test, "no absolute
-path from the machine reaches the snapshot" (CI on the push of `12cfb2a`, 2026-12-19, and the daily run of
-2026-12-20). No one has yet used it on a Mac with a signed-in Claude Code session. The Safe reset, the terminal
+run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite passes on all three. In 0.4.0 the
+unit test "no absolute path from the machine reaches the snapshot" failed on Linux and macOS: the snapshot held each
+sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed after 0.4.0 (see the
+[changelog](CHANGELOG.md)); the 0.4.0 .vsix still has the path in its snapshot. No one has yet used it on a Mac
+with a signed-in Claude Code session. The Safe reset, the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. Get `atrio-vscode-0.4.0.vsix`. No download of it is published yet: check out the tag `v0.4.0` and run `npm ci`

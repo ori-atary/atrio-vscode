@@ -460,7 +460,7 @@ function subAgentCards(r: RoleView): Pick<RoleCard, 'subAgents' | 'endedToday'> 
       lastWrite: a.lastWrite,
       step: a.step ? { tool: a.step.tool, text: cut(a.step.text, 160), at: a.step.at } : undefined,
       context: a.context ? { tokens: a.context.tokens, at: a.context.at, cap: a.context.cap, capSrc: a.context.capSrc } : undefined,
-      transcript: !!a.file,
+      transcript: !!a.transcriptName,
     })),
     endedToday: (r.transcript?.endedToday ?? []).slice(0, 20).map((a) => ({
       id: a.id,
@@ -470,7 +470,7 @@ function subAgentCards(r: RoleView): Pick<RoleCard, 'subAgents' | 'endedToday'> 
       laneFrom: a.lane ? 'title' : undefined,
       how: a.how,
       at: a.at,
-      transcript: !!a.file,
+      transcript: !!a.transcriptName,
     })),
   };
 }
