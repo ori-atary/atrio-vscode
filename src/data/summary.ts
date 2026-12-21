@@ -209,7 +209,7 @@ function standing(b: BriefView): string | undefined {
 }
 
 /** Words that give a reason or a consequence, and a sentence that only reports or orders. */
-const REASON = /\b(?:because|since|so|otherwise|unless|without|blocks?|blocked|waits?|if|depends?|needs?|means|costs?|risks?|cannot|can't|in order to|keeps?|stops?|affects?|fixes|breaks?|loses?|would)\b|^(?:it|this|that) (?:is|was)\b/i;
+const REASON = /\b(?:because|since|so|otherwise|unless|without|blocks?|blocked|waits?|if|depends?|needs?|means|costs?|risks?|cannot|can't|in order to|keeps?|stops?|affects?|protects?|prevents?|fixes|breaks?|loses?|would)\b|^(?:it|this|that) (?:is|was)\b/i;
 const REPORT = /\b(?:passed|passes|green|merged|reviewed|agrees?|approved)\b|^(?:then|please)\b|(?:^|\s)\/[a-z]/i;
 
 /** Whether a text says why: one of its sentences gives a reason and does not only report how the work stands. */
@@ -230,7 +230,7 @@ function isDefault(said: string, label: string): boolean {
   if (!head || !l || /\b(?:if|unless|once|when|until|after)\b/.test(d.replace(/\([^()]*\)/g, ''))) {
     return false;
   }
-  return new RegExp(`^${esc(l)}(?=$|\\s*[.,;:(])`).test(d) || (head.length >= 3 && new RegExp(`^${esc(head)}(?![\\w-])`).test(l));
+  return new RegExp(`^${esc(l)}(?=$|\\s*[.,;:!(])`).test(d) || (head.length >= 3 && new RegExp(`^${esc(head)}(?![\\w-])`).test(l));
 }
 
 export function summarise(
@@ -300,9 +300,9 @@ export function summarise(
     // The letter as written: a small "a" in the recommendation is an article, not option A.
     const letter = /^([A-F]): /.exec(label)?.[1];
     // A letter, a yes or a no is the default only when it stands alone; the card shows what else the words say.
-    const alone = (words: string) => new RegExp(`^(?:${words})(?=$|\\s*[.,;:(])`, 'i').test(tidy(def?.text ?? ''));
-    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?=$|\\s*[.,;:(])`).test(tidy(def.text)) || lcOnly(def.text) === letter
-      : (lc.length >= 3 && isDefault(d, lc)) || (lc === 'yes' && alone('yes|go|go ahead|do it|approve|approve it')) || (lc === 'no' && alone('no|don\'t|do not|hold|wait')));
+    const alone = (words: string) => new RegExp(`^(?:${words})(?=$|\\s*[.,;:!(])`, 'i').test(tidy(def?.text ?? ''));
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?=$|\\s*[.,;:!(])`).test(tidy(def.text)) || lcOnly(def.text) === letter
+      : (lc !== 'yes' && lc !== 'no' && isDefault(d, lc)) || (lc === 'yes' && alone('yes|go|go ahead|do it|approve|approve it')) || (lc === 'no' && alone('no|don[\'\u2019]t|do not|hold|wait')));
     return { label: cap(cut(label, 80)), recommended };
   });
   // One default is a default; two are a reading that went wrong, so none is marked and the words are shown.

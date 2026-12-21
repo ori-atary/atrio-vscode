@@ -742,6 +742,8 @@ suite('webview pages', () => {
     snap.ceoClosed = Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } }));
     const many = toView(snap, [], readSettings());
     assert.deepStrictEqual([many.ceoClosed.length, many.ceoClosedTotal], [40, 41]);
+    snap.ceoClosed = [{ text: `Done: ${'x'.repeat(1100)} end`, src: { file: 'board/BOARD.md', line: 9 } }];
+    assert.match(toView(snap, [], readSettings()).ceoClosed[0].text, / end$/, 'a closed line reaches the page whole');
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });
     openNeed(p, view.needs[0].id);

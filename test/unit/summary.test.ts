@@ -28,6 +28,10 @@ suite('the CEO summary of a decision', () => {
       assert.deepStrictEqual(marks(`Merge it? Recommended: ${no}.`), [], no);
     }
     assert.deepStrictEqual(marks('Merge it? Recommended: yes, but not yet.'), ['Yes']);
+    assert.deepStrictEqual(marks('Merge it? Recommended: yes!'), ['Yes']);
+    assert.deepStrictEqual(marks('Merge it? Recommended: don\u2019t.'), ['No']);
+    assert.deepStrictEqual(marks('Which one? Options: A; B. Default: A.'), ['A']);
+    assert.deepStrictEqual(marks('Go or wait? Recommended: go.'), ['Go']);
     assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: delete, once the release is out.'), []);
     assert.deepStrictEqual(marks('Which one? Options: plugin only; both. Default: plugin.'), ['Plugin only']);
   });
