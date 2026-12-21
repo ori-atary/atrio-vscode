@@ -125,7 +125,7 @@ const lcOnly = (s: string) => /^([a-f])\W*$/i.exec(s.trim())?.[1].toUpperCase();
 /** "A or B?" in a short question. */
 function orChoice(q: string): string[] | undefined {
   const m = /^(?:should\s+(?:we|I|the\s+\w+)\s+)?(.{2,80}?)\s*,?\s+or\s+(.{2,80}?)\?$/i.exec(q.replace(/\s*\([^()]*\)/g, '').trim());
-  if (!m || OPEN_WORDS.test(q) || /^(?:none|neither|more|less|fewer)\b/i.test(m[2])) {
+  if (!m || OPEN_WORDS.test(q) || /^(?:none|neither|more|less|fewer|not)\b/i.test(m[2]) || /^(?:do|does|did|is|are|was|can|could|will|would|has|have)\b/i.test(m[1])) {
     return undefined;
   }
   return [cleanOption(m[1]), cleanOption(m[2])].filter(Boolean);
@@ -246,7 +246,7 @@ export function summarise(
   let labels = listed ?? letters?.labels ?? closingChoice(parts[qi] ?? what) ?? orChoice(what);
   if (!listed && letters && derived.includes('what')) {
     // The lettered options are buttons now; the sentence without them is easier to read.
-    what = cap(what.replace(letters.bracket, '').replace(/\s+([.,;:?])/g, '$1').replace(/\s{2,}/g, ' ').trim());
+    what = cap(what.replace(letters.bracket, '').replace(/\s+([.,;:?])(?=\s|$)/g, '$1').replace(/\s{2,}/g, ' ').trim());
   }
   // "(1) the leaner cut (recommended: yes); (2) ...": several asks in one line have no one answer and no one default.
   const several = new Set([...text.matchAll(/(?:^|[:;.])\s*\((\d)\)\s/g)].map((m) => m[1])).size;

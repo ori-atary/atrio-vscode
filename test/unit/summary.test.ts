@@ -284,6 +284,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(labels('Now that the trial is over: keep or delete?'), ['Keep', 'Delete']);
     assert.deepStrictEqual(labels('Ship it (yes or no)?'), ['Yes', 'No']);
     assert.deepStrictEqual(labels('Do we need two or more reviewers?'), []);
+    assert.deepStrictEqual(labels('Do we ship on Friday or Monday?'), []);
+    assert.deepStrictEqual(labels('Keep the page or not?'), ['Yes', 'No']);
     assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
   });
 
@@ -327,25 +329,29 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Done: x. His steps: sign in. Publish the note.', ['Sign in', 'Publish the note']],
         ['Done: x. His step: sign in on Windows lab machine.\nDone: y. His step: sign in on Linux lab machine.', ['Sign in on Windows lab machine', 'Sign in on Linux lab machine']],
         ['Done: x. His step: sign in to the lab.\nDone: y. His step: do not sign in to the lab.', ['Sign in to the lab', 'Do not sign in to the lab']],
+        // Round 3's lines: an ask or an order in the closed words' own tail, and two steps that only look alike.
+        ['Done: the plan drafted, approve the budget by Friday.', ['The plan drafted, approve the budget by Friday']],
+        ['Done: the draft contract (approve it by Friday).', ['The draft contract (approve it by Friday)']],
+        ['Done: v3 built - sign the release note.', ['v3 built - sign the release note']],
+        ['Done: lane K: approve the budget.', ['Lane K: approve the budget']],
+        ['Done: the portal page, please review.', ['The portal page, please review']],
+        ['Done: the trial is over: keep or delete?', ['The trial is over: keep or delete?']],
+        ['Done: the plan merged and ready for his go.', ['The plan merged and ready for your go']],
+        ['Done: lane M, his approval required.', ['Lane M, your approval required']],
+        ['Done (2026-12-20): x. His step: sign in.', ['Sign in']],
+        ['Done: lane P. No step for him.', []],
+        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab and pay the invoice.', ['Sign in to the lab and pay the invoice']],
+        ['Done: x. His step: raise the cap from 5M to 6M.\nDone: y. His step: raise the cap from 6M to 5M.', ['Raise the cap from 5M to 6M', 'Raise the cap from 6M to 5M']],
+        ['Done: x. His step: sign in. v2 builds from it; the page.', ['Sign in']],
         ['Done: x. The CEO opens a fresh window.', ['Open a fresh window']],
         ['Done: his go on the check. Done: his go on the badge.', []],
         ['Done: a. His step: publish the v2.7.1 release note.\nDone: b. His step: publish the v2.7.2 release note.', ['Publish the v2.7.1 release note', 'Publish the v2.7.2 release note']],
       ] as [string, string[]][]) {
         assert.deepStrictEqual(await open(line), want, line);
       }
-      // What it cannot place is never called settled: the line is marked, and the page lists it apart.
-      for (const [line, more] of [
-        ['Done: x. The billing page, whenever convenient.', true],
-        ['Done: x (measured); measure it again.', true],
-        ['Done: the plan, pending a look at the price.', true],
-        ['Done: x. His step: sign in. V2 builds from the plan.', true],
-        ['Done: his go on the note (a.md).', false],
-        ['Done: x. His step: sign in.', false],
-        ['Recorded: his request (item 144). Done: the plan.', false],
-      ] as [string, boolean][]) {
-        await open(line);
-        assert.strictEqual(!!(await readCeoNext(root)).settled[0].more, more, line);
-      }
+      // Closed lines are all kept, whole, whatever was cut from them.
+      await open('Done: x. The billing page, whenever convenient.\nDone: y.\nOpen the page: it is new.');
+      assert.deepStrictEqual((await readCeoNext(root)).closed.map((x) => x.text), ['Done: x. The billing page, whenever convenient.', 'Done: y.']);
     } finally {
       cleanup(root);
     }
@@ -383,7 +389,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
       assert.strictEqual(n.open[1].from, 'your choices on the report');
       assert.strictEqual(n.open[3].about, 'The Releases (item 137).');
       assert.strictEqual(n.open[3].why?.said, 'backlog item 137');
-      assert.strictEqual(n.settled.length, 4, 'every closed line is kept, whole');
+      assert.strictEqual(n.closed.length, 4, 'every closed line is kept, whole');
     } finally {
       cleanup(root);
     }

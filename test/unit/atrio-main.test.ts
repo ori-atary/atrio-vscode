@@ -180,11 +180,11 @@ suite('ATRIO main\'s own board', () => {
       ]);
       assert.match(s.ceoNext?.[0].about ?? '', /^The three helpers /);
       assert.strictEqual(s.ceoNext?.[0].why, undefined, 'two items named: neither one says why');
-      assert.deepStrictEqual(s.ceoSettled, []);
+      assert.deepStrictEqual(s.ceoClosed, []);
       assert.deepStrictEqual(s.ceoBlocked?.map((x) => x.text), ['Nothing blocked. The benchmark\'s runs wait for v2.7 on Linux (item 48), after the tag.']);
       assert.strictEqual(s.ceoRisks?.length, 2);
       fs.rmSync(path.join(root, 'board', 'BOARD.md'));
-      assert.deepStrictEqual(await readCeoNext(root), { open: [], settled: [] });
+      assert.deepStrictEqual(await readCeoNext(root), { open: [], closed: [] });
     } finally {
       cleanup(root);
     }

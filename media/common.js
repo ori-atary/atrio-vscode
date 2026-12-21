@@ -48,7 +48,7 @@ function calm(text) {
       }
     }
     return kept.length === (parts.length + 1) / 2 ? m : kept.length ? m.slice(0, m.indexOf('(') + 1) + kept.join('').trim() + ')' : '';
-  }).replace(/\s+([.,;:?!])/g, '$1').replace(/ {2,}/g, ' ').trim();
+  }).replace(/\s+([.,;:?!])(?=\s|$|[)"'])/g, '$1').replace(/ {2,}/g, ' ').trim();
 }
 
 /** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */

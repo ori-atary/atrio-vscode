@@ -51,7 +51,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
-  const next = await safe(() => readCeoNext(opts.root, backlog.rows), { open: [], settled: [] }, warnings, 'next for the CEO');
+  const next = await safe(() => readCeoNext(opts.root, backlog.rows), { open: [], closed: [] }, warnings, 'next for the CEO');
   const ceoBlocked = await safe(() => boardList(opts.root, /^Blocked\b/i), [], warnings, 'blocked list');
   const ceoRisks = await safe(() => boardList(opts.root, /^Risks?\b/i), [], warnings, 'risks');
 
@@ -143,7 +143,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     guard: await readGuard(opts.root),
     ceoPage,
     ceoNext: next.open,
-    ceoSettled: next.settled,
+    ceoClosed: next.closed,
     ceoBlocked,
     ceoRisks,
     worktrees: wts,

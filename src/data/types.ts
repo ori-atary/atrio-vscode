@@ -250,7 +250,7 @@ export interface NeedItem {
   summary?: NeedSummary;
 }
 
-/** One line of "Next for the CEO" that is still the CEO's to take, or a step a settled line leaves him. */
+/** One line of "Next for the CEO" that is still the CEO's to take, or a step a closed line leaves him. */
 export interface NextStep {
   /** The record's line, as written. */
   text: string;
@@ -259,20 +259,12 @@ export interface NextStep {
   step: string;
   /** The rest of the line: what the step covers or is for. */
   about?: string;
-  /** For a step a settled line leaves: that line's own first words. Where it comes from, not why it matters. */
+  /** For a step a closed line leaves: that line's own first words. Where it comes from, not why it matters. */
   from?: string;
   /** Why it matters, read from the backlog item the line names. */
   why?: { text: string; said: string; src: Source };
   /** Other lines that name the same step. */
   alsoIn?: Source[];
-}
-
-/** A line of "Next for the CEO" that the CTO closed ("Done: ..."). */
-export interface SettledLine {
-  text: string;
-  src: Source;
-  /** It says more than its closed words, and the panel could not place all of it: listed apart, never called settled. */
-  more?: boolean;
 }
 
 export interface NeedSummary {
@@ -629,10 +621,10 @@ export interface Snapshot {
   timeline: TimelineView;
   guard?: GuardView;
   ceoPage?: { url?: string; file?: string; src: Source };
-  /** The CEO's page's "Next for the CEO", less its settled lines: what comes to the CEO next; no answer box. */
+  /** The CEO's page's "Next for the CEO", less its closed lines: what comes to the CEO next; no answer box. */
   ceoNext?: NextStep[];
   /** The lines of that list the CTO marked done or recorded: kept, and never counted as waiting. */
-  ceoSettled?: SettledLine[];
+  ceoClosed?: { text: string; src: Source }[];
   /** The CEO's page's "Blocked" and "Risks" lists, as written. */
   ceoBlocked?: { text: string; src: Source }[];
   ceoRisks?: { text: string; src: Source }[];

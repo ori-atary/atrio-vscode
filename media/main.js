@@ -762,18 +762,14 @@ function ceoPage(page) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
     }
   }
-  // Lines the CTO closed, folded in two: those that say more than the panel could place, under a title that says so,
-  // and those that are plainly settled.
-  const settled = data.ceoSettled || [];
-  const settledList = (items) => h('ul', { class: 'plain small settled' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source'))));
-  const more = settled.filter((x) => x.more);
-  const plain = settled.filter((x) => !x.more);
-  if (more.length) {
-    page.appendChild(folded('more', 'Marked done, with more to read (' + more.length + ')', h('div', {},
-      h('p', { class: 'note' }, 'The CTO closed these, and each says something more that the panel could not place. A step of yours in an unusual wording would be here.'), settledList(more))));
-  }
-  if (plain.length) {
-    page.appendChild(folded('settled', 'Already settled (' + (Math.max(data.ceoSettledTotal || 0, settled.length) - more.length) + ')', settledList(plain)));
+  // The lines the CTO closed, folded. The note stays in sight: the panel cannot promise that it knows every wording.
+  const closed = data.ceoClosed || [];
+  if (closed.length) {
+    const total = data.ceoClosedTotal || closed.length;
+    page.appendChild(folded('closed', 'Marked done by the CTO (' + total + ')', h('div', {},
+      h('ul', { class: 'plain small closed' }, closed.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source')))),
+      total > closed.length ? h('p', { class: 'note' }, 'The first ' + closed.length + ' of ' + total + ' are shown here.') : null)));
+    page.appendChild(h('p', { class: 'note' }, 'The steps they leave you are in your list. One worded in a way the panel does not know would only be here.'));
   }
   standing(page);
   const p = data.ceoPage;

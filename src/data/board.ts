@@ -5,7 +5,7 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, SettledLine, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, Source, StateFileSummary } from './types';
 import { cap, cut, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
@@ -993,7 +993,7 @@ export function toYou(q: string): string {
 }
 
 /** A line of the CEO's page the CTO closed: "Done: ...", "Recorded: ...". */
-const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*:\s*/i;
+const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
 /** Words that leave the CEO a step: "His step: ...", "His own steps (before Wednesday): ...", "His next step is to ...". */
 const OWN_STEPS = /^(?:His|Your|The CEO's)\s+(?:own\s+|next\s+)*steps?\s*(?:\([^()]*\)\s*)?(?::|(?:is|are)(?:\s+to)?\b)\s*/i;
 /** Words that open something again. */
@@ -1002,13 +1002,16 @@ const STILL_OPEN = /^(?:(?:Next|(?:Still )?open|Waiting|Remaining|Left|(?:Still 
 const OF_CEO = /\b(?:the CEO|his|him|he|you|your)\b/i;
 /** Another role is the part's subject. */
 const OTHER_ACTOR = /^(?:the\s+)?(?:TL|Team Lead|CTO|Architect|workers?|reviewers?)\b(?!'s)/i;
-/** Closed words that also say something is still to come ("the plan, but he must approve the price"). */
-const NOT_ONLY_CLOSED = /\b(?:he|him|you|must|needs?|waits?|waiting|awaits?|until|but|still|pending|to do|steps?)\b/i;
-
-/** The closed words themselves name what he has to do. */
-const CLOSED_BUT_HIS = /\b(?:he|you|the CEO) (?:must|needs? to|has to|have to)\b|\b(?:his|your) (?:own |next )*steps?\s*:/i;
+/** The closed words themselves name what he has to do ("the plan, but he must approve the price"). */
+const CLOSED_BUT_HIS = /\b(?:he|you|the CEO) (?:must|needs? to|has to|have to)\b|\b(?:his|your) (?:own |next )*steps?\s*:|\b(?:ready|up|waiting) for (?:his|your)\b|\b(?:his|your) [\w-]+ (?:is |are )?(?:required|needed|remains?)\b/i;
 /** An order opens the part ("approve the budget", "sign in to the portal"): on this list it is the CEO who is told. */
-const ORDER = /^(?:please\s+)?(?:approve|sign|open|type|run|install|pick|choose|review|merge|publish|confirm|answer|decide|send|read|check|test|create|delete|give|start|restart|turn|set|reply)\s+(?:the|a|an|your|his|this|these|in|on|off|into|up|out|to|one|v?\d|\/)/i;
+const ORDER = /^(?:please\s+)?(?:approve|sign|open|type|run|install|pick|choose|review|merge|publish|confirm|answer|decide|send|read|check|test|create|delete|give|start|restart|turn|set|reply)\s+(?:the|a|an|your|his|this|these|in|on|off|into|up|out|to|one|it|them|v?\d|\/)/i;
+
+/** Closed words with an ask or an order in their tail: "the draft contract (approve it by Friday)", "A or B?". */
+function closedButAsks(part: string): boolean {
+  return CEO_WAIT.test(part) || CLOSED_BUT_HIS.test(part) || /\?[)"'\s]*$/.test(part) ||
+    part.replace(SETTLED, '').split(/[,:(]\s*|\s[-\u2013\u2014]\s/).slice(1).some((x) => ORDER.test(x.replace(/^(?:now|then|and|next)\s+/i, '')) || /^please\b/i.test(x));
+}
 
 /** Whether a part of a closed line, past its closed words, reads as a step of the CEO's. */
 function leavesAStep(part: string): boolean {
@@ -1024,7 +1027,7 @@ function leavesAStep(part: string): boolean {
  * sign-in in the Linux lab before Wednesday"), with the same numbers and the same "not".
  */
 function sameStep(a: string, b: string): boolean {
-  const nums = (s: string) => [...new Set(s.toLowerCase().match(/[\w.#-]*\d[\w.-]*/g) ?? [])].map((x) => x.replace(/[.-]+$/, '')).sort().join(' ');
+  const nums = (s: string) => (s.toLowerCase().match(/[\w.#-]*\d[\w.-]*/g) ?? []).map((x) => x.replace(/[.-]+$/, '')).join(' ');
   const not = (s: string) => /\b(?:not|no|never)\b|n't\b/i.test(s);
   const [x, y] = [keyWords(a), keyWords(b)];
   const [short, long] = x.size <= y.size ? [x, y] : [y, x];
@@ -1035,13 +1038,12 @@ function sameStep(a: string, b: string): boolean {
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
  * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way. A CTO keeps
  * the lines it finished there ("Done: ..."), so those are told apart: `open` holds the lines not closed, and each step a
- * closed line leaves him ("His own steps: ..."); `settled` holds the closed lines. A closed line that says anything the
- * reader did not place, past its closed words, is marked `more`: the view lists it apart, under a title that says so, so
- * a wording the panel does not know is never called settled.
+ * closed line leaves him ("His own steps: ..."); `closed` holds the closed lines, whole. No reader knows every wording,
+ * so the view calls them what they are, marked done by the CTO, and says that a step it did not know would be there.
  */
-export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; settled: SettledLine[] }> {
+export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; closed: { text: string; src: Source }[] }> {
   const open: NextStep[] = [];
-  const settled: SettledLine[] = [];
+  const closed: { text: string; src: Source }[] = [];
   const why = (text: string): NextStep['why'] => {
     // One item named is what the step is for; several are a list, and no one of them says why.
     const items = namedItems(text);
@@ -1056,16 +1058,17 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
       continue;
     }
     const from = cut(yours((clauses(parts[0])[0] ?? '').replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120);
-    let more = false;
+    closed.push({ text, src });
     const add = (said: string) => {
       const step = cap(yours(said.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
-      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$/i.test(step)) {
+      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$|^no steps?\b/i.test(step)) {
         return;
       }
-      // The same step left by two lines is one step: the first line on the page keeps it and names the other.
+      // The same step left by two lines is one step, in the fuller wording: the first line keeps it and names the other.
       const same = open.find((o) => sameStep(o.step, step));
       if (same) {
         same.alsoIn = [...(same.alsoIn ?? []), src];
+        same.step = keyWords(step).size > keyWords(same.step).size ? step : same.step;
       } else {
         open.push({ text, src, step, from, why: why(said) ?? why(text) });
       }
@@ -1077,24 +1080,25 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
         own = own || OWN_STEPS.test(part);
         if (own) {
           // A step ends at its own full stop, also where a version number and not a capital opens the next words.
-          const [one, ...rest] = part.split(/(?<=\w{3}\.|\)\.)\s+/);
+          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|no|etc)\.)\s+/i);
           add(one);
           for (const x of rest) {
-            leavesAStep(x) ? add(x) : (more = true);
+            if (leavesAStep(x)) {
+              add(x);
+            }
           }
           own = !rest.length;
         } else if (SETTLED.test(part)) {
-          CEO_WAIT.test(part) || CLOSED_BUT_HIS.test(part) ? add(part) : (more = more || NOT_ONLY_CLOSED.test(part));
+          if (closedButAsks(part)) {
+            add(part);
+          }
         } else if (leavesAStep(part)) {
           add(part);
-        } else {
-          more = true;
         }
       }
     }
-    settled.push(more ? { text, src, more } : { text, src });
   }
-  return { open, settled };
+  return { open, closed };
 }
 
 /** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */

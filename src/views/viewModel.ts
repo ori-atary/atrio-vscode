@@ -4,7 +4,7 @@
 import * as path from 'path';
 import { inFlight } from '../data/board';
 import { finishedLanes } from '../data/queue';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, SettledLine, RoleView, Snapshot, Source } from '../data/types';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
@@ -136,9 +136,9 @@ export interface ViewData {
   ceoNext: NextStep[];
   /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
   ceoNextTotal: number;
-  /** The settled lines of that list: those that say more than "done" first, then the rest; forty of each kind. */
-  ceoSettled: SettledLine[];
-  ceoSettledTotal: number;
+  /** The lines of that list the CTO marked done, folded on the CEO page; the first forty, and how many there are. */
+  ceoClosed: { text: string; src: Source }[];
+  ceoClosedTotal: number;
   /** The CEO's page's Blocked and Risks lists. */
   ceoBlocked: { text: string; src: Source }[];
   ceoRisks: { text: string; src: Source }[];
@@ -429,8 +429,8 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     ceoPage: s.ceoPage,
     ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 400), step: cut(x.step, 240), about: x.about ? cut(x.about, 400) : undefined, from: x.from ? cut(x.from, 200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
-    ceoSettled: [true, false].flatMap((more) => (s.ceoSettled ?? []).filter((x) => !!x.more === more).slice(0, 40).map((x) => ({ ...x, text: cut(x.text, 600) }))),
-    ceoSettledTotal: (s.ceoSettled ?? []).length,
+    ceoClosed: (s.ceoClosed ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 600), src: x.src })),
+    ceoClosedTotal: (s.ceoClosed ?? []).length,
     ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
     ceoRisks: (s.ceoRisks ?? []).slice(0, 30),
     steps: steps.slice(0, 10),

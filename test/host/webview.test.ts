@@ -643,7 +643,7 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
-  test('the CEO page in plain words: a lead line, the source of a read So what, Ask why, settled lines folded, how things stand', () => {
+  test('the CEO page in plain words: a lead line, the source of a read So what, Ask why, closed lines folded, how things stand', () => {
     const d = JSON.parse(JSON.stringify(mainData));
     const src = { file: 'board/BOARD.md', line: 8 };
     d.needs = [
@@ -655,8 +655,8 @@ suite('webview pages', () => {
     d.needsTotal = 2;
     d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', from: 'the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
     d.ceoNextTotal = 1;
-    d.ceoSettled = [{ text: 'Done: x. The billing page.', src, more: true }, { text: 'Done: <b>his</b> go.', src }];
-    d.ceoSettledTotal = 2;
+    d.ceoClosed = [{ text: 'Done: x. The billing page.', src }, { text: 'Done: <b>his</b> go.', src }];
+    d.ceoClosedTotal = 2;
     d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
     d.ceoRisks = [{ text: 'Spend runs over.', src }];
     const p = page('main.js');
@@ -677,18 +677,17 @@ suite('webview pages', () => {
     assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
     const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
     assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also hereComes with: the run agreed$/, 'a command to type stays');
-    const more = doc.querySelector('details[data-fold="more"]') as HTMLElement;
-    assert.match(more.textContent ?? '', /^Marked done, with more to read \(1\).*A step of yours in an unusual wording would be here\.Done: x\. The billing page\./);
-    const fold = doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement;
+    const fold = doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement;
     assert.strictEqual(fold.open, false);
     assert.strictEqual(fold.querySelector('b'), null, 'record text is never markup');
-    assert.match(fold.textContent ?? '', /Already settled \(1\)Done: <b>his<\/b> go\./);
+    assert.match(fold.textContent ?? '', /^Marked done by the CTO \(2\)Done: x\. The billing page\. sourceDone: <b>his<\/b> go\./);
     fold.open = true;
     fold.dispatchEvent(new p.dom.window.Event('toggle'));
     p.send({ type: 'data', data: d });
-    assert.deepStrictEqual((p.state() as { ceoOpen?: object }).ceoOpen, { settled: true }, 'and across a reload');
+    assert.deepStrictEqual((p.state() as { ceoOpen?: object }).ceoOpen, { closed: true }, 'and across a reload');
+    assert.match(p.text(), /One worded in a way the panel does not know would only be here\./);
     assert.match(p.text(), /The record gives no reason for these\./);
-    assert.strictEqual((doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
+    assert.strictEqual((doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
     assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
     assert.deepStrictEqual(p.errors, []);
   });
@@ -711,7 +710,7 @@ suite('webview pages', () => {
     ]) {
       assert.strictEqual(calm(from), to);
     }
-    for (const same of ['Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)', 'Run (from ubuntu/22.04 to ubuntu/24.04)', 'Merge (by Wednesday/2026-12-23)', 'Pick (weekly/2-day)']) {
+    for (const same of ['Go (docs/a1.md and the price)', 'The next .vsix, and .claude/x', 'Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)', 'Run (from ubuntu/22.04 to ubuntu/24.04)', 'Merge (by Wednesday/2026-12-23)', 'Pick (weekly/2-day)']) {
       assert.strictEqual(calm(same), same);
     }
     // A long run of joined references ends at once: no backtracking.
@@ -726,10 +725,9 @@ suite('webview pages', () => {
     snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
     const view = toView(snap, [], readSettings());
     assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
-    snap.ceoSettled = [...Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } })), { text: 'Done: y. And z.', src: { file: 'board/BOARD.md', line: 60 }, more: true }];
+    snap.ceoClosed = Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } }));
     const many = toView(snap, [], readSettings());
-    assert.deepStrictEqual([many.ceoSettled.length, many.ceoSettled[0].more, many.ceoSettledTotal], [41, true, 42], 'the lines with more to read come first and are not crowded out');
-    assert.strictEqual(view.needs[1]?.alsoIn, undefined);
+    assert.deepStrictEqual([many.ceoClosed.length, many.ceoClosedTotal], [40, 41]);
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });
     openNeed(p, view.needs[0].id);
