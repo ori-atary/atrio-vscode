@@ -429,7 +429,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     ceoPage: s.ceoPage,
     ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 400), step: cut(x.step, 240), about: x.about ? cut(x.about, 400) : undefined, from: x.from ? cut(x.from, 200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
-    ceoClosed: (s.ceoClosed ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 600), src: x.src })),
+    ceoClosed: (s.ceoClosed ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 1200), src: x.src })),
     ceoClosedTotal: (s.ceoClosed ?? []).length,
     ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
     ceoRisks: (s.ceoRisks ?? []).slice(0, 30),

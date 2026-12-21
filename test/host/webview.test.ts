@@ -529,6 +529,20 @@ suite('webview pages', () => {
     assert.deepStrictEqual([...p.errors, ...q.errors], []);
   });
 
+  test('a recommendation that says more than its button shows its words', () => {
+    const words = (recommendation: string) => {
+      const d = JSON.parse(JSON.stringify(sideData));
+      Object.assign(d.needs[0].summary, { options: [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }], recommendation });
+      const p = page('sidebar.js');
+      p.send({ type: 'data', data: d });
+      const doc = p.dom.window.document;
+      (doc.querySelector('.card.exec.folded .xfold') as HTMLElement | null)?.click();
+      return doc.querySelector('.card.exec:not(.folded)')?.textContent ?? '';
+    };
+    assert.match(words('yes, if CI is green'), /Recommended: yes, if CI is green/);
+    assert.doesNotMatch(words('yes'), /Recommended: /);
+  });
+
   test('an ask with no reason shows So what as "Not given", styled as missing', () => {
     const d = JSON.parse(JSON.stringify(sideData));
     const need = d.needs[0];

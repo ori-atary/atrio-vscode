@@ -299,7 +299,10 @@ export function summarise(
     const d = def ? tidy(def.text).toLowerCase() : '';
     // The letter as written: a small "a" in the recommendation is an article, not option A.
     const letter = /^([A-F]): /.exec(label)?.[1];
-    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w']| (?:or|and) [A-F]\\b)`).test(tidy(def.text)) || lcOnly(def.text) === letter : isDefault(d, lc) || (lc === 'yes' && /^(yes|go|do it|approve)\b(?! (?:nothing|none|no)\b)/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
+    // A letter, a yes or a no is the default only when it stands alone; the card shows what else the words say.
+    const alone = (words: string) => new RegExp(`^(?:${words})(?=$|\\s*[.,;:(])`, 'i').test(tidy(def?.text ?? ''));
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?=$|\\s*[.,;:(])`).test(tidy(def.text)) || lcOnly(def.text) === letter
+      : (lc.length >= 3 && isDefault(d, lc)) || (lc === 'yes' && alone('yes|go|go ahead|do it|approve|approve it')) || (lc === 'no' && alone('no|don\'t|do not|hold|wait')));
     return { label: cap(cut(label, 80)), recommended };
   });
   // One default is a default; two are a reading that went wrong, so none is marked and the words are shown.
@@ -311,7 +314,7 @@ export function summarise(
   // ("Reviews passed with minors.") is no reason: it is kept as a note.
   let adds: string | undefined;
   let soWhat = def?.why ? tidy(def.why) || undefined : undefined;
-  if (soWhat && def?.plain && !opts.shaped && !saysWhy(soWhat)) {
+  if (soWhat && def?.plain && !saysWhy(soWhat)) {
     adds = soWhat;
     soWhat = undefined;
   }

@@ -37,7 +37,8 @@ refresh button and **?** for help.
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
   is named under **Details**, with the record's full text. When a decision gives no reason, **So what** is read from its
   brief (the short version, else the first line of the Definition of Done) or from the backlog item it is about, and
-  says so with a link; when those say nothing either, it reads *Not given*, with **Ask why** to start that answer.
+  says so with a link; when those say nothing either, it reads *Not given*, with **Ask why** to start that answer. Other words of the
+  decision are quoted after *The record adds*.
   Pick an option or type your own words under the question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
   In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
   opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.

@@ -21,6 +21,15 @@ suite('the CEO summary of a decision', () => {
     }
     assert.deepStrictEqual(marks('Release: ship now, without docs or wait? Recommended: wait.'), ['Wait']);
     assert.deepStrictEqual(marks('Pick (A keep it, B delete it). Recommended: A or B.'), []);
+    for (const no of ['A is wrong, B', 'A unless it breaks']) {
+      assert.deepStrictEqual(marks(`Pick (A keep it, B delete it). Recommended: ${no}.`), [], no);
+    }
+    for (const no of ['do not wait', 'no objection', 'approve neither', 'approve nothing']) {
+      assert.deepStrictEqual(marks(`Merge it? Recommended: ${no}.`), [], no);
+    }
+    assert.deepStrictEqual(marks('Merge it? Recommended: yes, but not yet.'), ['Yes']);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: delete, once the release is out.'), []);
+    assert.deepStrictEqual(marks('Which one? Options: plugin only; both. Default: plugin.'), ['Plugin only']);
   });
 
   test('a status note or an order is not the reason: it is a note, and the reason is read or missing', () => {
@@ -35,6 +44,9 @@ suite('the CEO summary of a decision', () => {
       assert.strictEqual(x.recordAdds, after);
     }
     assert.strictEqual(summarise('Merge the guard? Recommended: yes. It affects every user.', { briefs: [] }).soWhat, 'It affects every user.');
+    // A report is no reason though it holds a reason's word, nor in a decision written with "Default:".
+    assert.strictEqual(summarise('Merge it? Recommended: yes. Reviews passed, so it is ready.', { briefs: [] }).soWhat, undefined);
+    assert.strictEqual(summarise('Merge it? Default: yes. Reviews passed with minors.', { briefs: [], shaped: true }).recordAdds, 'Reviews passed with minors.');
     const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
     assert.strictEqual(t.soWhat, undefined);
     assert.match(t.recordAdds ?? '', /then \/atrio-tl/);
@@ -335,6 +347,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Recorded: his request for X. Needs his yes on the price.', ['Needs your yes on the price']],
         ['Settled: x. Still open: the price.', ['The price']],
         ['Done: x; his step: sign in.', ['Sign in']],
+        ['Done: x. His steps: approve the plan; approve the plan A.', ['Approve the plan', 'Approve the plan A']],
         ['Done: x. His step: rebase PR 12 onto PR 13.\nDone: y. His step: rebase PR 13 onto PR 12.', ['Rebase PR 12 onto PR 13', 'Rebase PR 13 onto PR 12']],
         ['Done: x. His step: use tabs instead of spaces.\nDone: y. His step: use spaces instead of tabs.', ['Use tabs instead of spaces', 'Use spaces instead of tabs']],
         ['Done: x. His step: sign in to the lab on Monday.\nDone: y. His step: sign in to the lab on Tuesday.', ['Sign in to the lab on Monday', 'Sign in to the lab on Tuesday']],

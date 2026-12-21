@@ -12,7 +12,8 @@
   bar's tooltip too, is now of the steps still open.
 - **So what is read from the brief when the ask gives no reason**, and says from where: the brief's short version, else
   the first line of its Definition of Done; the backlog item the ask names, or one a brief ties to it in the same
-  words. When those say nothing, it still reads *Not given*, with **Ask why** to start that answer. Nothing new is asked
+  words. When those say nothing, it still reads *Not given*, with **Ask why** to start that answer. A status
+  note or an order in the ask is no reason: it is quoted after *The record adds*. Nothing new is asked
   of the CTO's records.
 - **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
   and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.

@@ -1039,7 +1039,7 @@ const DEADLINE = /\s*\(?\b(?:before|by|on) (?:\w+day|today|tomorrow|\d{4}-\d\d-\
 export function sameStep(a: string, b: string): boolean {
   const bare = [a.replace(DEADLINE, ''), b.replace(DEADLINE, '')];
   const [x, y] = bare[0] !== a && bare[1] !== b ? [a, b] : bare;
-  const flat = (s: string) => s.toLowerCase().split(/\s+/).filter((w) => !/^(?:the|an?)$/.test(w)).join(' ').replace(/[.!\s]+$/, '')
+  const flat = (s: string) => s.split(/\s+/).filter((w, i) => !/^(?:the|an?)$/.test(i ? w : w.toLowerCase())).join(' ').toLowerCase().replace(/[.!\s]+$/, '')
     .replace(/^(\S+-\S+) in (\S+(?: \S+){0,2})$/, '$2 $1');
   return flat(x) === flat(y) && flat(x) !== '';
 }

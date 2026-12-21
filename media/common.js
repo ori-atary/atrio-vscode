@@ -38,6 +38,14 @@ function headline(text) {
 const REF_ONLY = new RegExp('^\\s*(?:(?:see|in|at|by|per|record|records|brief|branch|branches|head|commit|consult|one|two|three|four|five|six|\\d{1,2})\\s+)?(?:' +
   '[^\\s()]*(?:\\/|\\d)[^\\s()]*\\.(?:md|json|ts|js|py|html)(?::\\d+)?|(?:issue|issues|design|feature|fix|bugfix|hotfix|release|docs|chore|origin|claude|duet)\\/[\\w./*-]+|\\/(?:cto|tl|architect)\\/\\d+|' +
   '[a-z][a-z0-9-]*-\\d{8}-\\d+(?:\\/[\\w/-]+)?|(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})\\s*$', 'i');
+/** Whether the recommendation says more than the button marked for it: a condition or an exception is then shown. */
+function saysMore(sm) {
+  const plain = (x) => String(x || '').toLowerCase().replace(/[.\s]+$/, '');
+  const marked = (sm.options || []).find((o) => o.recommended);
+  const said = plain(sm.recommendation);
+  return !marked || !(said === plain(marked.label) || said === plain(marked.label).split(': ')[0] || said === plain(marked.label).split(': ')[1]);
+}
+
 function calm(text) {
   return String(text || '').replace(/\s*\(([^()]*)\)/g, (m, inner) => {
     const parts = inner.split(/([,;])/);
@@ -789,7 +797,7 @@ function needCard(n, d, store, opts) {
   const nowWhat = h('div', {},
     sm.todo && !answering ? h('div', { class: 'todo' }, sm.todo) : null,
     sm.recordAdds ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recordAdds + '\u201d') : null,
-    sm.recommendation && !(sm.options || []).some((o) => o.recommended) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(calm(sm.recommendation), g)) : null,
+    sm.recommendation && saysMore(sm) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(calm(sm.recommendation), g)) : null,
     answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
       options,
       btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
