@@ -655,8 +655,8 @@ suite('webview pages', () => {
     d.needsTotal = 2;
     d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', from: 'the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
     d.ceoNextTotal = 1;
-    d.ceoSettled = [{ text: 'Done: <b>his</b> go.', src }];
-    d.ceoSettledTotal = 1;
+    d.ceoSettled = [{ text: 'Done: x. The billing page.', src, more: true }, { text: 'Done: <b>his</b> go.', src }];
+    d.ceoSettledTotal = 2;
     d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
     d.ceoRisks = [{ text: 'Spend runs over.', src }];
     const p = page('main.js');
@@ -677,6 +677,8 @@ suite('webview pages', () => {
     assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
     const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
     assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also hereComes with: the run agreed$/, 'a command to type stays');
+    const more = doc.querySelector('details[data-fold="more"]') as HTMLElement;
+    assert.match(more.textContent ?? '', /^Marked done, with more to read \(1\).*A step of yours in an unusual wording would be here\.Done: x\. The billing page\./);
     const fold = doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement;
     assert.strictEqual(fold.open, false);
     assert.strictEqual(fold.querySelector('b'), null, 'record text is never markup');
@@ -704,13 +706,18 @@ suite('webview pages', () => {
       ['His go (2026-12-20-go.md, brief atrio-20261220-1) at (c08b12a).', 'His go at.'],
       ['Sign the note (before Wednesday, docs/releases.md step 3)', 'Sign the note (before Wednesday, docs/releases.md step 3)'],
       ['The go (the start-load check and the approval page; atrio-20261216-2/cto/50).', 'The go (the start-load check and the approval page).'],
+      ['Go (docs/a1.md and docs/b2.md; the plan; the note).', 'Go (the plan; the note).'],
       ['Records (A a branch, B docs/x.md)', 'Records (A a branch, B docs/x.md)'],
     ]) {
       assert.strictEqual(calm(from), to);
     }
-    for (const same of ['Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)']) {
+    for (const same of ['Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)', 'Run (from ubuntu/22.04 to ubuntu/24.04)', 'Merge (by Wednesday/2026-12-23)', 'Pick (weekly/2-day)']) {
       assert.strictEqual(calm(same), same);
     }
+    // A long run of joined references ends at once: no backtracking.
+    const at = Date.now();
+    calm('Go (' + 'a1/b.md and '.repeat(80) + 'x)');
+    assert.ok(Date.now() - at < 2000);
   });
 
   test('a decision that other records also ask says "Also in", each a link to its record', () => {
@@ -719,9 +726,9 @@ suite('webview pages', () => {
     snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
     const view = toView(snap, [], readSettings());
     assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
-    snap.ceoSettled = Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } }));
+    snap.ceoSettled = [...Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } })), { text: 'Done: y. And z.', src: { file: 'board/BOARD.md', line: 60 }, more: true }];
     const many = toView(snap, [], readSettings());
-    assert.deepStrictEqual([many.ceoSettled.length, many.ceoSettledTotal], [40, 41]);
+    assert.deepStrictEqual([many.ceoSettled.length, many.ceoSettled[0].more, many.ceoSettledTotal], [41, true, 42], 'the lines with more to read come first and are not crowded out');
     assert.strictEqual(view.needs[1]?.alsoIn, undefined);
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });

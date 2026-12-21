@@ -762,10 +762,18 @@ function ceoPage(page) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
     }
   }
+  // Lines the CTO closed, folded in two: those that say more than the panel could place, under a title that says so,
+  // and those that are plainly settled.
   const settled = data.ceoSettled || [];
-  if (settled.length) {
-    page.appendChild(folded('settled', 'Already settled (' + (data.ceoSettledTotal || settled.length) + ')',
-      h('ul', { class: 'plain small settled' }, settled.map((x) => h('li', { class: 'wrap' }, x.text, ' ', srcLink(x.src, 'source'))))));
+  const settledList = (items) => h('ul', { class: 'plain small settled' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source'))));
+  const more = settled.filter((x) => x.more);
+  const plain = settled.filter((x) => !x.more);
+  if (more.length) {
+    page.appendChild(folded('more', 'Marked done, with more to read (' + more.length + ')', h('div', {},
+      h('p', { class: 'note' }, 'The CTO closed these, and each says something more that the panel could not place. A step of yours in an unusual wording would be here.'), settledList(more))));
+  }
+  if (plain.length) {
+    page.appendChild(folded('settled', 'Already settled (' + (Math.max(data.ceoSettledTotal || 0, settled.length) - more.length) + ')', settledList(plain)));
   }
   standing(page);
   const p = data.ceoPage;
@@ -992,8 +1000,8 @@ const FAQ = [
     'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
-  ['What does a * on a decision mean?',
-    'That part was cut from the record\'s own words, because ATRIO 2.6 has no labelled field for it. The record\'s full text is under Details.'],
+  ['Where does So what come from?',
+    'From the reason the decision itself gives. When it gives none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. When those say nothing either, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',
     'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
   ['Why does the Board show tokens and not hours?',

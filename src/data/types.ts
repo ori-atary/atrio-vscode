@@ -267,6 +267,14 @@ export interface NextStep {
   alsoIn?: Source[];
 }
 
+/** A line of "Next for the CEO" that the CTO closed ("Done: ..."). */
+export interface SettledLine {
+  text: string;
+  src: Source;
+  /** It says more than its closed words, and the panel could not place all of it: listed apart, never called settled. */
+  more?: boolean;
+}
+
 export interface NeedSummary {
   /** The brief the decision belongs to: its one-line outcome as the feature's name, its short version as the effect. */
   feature?: { name: string; impact?: string; briefId: string; src: Source };
@@ -623,8 +631,8 @@ export interface Snapshot {
   ceoPage?: { url?: string; file?: string; src: Source };
   /** The CEO's page's "Next for the CEO", less its settled lines: what comes to the CEO next; no answer box. */
   ceoNext?: NextStep[];
-  /** The lines of that list the CTO marked done or recorded: kept, folded and never counted as waiting. */
-  ceoSettled?: { text: string; src: Source }[];
+  /** The lines of that list the CTO marked done or recorded: kept, and never counted as waiting. */
+  ceoSettled?: SettledLine[];
   /** The CEO's page's "Blocked" and "Risks" lists, as written. */
   ceoBlocked?: { text: string; src: Source }[];
   ceoRisks?: { text: string; src: Source }[];

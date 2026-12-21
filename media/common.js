@@ -35,14 +35,15 @@ function headline(text) {
  * message or brief id, a branch, a commit) is left out, and the bracket with it when nothing else is in it. A part
  * with any other word stays whole: "(except CLAUDE.md)" and "(before Wednesday, docs/releases.md)" keep what they say.
  */
-const REF_ONE = '(?:[^\\s()]*(?:\\/|\\d)[^\\s()]*\\.(?:md|json|ts|js|py|html)(?::\\d+)?|[a-z][\\w-]{2,}\\/(?=[\\w./*-]*[\\d*-])[\\w./*-]+|\\/(?:cto|tl|architect)\\/\\d+|[a-z][a-z0-9-]*-\\d{8}-\\d+|(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})';
-const REF_ONLY = new RegExp('^\\s*(?:(?:see|in|from|at|by|per|record|records|brief|branch|branches|head|commit|consult|one|two|three|four|five|six|\\d{1,2})\\s+)?' + REF_ONE + '(?:\\s+(?:and|to)\\s+' + REF_ONE + ')*\\s*$', 'i');
+const REF_ONLY = new RegExp('^\\s*(?:(?:see|in|at|by|per|record|records|brief|branch|branches|head|commit|consult|one|two|three|four|five|six|\\d{1,2})\\s+)?(?:' +
+  '[^\\s()]*(?:\\/|\\d)[^\\s()]*\\.(?:md|json|ts|js|py|html)(?::\\d+)?|(?:issue|issues|design|feature|fix|bugfix|hotfix|release|docs|chore|origin|claude|duet)\\/[\\w./*-]+|\\/(?:cto|tl|architect)\\/\\d+|' +
+  '[a-z][a-z0-9-]*-\\d{8}-\\d+(?:\\/[\\w/-]+)?|(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})\\s*$', 'i');
 function calm(text) {
   return String(text || '').replace(/\s*\(([^()]*)\)/g, (m, inner) => {
     const parts = inner.split(/([,;])/);
     const kept = [];
     for (let i = 0; i < parts.length; i += 2) {
-      if (!REF_ONLY.test(parts[i])) {
+      if (!parts[i].split(/\sand\s/).every((x) => REF_ONLY.test(x))) {
         kept.push((kept.length ? parts[i - 1] || ',' : '') + parts[i]);
       }
     }

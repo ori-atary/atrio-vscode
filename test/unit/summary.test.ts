@@ -281,6 +281,10 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(labels('See rule (1) and rule (2) above. Ship it?'), ['Yes', 'No']);
     assert.deepStrictEqual(labels('Should a new project get a starting number (this one\'s 330,000), or none at all, given what the measurements of the last two weeks said about it?'), []);
     assert.deepStrictEqual(labels('Approve the spend: yes or no?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Now that the trial is over: keep or delete?'), ['Keep', 'Delete']);
+    assert.deepStrictEqual(labels('Ship it (yes or no)?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Do we need two or more reviewers?'), []);
+    assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
   });
 
   test('a closed line never hides what is still his: anything past its closed words that may be a step stays open', async () => {
@@ -299,16 +303,48 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Done: x; his step: sign in.', ['Sign in']],
         ['Done: x. His next step is to sign in.', ['Sign in']],
         ['Done: x. His step (before Wednesday): sign in to the lab.', ['Sign in to the lab']],
-        ['Done: the environment script (a.md); the CEO opens a fresh window.', ['The CEO opens a fresh window']],
         ['Done: his go on R9; the merge go follows at the head.', ['The merge go follows at the head']],
         ['Done: the plan merged; waits for his go on the tag.', ['Waits for your go on the tag']],
         ['Done: the plan merged and waits for his go on the tag.', ['The plan merged and waits for your go on the tag']],
         ['Done: x. His step: none.', []],
-        ['Done: x. Next: the TL cuts the tag.', []],
+        ['Done: x. Next: the TL cuts the tag.', ['The TL cuts the tag']],
+        // Round 2's lines.
+        ['Done: x; the TL asks him to pick A or B.', ['The TL asks him to pick A or B']],
+        ['Done: x; TL holds the merge until he answers.', ['TL holds the merge until he answers']],
+        ['Done: x; nothing merges before his go.', ['Nothing merges before your go']],
+        ['Done: nothing yet, waits for his go.', ['Nothing yet, waits for your go']],
+        ['Done: the plan is agreed; sign in to the portal before Wednesday.', ['Sign in to the portal before Wednesday']],
+        ['Done: the plan. Approve the budget of 5M.', ['Approve the budget of 5M']],
+        ['Done: go on v2.7.1. The v2.7.2 note is ready for approval.', ['The v2.7.2 note is ready for approval']],
+        ['Done: the lab; still to do: sign in.', ['Sign in']],
+        ['Done: x; the CTO asks: keep or delete?', ['The CTO asks: keep or delete?']],
+        ['Done: the consult accepted; now `/autocompact 400000` in each role window.', ['/autocompact 400000 in each role window']],
+        ['Done: x. His step: open TL window for the merges.', ['Open TL window for the merges']],
+        ['Done: x. His step: publish the v2.7.1 note. v2.7.2\'s note waits for his go.', ['Publish the v2.7.1 note', 'v2.7.2\'s note waits for your go']],
+        ['Done: the plan merged, his step: sign in.', ['The plan merged, your step: sign in']],
+        ['Done: the plan, but he must approve the price.', ['The plan, but he must approve the price']],
+        ['Done: a. Done: b and waits for his go.', ['B and waits for your go']],
+        ['Done: x. His steps: sign in. Publish the note.', ['Sign in', 'Publish the note']],
+        ['Done: x. His step: sign in on Windows lab machine.\nDone: y. His step: sign in on Linux lab machine.', ['Sign in on Windows lab machine', 'Sign in on Linux lab machine']],
+        ['Done: x. His step: sign in to the lab.\nDone: y. His step: do not sign in to the lab.', ['Sign in to the lab', 'Do not sign in to the lab']],
+        ['Done: x. The CEO opens a fresh window.', ['Open a fresh window']],
         ['Done: his go on the check. Done: his go on the badge.', []],
         ['Done: a. His step: publish the v2.7.1 release note.\nDone: b. His step: publish the v2.7.2 release note.', ['Publish the v2.7.1 release note', 'Publish the v2.7.2 release note']],
       ] as [string, string[]][]) {
         assert.deepStrictEqual(await open(line), want, line);
+      }
+      // What it cannot place is never called settled: the line is marked, and the page lists it apart.
+      for (const [line, more] of [
+        ['Done: x. The billing page, whenever convenient.', true],
+        ['Done: x (measured); measure it again.', true],
+        ['Done: the plan, pending a look at the price.', true],
+        ['Done: x. His step: sign in. V2 builds from the plan.', true],
+        ['Done: his go on the note (a.md).', false],
+        ['Done: x. His step: sign in.', false],
+        ['Recorded: his request (item 144). Done: the plan.', false],
+      ] as [string, boolean][]) {
+        await open(line);
+        assert.strictEqual(!!(await readCeoNext(root)).settled[0].more, more, line);
       }
     } finally {
       cleanup(root);
@@ -322,6 +358,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(definitionOfDone('## Definition of Done\n\nThe page is\ntrue. More.\n'), { text: 'The page is true.', line: 3 });
     assert.strictEqual(definitionOfDone('**Definition of Done.** The page is true. And more.\n')?.text, 'The page is true.');
     assert.strictEqual(definitionOfDone('**Definition of Done.** <What can be observed when it is done.>\n'), undefined);
+    assert.strictEqual(definitionOfDone('## Definition of Done\nEach of these is met:\n- A works.\n')?.text, 'A works.');
     assert.strictEqual(definitionOfDone('# A brief\n\ntext\n'), undefined);
     const b = await parseBrief('/x', '/x/board/briefs/a-20261219-1.md', '# Brief a-20261219-1: t\n\n**The short version.**\n\nTwo releases for two readers.\n\n**Next.** x\n');
     assert.strictEqual(b.short, 'Two releases for two readers.');

@@ -5,7 +5,7 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, SettledLine, StateFileSummary } from './types';
 import { cap, cut, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
@@ -495,7 +495,7 @@ export function definitionOfDone(text: string): { text: string; line: number } |
   }
   // Prose under the heading, with no list first.
   const first = ls.slice(from).findIndex((l) => l.text.trim());
-  if (sec && first >= 0 && !/^\s*(?:[-*]|\d+[.)])\s|^#|^\||^<|:\s*$/.test(ls[from + first].text)) {
+  if (sec && first >= 0 && !/^\s*(?:[-*+]|\d+[.)])\s|^#|^\||^<|^>|^```|^---|:\s*$/.test(ls[from + first].text)) {
     let body = '';
     for (let j = from + first; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^#/.test(ls[j].text); j++) {
       body += (body ? ' ' : '') + ls[j].text.trim();
@@ -997,34 +997,51 @@ const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*:\s*/i;
 /** Words that leave the CEO a step: "His step: ...", "His own steps (before Wednesday): ...", "His next step is to ...". */
 const OWN_STEPS = /^(?:His|Your|The CEO's)\s+(?:own\s+|next\s+)*steps?\s*(?:\([^()]*\)\s*)?(?::|(?:is|are)(?:\s+to)?\b)\s*/i;
 /** Words that open something again. */
-const STILL_OPEN = /^(?:Now|Next|(?:Still )?open|Waiting|Remaining|Left|To ?do|Pending|Decide)\s*:\s*/i;
-/** Whose step it plainly is, when it is not the CEO's. */
-const OTHER_ACTOR = /^(?:the\s+)?(?:\w+\s+)?(?:TL|Team Lead|CTO|Architect|workers?|reviewers?)\b(?!'s)/i;
+const STILL_OPEN = /^(?:(?:Next|(?:Still )?open|Waiting|Remaining|Left|(?:Still )?to ?do|Pending|Decide)\s*:|Now\b:?)\s*/i;
+/** The part speaks of the CEO: on this list "he" and "his" are the CEO's. */
+const OF_CEO = /\b(?:the CEO|his|him|he|you|your)\b/i;
+/** Another role is the part's subject. */
+const OTHER_ACTOR = /^(?:the\s+)?(?:TL|Team Lead|CTO|Architect|workers?|reviewers?)\b(?!'s)/i;
+/** Closed words that also say something is still to come ("the plan, but he must approve the price"). */
+const NOT_ONLY_CLOSED = /\b(?:he|him|you|must|needs?|waits?|waiting|awaits?|until|but|still|pending|to do|steps?)\b/i;
 
-/**
- * Whether a part of a closed line, past its closed words, may still be the CEO's: it asks, opens something again, says
- * a go is to come, or speaks of the CEO at all. It fails open on purpose: a step too many costs the CEO a glance, and
- * a hidden ask costs a decision.
- */
+/** The closed words themselves name what he has to do. */
+const CLOSED_BUT_HIS = /\b(?:he|you|the CEO) (?:must|needs? to|has to|have to)\b|\b(?:his|your) (?:own |next )*steps?\s*:/i;
+/** An order opens the part ("approve the budget", "sign in to the portal"): on this list it is the CEO who is told. */
+const ORDER = /^(?:please\s+)?(?:approve|sign|open|type|run|install|pick|choose|review|merge|publish|confirm|answer|decide|send|read|check|test|create|delete|give|start|restart|turn|set|reply)\s+(?:the|a|an|your|his|this|these|in|on|off|into|up|out|to|one|v?\d|\/)/i;
+
+/** Whether a part of a closed line, past its closed words, reads as a step of the CEO's. */
 function leavesAStep(part: string): boolean {
-  return /\?\s*$/.test(part) || OWN_STEPS.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || /\b(?:the CEO|his|him|he|you|your)\b/i.test(part) || /\b(?:go|yes|answer|decision) (?:follows|is needed|comes)\b/i.test(part);
+  if (OTHER_ACTOR.test(part) && !OF_CEO.test(part) && !/\?\s*$/.test(part)) {
+    return false;
+  }
+  return /\?\s*$/.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || OF_CEO.test(part) || ORDER.test(part) ||
+    /\b(?:go|yes|answer|decision|approval) (?:follows|is needed|comes)\b|\b(?:needs?|await(?:s|ing)|pending|ready for)\b.*\b(?:approval|sign-?in|go)\b/i.test(part);
 }
 
-/** Two steps are one only when they ask the same and name the same numbers: v2.7.1's note is not v2.7.2's. */
+/**
+ * Two steps are one only when one says all the other says, no more than a detail added ("the Linux lab sign-in", "the
+ * sign-in in the Linux lab before Wednesday"), with the same numbers and the same "not".
+ */
 function sameStep(a: string, b: string): boolean {
   const nums = (s: string) => [...new Set(s.toLowerCase().match(/[\w.#-]*\d[\w.-]*/g) ?? [])].map((x) => x.replace(/[.-]+$/, '')).sort().join(' ');
-  return sameAsk(a, b) && nums(a) === nums(b);
+  const not = (s: string) => /\b(?:not|no|never)\b|n't\b/i.test(s);
+  const [x, y] = [keyWords(a), keyWords(b)];
+  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
+  return short.size >= 2 && [...short].every((w) => long.has(w)) && nums(a) === nums(b) && not(a) === not(b);
 }
 
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
  * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way. A CTO keeps
- * the lines it finished there ("Done: ..."), so those are told apart: `settled` holds them, whole, and `open` holds
- * the rest, with each step a settled line still leaves him ("His own steps: ...").
+ * the lines it finished there ("Done: ..."), so those are told apart: `open` holds the lines not closed, and each step a
+ * closed line leaves him ("His own steps: ..."); `settled` holds the closed lines. A closed line that says anything the
+ * reader did not place, past its closed words, is marked `more`: the view lists it apart, under a title that says so, so
+ * a wording the panel does not know is never called settled.
  */
-export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; settled: { text: string; src: { file: string; line: number } }[] }> {
+export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; settled: SettledLine[] }> {
   const open: NextStep[] = [];
-  const settled: { text: string; src: { file: string; line: number } }[] = [];
+  const settled: SettledLine[] = [];
   const why = (text: string): NextStep['why'] => {
     // One item named is what the step is for; several are a list, and no one of them says why.
     const items = namedItems(text);
@@ -1038,40 +1055,53 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
       open.push({ text, src, step, about, why: why(text) });
       continue;
     }
-    settled.push({ text, src });
-    const all = parts.flatMap((x) => clauses(x));
-    const from = cut(yours(all[0].replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120);
-    // The closed words themselves are settled, unless they also say something waits; the parts after them are read one
-    // by one. "His own steps: a; b; c" goes on over its semicolons.
-    let own = false;
-    for (const [i, part] of all.entries()) {
-      const starts = parts.some((x) => x.startsWith(part));
-      own = OWN_STEPS.test(part) || (own && !starts);
-      if (SETTLED.test(part) ? !(CEO_WAIT.test(part) && i === 0) : !(own || (i > 0 && leavesAStep(part)))) {
-        continue;
-      }
-      // A step ends at its own full stop, also where a version number and not a capital opens the next sentence.
-      const [one, ...more] = part.split(/(?<=\w{3}\.|\)\.)\s+/);
-      const step = cap(yours(one.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
-      own = own && !more.length;
-      if (!step || /^(?:none|nothing)\b/i.test(step) || (OTHER_ACTOR.test(step) && !/\b(?:the CEO|you|your)\b/i.test(step))) {
-        continue;
+    const from = cut(yours((clauses(parts[0])[0] ?? '').replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120);
+    let more = false;
+    const add = (said: string) => {
+      const step = cap(yours(said.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
+      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$/i.test(step)) {
+        return;
       }
       // The same step left by two lines is one step: the first line on the page keeps it and names the other.
       const same = open.find((o) => sameStep(o.step, step));
       if (same) {
         same.alsoIn = [...(same.alsoIn ?? []), src];
       } else {
-        open.push({ text, src, step, from, why: why(part) ?? why(text) });
+        open.push({ text, src, step, from, why: why(said) ?? why(text) });
+      }
+    };
+    for (const sentence of parts) {
+      // "His own steps: a; b; c" goes on over its semicolons, to the end of its sentence.
+      let own = false;
+      for (const part of clauses(sentence)) {
+        own = own || OWN_STEPS.test(part);
+        if (own) {
+          // A step ends at its own full stop, also where a version number and not a capital opens the next words.
+          const [one, ...rest] = part.split(/(?<=\w{3}\.|\)\.)\s+/);
+          add(one);
+          for (const x of rest) {
+            leavesAStep(x) ? add(x) : (more = true);
+          }
+          own = !rest.length;
+        } else if (SETTLED.test(part)) {
+          CEO_WAIT.test(part) || CLOSED_BUT_HIS.test(part) ? add(part) : (more = more || NOT_ONLY_CLOSED.test(part));
+        } else if (leavesAStep(part)) {
+          add(part);
+        } else {
+          more = true;
+        }
       }
     }
+    settled.push(more ? { text, src, more } : { text, src });
   }
   return { open, settled };
 }
 
 /** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */
 function yours(s: string): string {
-  return s.replace(/\b(?:his|the CEO's)\b/gi, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
+  return s
+    .replace(/^the CEO (open|sign|approve|decide|pick|answer|start|run|install|give|type)s\b/i, (_m, verb: string) => cap(verb))
+    .replace(/\b(?:his|the CEO's)\b/gi, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
 }
 
 /** "Install the GitHub CLI and sign in: the Releases": the step, and what the rest of the line says of it. */

@@ -28,7 +28,7 @@ function tidy(s: string): string {
 
 export function cut(s: string, max: number): string {
   const t = s.trim();
-  return t.length > max ? t.slice(0, max - 3).replace(/\s+\S*$/, '') + '...' : t;
+  return t.length > max ? t.slice(0, max - 3).replace(/\s+\S*$/, '').replace(/[,;:]$/, '') + '...' : t;
 }
 
 /** The first sentences that fit, so a text ends where a sentence does; one sentence too long is cut at a word. */
@@ -113,16 +113,19 @@ function closingChoice(what: string): string[] | undefined {
   }
   const m = /:\s*([a-z][^:,;.?]{1,40}?)\s+or\s+([a-z][^:,;.?]{1,40})[.?]?$/i.exec(t);
   // "yes or no" is a choice; "one or two" is not, nor is a statement ("the logs show two states: merged or open").
-  if (!m || /^(one|two|three|more|day|week|hour)\b/i.test(m[1].trim()) || /\b(?:shows?|is|are|was|were|has|have|had|states?|reads?|says?)\b/i.test(t.slice(0, m.index))) {
+  if (!m || /^(one|two|three|more|day|week|hour)\b/i.test(m[1].trim()) || (!/\?$/.test(t) && /\b(?:shows?|is|are|was|were|has|have|had|states?|reads?|says?)\b/i.test(t.slice(0, m.index)))) {
     return undefined;
   }
   return [cleanOption(m[1]), cleanOption(m[2])];
 }
 
+/** "Recommended: b." The whole recommendation is one letter, in either case. */
+const lcOnly = (s: string) => /^([a-f])\W*$/i.exec(s.trim())?.[1].toUpperCase();
+
 /** "A or B?" in a short question. */
 function orChoice(q: string): string[] | undefined {
-  const m = /^(?:should\s+(?:we|I|the\s+\w+)\s+)?(.{2,80}?)\s*,?\s+or\s+(.{2,80}?)\?$/i.exec(q.trim());
-  if (!m || OPEN_WORDS.test(q) || /^(?:none|neither)\b/i.test(m[2])) {
+  const m = /^(?:should\s+(?:we|I|the\s+\w+)\s+)?(.{2,80}?)\s*,?\s+or\s+(.{2,80}?)\?$/i.exec(q.replace(/\s*\([^()]*\)/g, '').trim());
+  if (!m || OPEN_WORDS.test(q) || /^(?:none|neither|more|less|fewer)\b/i.test(m[2])) {
     return undefined;
   }
   return [cleanOption(m[1]), cleanOption(m[2])].filter(Boolean);
@@ -269,7 +272,7 @@ export function summarise(
     const d = def ? tidy(def.text).toLowerCase() : '';
     // The letter as written: a small "a" in the recommendation is an article, not option A.
     const letter = /^([A-F]): /.exec(label)?.[1];
-    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w'])`).test(tidy(def.text)) : (lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w'])`).test(tidy(def.text)) || lcOnly(def.text) === letter : (lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
     return { label: cap(cut(label, 80)), recommended };
   });
 
