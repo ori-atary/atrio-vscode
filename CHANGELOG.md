@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- **No machine path in the snapshot.** Since 0.4.0 the snapshot held the full path of each sub-agent's own transcript
-  (under the Claude config folder) for its "Open its transcript" button. The views never showed it, but the snapshot
-  is also what the extension hands out as its API. It now holds only the file name, `agent-<id>.jsonl`; on a click the
-  host finds the file again in that role's session's `subagents` folder, and opens nothing else.
+- **No path from the Claude config folder in the snapshot.** Since 0.4.0 the snapshot held the full path of each
+  sub-agent's own transcript, under the Claude config folder, for its "Open its transcript" button. The views never
+  showed it, but the snapshot is also what the extension hands out as its API. It now holds only the file name,
+  `agent-<id>.jsonl`; on a click the host finds the file again in that role's session's `subagents` folder, and opens
+  nothing else. The project's own folder is still in the snapshot, as before.
 - **The test that guards this now holds on Windows.** "No absolute path from the machine reaches the snapshot" looked
   for the path in the snapshot's JSON text, where every backslash is doubled, so on Windows it could never match and
   passed while the path was there. It failed on Linux and macOS, which was the real finding. It now looks at each

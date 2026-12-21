@@ -225,6 +225,7 @@ suite('transcripts', () => {
       writeAgent(dir, 'a6', 'Build a lane', { agentType: 'atrio-reviewer', description: 'Review Lane GitEnv', toolUseId: 'toolu_01F', requestShape: 'background' });
       const v = await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 });
       assert.deepStrictEqual(v.subAgents.map((a) => [a.id, a.kind, a.title, a.background]), [['toolu_01E', 'worker', 'Lane Harness worker (item 115)', true]]);
+      assert.deepStrictEqual(v.subAgents.map((a) => a.transcriptName), ['agent-a5.jsonl'], 'the file name, never its folder');
     } finally {
       cleanup(dir);
     }
