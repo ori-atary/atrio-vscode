@@ -1007,6 +1007,9 @@ const CLOSED_BUT_HIS = /\b(?:he|you|the CEO) (?:must|needs? to|has to|have to)\b
 /** An order opens the part ("approve the budget", "sign in to the portal"): on this list it is the CEO who is told. */
 const ORDER = /^(?:please\s+)?(?:approve|sign|open|type|run|install|pick|choose|review|merge|publish|confirm|answer|decide|send|read|check|test|create|delete|give|start|restart|turn|set|reply)\s+(?:the|a|an|your|his|this|these|in|on|off|into|up|out|to|one|it|them|v?\d|\/)/i;
 
+/** The part says there is no step: "no decision is needed", "he does not need to sign in", "his step is done". */
+const NO_STEP = /^(?:(?:and|but|so)\s+)?(?:no [\w ]{1,30} (?:is |are )?(?:needed|required)|(?:he|you|the CEO) (?:does|do) not (?:need|have) to [^,;:?]*|(?:his|your|the CEO's) [\w ]{1,30} (?:is|are) (?:done|finished|in))[.\s]*$/i;
+
 /** Closed words with an ask or an order in their tail: "the draft contract (approve it by Friday)", "A or B?". */
 function closedButAsks(part: string): boolean {
   return CEO_WAIT.test(part) || CLOSED_BUT_HIS.test(part) || /\?[)"'\s]*$/.test(part) ||
@@ -1018,20 +1021,28 @@ function leavesAStep(part: string): boolean {
   if (OTHER_ACTOR.test(part) && !OF_CEO.test(part) && !/\?\s*$/.test(part)) {
     return false;
   }
-  return /\?\s*$/.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || OF_CEO.test(part) || ORDER.test(part) ||
+  if (NO_STEP.test(part)) {
+    return false;
+  }
+  return /\?\s*$/.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || OF_CEO.test(part) || ORDER.test(part.replace(/^(?:then|and|next)\s+/i, '')) ||
     /\b(?:go|yes|answer|decision|approval) (?:follows|is needed|comes)\b|\b(?:needs?|await(?:s|ing)|pending|ready for)\b.*\b(?:approval|sign-?in|go)\b/i.test(part);
 }
 
+/** A deadline that closes a step: "before Wednesday", "by 24 December". */
+const DEADLINE = /\s*\(?\b(?:before|by|on) (?:\w+day|today|tomorrow|\d{4}-\d\d-\d\d|\d{1,2} [A-Z][a-z]+)\)?[.\s]*$/;
+
 /**
- * Two steps are one only when one says all the other says, no more than a detail added ("the Linux lab sign-in", "the
- * sign-in in the Linux lab before Wednesday"), with the same numbers and the same "not".
+ * Two steps are one only when they use the same words: articles and "in" aside, in the same order or, where no word
+ * gives a direction, in another ("the Linux lab sign-in", "the sign-in in the Linux lab before Wednesday"), and at most
+ * one of them adds a deadline. A duplicate the CEO can see costs less than a step he cannot.
  */
-function sameStep(a: string, b: string): boolean {
-  const nums = (s: string) => (s.toLowerCase().match(/[\w.#-]*\d[\w.-]*/g) ?? []).map((x) => x.replace(/[.-]+$/, '')).join(' ');
-  const not = (s: string) => /\b(?:not|no|never)\b|n't\b/i.test(s);
-  const [x, y] = [keyWords(a), keyWords(b)];
-  const [short, long] = x.size <= y.size ? [x, y] : [y, x];
-  return short.size >= 2 && [...short].every((w) => long.has(w)) && nums(a) === nums(b) && not(a) === not(b);
+export function sameStep(a: string, b: string): boolean {
+  const bare = [a.replace(DEADLINE, ''), b.replace(DEADLINE, '')];
+  const [x, y] = bare[0] !== a && bare[1] !== b ? [a, b] : bare;
+  const tokens = (s: string) => s.toLowerCase().split(/[\s,;:()"]+/).map((w) => w.replace(/[.!?]+$/, '')).filter((w) => w && !/^(?:the|an?|in)$/.test(w));
+  const [p, q] = [tokens(x), tokens(y)];
+  return p.length > 0 && (p.join(' ') === q.join(' ') ||
+    (!p.some((w) => /^(?:to|into|from|over|with|before|after|not|no|or|and|than|for|on|off|out|without)$/.test(w)) && p.sort().join(' ') === q.sort().join(' ')));
 }
 
 /**
@@ -1061,14 +1072,14 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
     closed.push({ text, src });
     const add = (said: string) => {
       const step = cap(yours(said.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
-      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$|^no steps?\b/i.test(step)) {
+      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$|^no steps?\b|^(?:done|finished)$/i.test(step)) {
         return;
       }
       // The same step left by two lines is one step, in the fuller wording: the first line keeps it and names the other.
       const same = open.find((o) => sameStep(o.step, step));
       if (same) {
         same.alsoIn = [...(same.alsoIn ?? []), src];
-        same.step = keyWords(step).size > keyWords(same.step).size ? step : same.step;
+        same.step = step.length > same.step.length && DEADLINE.test(step) ? step : same.step;
       } else {
         open.push({ text, src, step, from, why: why(said) ?? why(text) });
       }
@@ -1080,7 +1091,7 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
         own = own || OWN_STEPS.test(part);
         if (own) {
           // A step ends at its own full stop, also where a version number and not a capital opens the next words.
-          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|no|etc)\.)\s+/i);
+          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|etc)\.)\s+/i);
           add(one);
           for (const x of rest) {
             if (leavesAStep(x)) {

@@ -206,6 +206,17 @@ function standing(b: BriefView): string | undefined {
   return all ? `Its brief is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : 'Its brief is in flight, with no lane open yet.';
 }
 
+/** Words that give a reason or a consequence. */
+const REASON = /\b(?:because|since|so|otherwise|until|unless|without|blocks?|blocked|waits?|before|if|depends?|needs?|means|costs?|risks?|would|will|cannot|can't|in order to|keeps?|lets?|stops?|makes?|gives?)\b|^(?:it|this|that) (?:is|was)\b/i;
+
+/** Whether `d` names `label` with no "not" before it in the same clause: "do not delete" is no default for "Delete". */
+function saysYesTo(d: string, label: string): boolean {
+  return d.split(/[.,;:]/).some((c) => {
+    const at = c.search(new RegExp(`(?<![\\w-])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`));
+    return at >= 0 && !/\b(?:not|no|never|without|than|instead of|against|avoid)\b|n't\b/.test(c.slice(0, at));
+  }) || (/[.,;:]/.test(label) && d.startsWith(label));
+}
+
 export function summarise(
   question: string,
   opts: { briefs: BriefView[]; briefId?: string; shaped?: boolean; inferred?: boolean; rows?: BacklogRow[] },
@@ -272,15 +283,25 @@ export function summarise(
     const d = def ? tidy(def.text).toLowerCase() : '';
     // The letter as written: a small "a" in the recommendation is an article, not option A.
     const letter = /^([A-F]): /.exec(label)?.[1];
-    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w'])`).test(tidy(def.text)) || lcOnly(def.text) === letter : (lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w'])`).test(tidy(def.text)) || lcOnly(def.text) === letter : (lc.length >= 3 && (saysYesTo(d, lc) || (lc.length > 8 && !!d && saysYesTo(lc, d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
     return { label: cap(cut(label, 80)), recommended };
   });
+  // One default is a default; two are a reading that went wrong, so none is marked and the words are shown.
+  if (options.filter((o) => o.recommended).length > 1) {
+    options.forEach((o) => (o.recommended = false));
+  }
 
-  // So what: the reason given, else the record's other sentences, without the question, options and default.
+  // So what: the reason given, else the record's other sentences when they say why. A status note or an order among them
+  // ("Reviews passed with minors.") is no reason: it is kept as a note.
+  let adds: string | undefined;
   let soWhat = def?.why ? tidy(def.why) || undefined : undefined;
   if (!soWhat) {
     const rest = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
-    soWhat = rest || undefined;
+    if (REASON.test(rest)) {
+      soWhat = rest;
+    } else {
+      adds = rest || undefined;
+    }
   }
   if (soWhat && !(opts.shaped && def?.why)) {
     derived.push('soWhat');
@@ -304,7 +325,7 @@ export function summarise(
     }
   }
   const soWhatMissing = !soWhat && (!opts.inferred || asks);
-  const recommendationNote = def ? undefined : parts.find((s, i) => i !== qi && /^(?:The CTO's\s+)?recommendation\b/i.test(s) && !/^(?:The CTO's\s+)?recommendation\s*[:\-]/i.test(s));
+  const recommended = def ? undefined : parts.find((s, i) => i !== qi && /^(?:The CTO's\s+)?recommendation\b/i.test(s) && !/^(?:The CTO's\s+)?recommendation\s*[:\-]/i.test(s));
   const yesNo = options.length === 2 && /^yes$/i.test(options[0].label) && /^no$/i.test(options[1].label);
   const todo = yesNo ? 'Say yes or no.' : options.length ? 'Choose one.' : several > 1 ? `Answer each of its ${several} parts in your own words; the whole text is under Details.` : asks || !opts.inferred ? 'Answer in your own words.' : 'The CTO\'s state says this waits on you: answer in your own words.';
 
@@ -316,7 +337,7 @@ export function summarise(
     soWhatMissing,
     stands: brief ? standing(brief) : undefined,
     todo,
-    recommendationNote,
+    recordAdds: adds || recommended ? cut([recommended, adds].filter(Boolean).join(' ').replace(/\s+/g, ' '), 320) : undefined,
     options,
     recommendation,
     derived,

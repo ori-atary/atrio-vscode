@@ -788,7 +788,7 @@ function needCard(n, d, store, opts) {
     btn(o.label + (o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
   const nowWhat = h('div', {},
     sm.todo && !answering ? h('div', { class: 'todo' }, sm.todo) : null,
-    sm.recommendationNote ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recommendationNote + '\u201d') : null,
+    sm.recordAdds ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recordAdds + '\u201d') : null,
     sm.recommendation && !(sm.options || []).some((o) => o.recommended) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(calm(sm.recommendation), g)) : null,
     answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
       options,

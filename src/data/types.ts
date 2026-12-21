@@ -283,8 +283,8 @@ export interface NeedSummary {
   stands?: string;
   /** What the CEO has to do about it, in one plain sentence. */
   todo?: string;
-  /** A sentence about the recommendation that gives none yet ("Recommendation after v2.7.1."), as written. */
-  recommendationNote?: string;
+  /** What else the ask says that is no reason and no default ("Reviews passed with minors.", "Recommendation after v2.7.1."), as written. */
+  recordAdds?: string;
   /**
    * The record asks the CEO something and gives no reason why: the view shows So what as "Not given" rather than
    * leaving the row out. False for a line read from a state file that asks nothing, which may be a status note.

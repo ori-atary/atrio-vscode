@@ -9,6 +9,26 @@ import { cleanup, makeProject } from '../helpers';
 const brief = (over: Partial<BriefView>): BriefView => ({ id: 'll-20261216-3', title: 'Monthly report exports', accepted: false, consult: false, lanes: [], src: { file: 'board/briefs/ll-20261216-3.md', line: 10 }, ...over });
 
 suite('the CEO summary of a decision', () => {
+  test('a default the record argues against is never marked, and two marks are none', () => {
+    const marks = (q: string) => summarise(q, { briefs: [] }).options.filter((o) => o.recommended).map((o) => o.label);
+    assert.deepStrictEqual(marks('Choose the lane: merge or do not merge. Recommended: do not merge.'), ['Do not merge']);
+    assert.deepStrictEqual(marks('Choose the lane: merge or do not merge. Recommended: merge.'), ['Merge']);
+    assert.deepStrictEqual(marks('Old branches (all of them): keep or delete. Recommended: do not delete.'), []);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep, do not delete.'), ['Keep']);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep and delete.'), []);
+  });
+
+  test('a status note or an order is not the reason: it is a note, and the reason is read or missing', () => {
+    const s = summarise('Go on the setup file. Reviews passed with minors. The CTO recommends yes.', { briefs: [] });
+    assert.strictEqual(s.soWhat, undefined);
+    assert.strictEqual(s.soWhatMissing, true);
+    assert.match(s.recordAdds ?? '', /Reviews passed with minors\./);
+    const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
+    assert.strictEqual(t.soWhat, undefined);
+    assert.match(t.recordAdds ?? '', /then \/atrio-tl/);
+    assert.match(summarise('Merge it? The release waits on it.', { briefs: [] }).soWhat ?? '', /release waits/);
+  });
+
   test('a brief\'s decision in the template\'s shape: options, the default marked, its reason as So what', () => {
     const b = brief({ short: 'You get the month as a file your accountant can open. Two briefs wait on it.', shortSrc: { file: 'board/briefs/ll-20261216-3.md', line: 14 } });
     const s = summarise('Which export ships first? Options: CSV first; PDF first; both together. Default: CSV first, because it is half the work and two briefs need it.', { briefs: [b], briefId: b.id, shaped: true });
@@ -245,7 +265,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.strictEqual(s.soWhat, undefined, 'a named brief\'s aim is not this ask\'s reason');
     assert.strictEqual(s.soWhatMissing, true);
     assert.deepStrictEqual(s.options.map((o) => o.label), ['Keep', 'Delete']);
-    assert.strictEqual(s.recommendationNote, 'Recommendation after v2.7.1.');
+    assert.strictEqual(s.recordAdds, 'Recommendation after v2.7.1.');
     assert.strictEqual(s.todo, 'Choose one.');
   });
 
@@ -303,6 +323,15 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Recorded: his request for X. Needs his yes on the price.', ['Needs your yes on the price']],
         ['Settled: x. Still open: the price.', ['The price']],
         ['Done: x; his step: sign in.', ['Sign in']],
+        ['Done: x. His steps: approve lane K; approve lane M.', ['Approve lane K', 'Approve lane M']],
+        ['Done: x. His steps: pick option A for the badge; pick option B for the badge.', ['Pick option A for the badge', 'Pick option B for the badge']],
+        ['Done: x. His steps: sign in to the lab; sign out of the lab; turn on the check; turn off the check.', ['Sign in to the lab', 'Sign out of the lab', 'Turn on the check', 'Turn off the check']],
+        ['Done: x. His steps: sign in before the merge; sign in after the merge.', ['Sign in before the merge', 'Sign in after the merge']],
+        ['Done: x. His step: compare it vs. the old page.', ['Compare it vs. the old page']],
+        ['Done: x. No decision is needed.', []],
+        ['Done: x. He does not need to sign in.', []],
+        ['Done: x. His step is done.', []],
+        ['Done: x. Your step: open the page. Then run it.', ['Open the page', 'Then run it']],
         ['Done: x. His next step is to sign in.', ['Sign in']],
         ['Done: x. His step (before Wednesday): sign in to the lab.', ['Sign in to the lab']],
         ['Done: his go on R9; the merge go follows at the head.', ['The merge go follows at the head']],
@@ -340,7 +369,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Done: lane M, his approval required.', ['Lane M, your approval required']],
         ['Done (2026-12-20): x. His step: sign in.', ['Sign in']],
         ['Done: lane P. No step for him.', []],
-        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab and pay the invoice.', ['Sign in to the lab and pay the invoice']],
+        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab and pay the invoice.', ['Sign in to the lab', 'Sign in to the lab and pay the invoice']],
         ['Done: x. His step: raise the cap from 5M to 6M.\nDone: y. His step: raise the cap from 6M to 5M.', ['Raise the cap from 5M to 6M', 'Raise the cap from 6M to 5M']],
         ['Done: x. His step: sign in. v2 builds from it; the page.', ['Sign in']],
         ['Done: x. The CEO opens a fresh window.', ['Open a fresh window']],
