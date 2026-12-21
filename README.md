@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.4.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.4.1.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -171,14 +171,14 @@ until you paste it. The panel never presses Enter.
 CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
 run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite passes on all three. In 0.4.0 the
 unit test "no absolute path from the machine reaches the snapshot" failed on Linux and macOS: the snapshot held each
-sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed after 0.4.0 (see the
+sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed in 0.4.1 (see the
 [changelog](CHANGELOG.md)); the 0.4.0 .vsix still has the path in its snapshot. No one has yet used it on a Mac
 with a signed-in Claude Code session. The Safe reset, the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
-1. Get `atrio-vscode-0.4.0.vsix`. No download of it is published yet: check out the tag `v0.4.0` and run `npm ci`
+1. Get `atrio-vscode-0.4.1.vsix`. No download of it is published yet: check out the tag `v0.4.1` and run `npm ci`
    and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's folder.
-2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.4.0.vsix`.
+2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.4.1.vsix`.
    **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
    extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.
    No role is left to notice that the others stopped (ATRIO backlog item 110).

@@ -133,3 +133,13 @@ by a fresh reviewer.
 | Flaky host tests | 1 | PASS-WITH-MINORS |
 
 What each minor was, and what is filed for 0.5.0, is in `docs/plans/2026-12-18-0.4.0-v2.7.md`.
+
+## Reviews of 0.4.1
+
+| Change | Rounds | Verdicts |
+|---|---|---|
+| Machine paths out of the snapshot (pull request 12) | 1 | PASS-WITH-MINORS |
+| Lanes: the latest line by its time, folding only on an explicit finish | 4 | PASS-WITH-MINORS on the order; FAIL (an open lane could fold on words after "signed"); FAIL (a listed lane with a note after its name was missing); PASS-WITH-MINORS |
+
+Filed: a few rare wordings still fold a lane ("done (build); review next.", "folded into Lane B for its text; the code
+part goes on here."), and a later "waits for" after a merge keeps a finished lane open.
