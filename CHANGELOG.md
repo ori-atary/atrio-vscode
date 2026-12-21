@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box
+  first, saying what the role is doing, what its state file holds, and its reading against its lines), **2 Save
+  before reset** and **3 Compact**. Each is open only when the one before is done, and is ticked only on a record:
+  the window's transcript or the gauge for step 1, the gauge's hand-over and the state file committed and pushed for
+  step 2. Where the transcript cannot be read, you can confirm step 1 yourself.
+- **Work still running.** Before steps 2 and 3, a notice names the live sub-agents, or an unfinished merge; **Wait**
+  is the default.
+- **The free message box is gone** from the role cards and the role page. Answering a decision is unchanged, and the
+  command **ATRIO: Write to a role window** is still there.
+- **Compact no longer needs a setting.** `atrio.experimental.safeReset` is removed; if you have it set, the panel says
+  once that it does nothing now. Step 3 says it is not yet proven by hand.
+
 - **No path from the Claude config folder in the snapshot.** Since 0.4.0 the snapshot held the full path of each
   sub-agent's own transcript, under the Claude config folder, for its "Open its transcript" button. The views never
   showed it, but the snapshot is also what the extension hands out as its API. It now holds only the file name,

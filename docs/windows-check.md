@@ -16,8 +16,8 @@ npm run test:integration
 ```
 
 It downloads VS Code 1.94 once into `.vscode-test/`, opens a copy of the sample project, and runs the panel's steps
-in it: activation, the views, Prepare, Save into a terminal with no Enter, the recorded hand-over, the Safe reset
-refusals, a new brief appearing without a refresh. To try it against the VS Code you use, set
+in it: activation, the views, Prepare, Save into a terminal with no Enter, the recorded hand-over, the Compact
+refusal, a new brief appearing without a refresh. To try it against the VS Code you use, set
 `VSCODE_TEST_VERSION=stable` first (in PowerShell: `$env:VSCODE_TEST_VERSION="stable"`).
 
 **Expect:** all tests pass. **If one fails:** send the output; it is a real difference between Windows and the stand-in.
@@ -73,20 +73,20 @@ the text is exact, including `%` and any quotes, and that it is the right conver
 the same conversation is still open in another tab; Claude Code warns that this can mix its messages, so do not test
 that on a live role.
 
-## 7. Safe reset (experimental, off by default)
+## 7. Compact, step 3 of compact-roleopt (not yet proven by hand)
 
 This is the step that is not proven: whether a `/compact` you send by hand fires the gauge's hooks the way an
 automatic compaction does, so that the role boots again on its own.
 
-1. Pick a role whose hand-over is recorded (step 5) and is idle.
-2. Turn on `atrio.experimental.safeReset`, press **Safe reset**, read the warning, choose **Copy**, paste
-   `/compact` into the role's window and send it yourself.
+1. Pick a quiet role and run steps 1 and 2 of compact-roleopt until both are ticked (the state file committed and
+   pushed).
+2. Press **3 Compact**, read the warning, choose **Copy**, paste `/compact` into the role's window and send it
+   yourself.
 3. Watch the role's row and the role window.
 
 **Expect, if the hooks fire:** the row goes to *booting*, the step is marked *recorded*, and the role reads its state
 and carries on. **If the step stays *waiting* for 20 minutes, or the role does not boot again:** the hooks did not
-fire on a manual compaction on this machine. Turn the setting off, and tell me; that is the finding the design
-request asked for.
+fire on a manual compaction on this machine. Tell me; that is the finding the design request asked for.
 
 ## 8. The model summary (experimental, off by default; costs at most its cap)
 

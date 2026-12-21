@@ -44,11 +44,10 @@ refresh button and **?** for help.
   the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
   line, what it is doing (working, supervising its live workers and reviewers, draining its sub-agents, idle with
-  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and its
-  buttons: **Prepare** (the gauge's notice), **Save** (`/<role>-oldtonew`) and, when you turn it on, **Safe reset**
-  (`/compact`). In the sidebar the buttons show by themselves only when a role nears its notice line or has handed
-  over; otherwise one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing.
-  With no seat file on this machine the roles are one line each, with no buttons.
+  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and one set
+  of buttons, [compact-roleopt](#compact-roleopt-the-three-steps). In the sidebar the set shows by itself when a
+  role nears its notice line, has handed over or has a step done; otherwise the link **compact-roleopt** opens it,
+  and sends nothing. With no seat file on this machine the roles are one line each, with no buttons.
   The panel reads both gauges and says on the role's tab which one a seat runs:
   - **The ATRIO 2.7 gauge** names its lines as amounts of tokens, never percents: the short-step line, the
     hand-over line, the compaction point and the auto-compact setting. The bar's marks are those lines, named on
@@ -99,7 +98,7 @@ refresh button and **?** for help.
   drawn only when a record dates something in them; otherwise one sentence says so.
   ![The Timeline as the queue on the sample project: a brief's lanes in progress with their state and date, then the backlog next in rank; the sample keeps no plan, so its forecast says none is given](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
-  transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
+  transcript, on this machine only), its workers and reviewers, its compact-roleopt set, and the steps you sent it with their outcome.
 - **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, with a filter by
   id or words. Each column has its own order, kept when you come back: **Priority** (the sidebar's order, the
   default), **Newest created**, **Latest finished** (Done only), **Largest estimate** and **Most tokens used**. The
@@ -133,17 +132,30 @@ does not exist.
 With more than one ATRIO project in the window (a multi-root workspace), the panel shows one, names it at the top
 of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); the choice is kept for the folder.
 
-## The reset buttons, and what is proven
+## compact-roleopt: the three steps
 
-| Button | Sends | Proven | Default |
+Each role has one set of three steps, in order. A step can be pressed only when the one before it is done, and a step
+is ticked only on a record, worked out again at every refresh, so the ticks are the same after a reload. You can start
+whenever you like. The panel sends nothing by itself: you confirm each step.
+
+| Step | Sends | Ticked when | If that cannot be read |
 |---|---|---|---|
-| Prepare to reset | The gauge's own notice (the short-step line on ATRIO 2.7) | Only text, which you send | On |
-| Save before reset | `/<role>-oldtonew` (from `.claude/roleopt.json`) | Only text, which you send; marked *recorded* when the gauge records the hand-over | On |
-| Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.experimental.safeReset` |
+| 1 Prepare to reset (after a yes-or-no box) | The gauge's own notice (the short-step line on ATRIO 2.7) | The window's transcript shows the notice and a turn ending after it, or the gauge gave its own notice, or a later hand-over is on record | With transcripts off or not found, or the notice older than what is read, the panel says so and takes your word: **It answered: confirm**. The tick reads *confirmed by you* |
+| 2 Save before reset | `/<role>-oldtonew` | The gauge records the hand-over, and git shows the role's state file committed and pushed | It says which is missing. No upstream, no git or an untrusted folder is said as such |
+| 3 Compact (*not yet proven by hand*) | `/compact` | Never stays ticked: once the gauge records the compaction and the window's boot, the steps start again | *Not recorded* after 20 minutes, with what to look at |
 
-Safe reset is refused until the gauge shows the role's hand-over recorded, warns when the window still looks busy or
-has live sub-agents, and is marked *recorded* only when the gauge sees a pre-compact hook followed by a new session
-with the hand-over mark cleared. A resumed window starts a session too, so it is not counted.
+Before steps 2 and 3, while a role has sub-agents running, or a merge in the project's checkout is not finished, a
+notice names them and **Wait** is the default. The merge is read from git's own `MERGE_HEAD`, so only a merge stopped
+half-way in that checkout shows; a pull request merged elsewhere does not.
+
+The state file is the role's `state_file` in `.claude/roleopt.json`, else `board/state/<seat>.md` (a named Team Lead
+seat with its own file there uses that one). The panel only reads git: no fetch, no write, no push, so *pushed* means
+as this checkout last knew its upstream.
+
+A new cycle begins when a compaction is recorded, or when a new notice reaches the window after its hand-over.
+
+**Not proven:** that a `/compact` you send by hand fires the gauge's hooks as the automatic one does. Watch the role
+after you send it.
 
 ## How text reaches a role window
 
@@ -171,7 +183,7 @@ run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite 
 unit test "no absolute path from the machine reaches the snapshot" failed on Linux and macOS: the snapshot held each
 sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed after 0.4.0 (see the
 [changelog](CHANGELOG.md)); the 0.4.0 .vsix still has the path in its snapshot. No one has yet used it on a Mac
-with a signed-in Claude Code session. The Safe reset, the terminal
+with a signed-in Claude Code session. Compact (step 3), the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
 1. Get `atrio-vscode-0.4.0.vsix`. No download of it is published yet: check out the tag `v0.4.0` and run `npm ci`
@@ -205,7 +217,6 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.heavyWorkAt` | 55 | Your line on each gauge that runs the earlier (ATRIO 2.6) gauge, in percent; a 2.7 seat uses the gauge's own named lines instead. From here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
-| `atrio.experimental.safeReset` | off | Show Safe reset (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
 | `atrio.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
 | `atrio.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |
