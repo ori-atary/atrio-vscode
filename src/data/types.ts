@@ -298,7 +298,9 @@ export interface LaneItem {
   state: string;
   /** The date, and the time where it gives one, that the lane's latest state line opens with, as written. */
   at?: string;
-  /** An earlier line labelled with the lane that records its merge, when the latest line is a later one. */
+  /** The finish the lane's lines state and nothing newer overturns; absent, the lane is open. */
+  finish?: 'merged' | 'done' | 'folded';
+  /** An earlier line that records its merge, which still stands. */
   merged?: { at?: string; line: number };
   /** A lane labelled in a state line ("Lane Docs-Text: opened") that the lane file's list does not declare. */
   undeclared?: boolean;
@@ -496,7 +498,7 @@ export interface StepMatch {
  * A lane's state, one word read from its latest state line. "state not read" where no word fits the line: the panel
  * says so rather than guess.
  */
-export type LaneWord = 'merged' | 'part merged' | 'done' | 'folded' | 'not yet opened' | 'fix round' | 'in review' | 'built' | 'being built' | 'state not read';
+export type LaneWord = 'merged' | 'part merged' | 'done' | 'folded' | 'signed' | 'accepted' | 'not yet opened' | 'fix round' | 'in review' | 'built' | 'being built' | 'state not read';
 
 export interface QueueLane {
   name: string;
