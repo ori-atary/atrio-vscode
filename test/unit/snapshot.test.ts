@@ -45,7 +45,8 @@ suite('snapshot', () => {
     // Each string is looked at as it is, not in JSON: JSON doubles a backslash, so a Windows path never matched there
     // and this test passed on Windows while the path was in the snapshot.
     const fs = await import('fs');
-    const forms = [machine, fs.realpathSync(machine)];
+    // As given, as resolved (macOS /var is /private/var), and with forward slashes (a Windows path in a URI's form).
+    const forms = [...new Set([machine, fs.realpathSync(machine)].flatMap((m) => [m, m.replace(/\\/g, '/')]))];
     const leaks: string[] = [];
     const walk = (x: unknown, at: string): void => {
       if (typeof x === 'string') {

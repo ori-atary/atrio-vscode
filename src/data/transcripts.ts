@@ -39,6 +39,17 @@ export async function findTranscript(claudeDir: string, sessionId: string): Prom
 
 const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]+\.jsonl$/;
 
+/** A session's sub-agents folder: <the session's transcript without .jsonl>/subagents. */
+function subagentDir(transcript: string): string {
+  return path.join(transcript.slice(0, -'.jsonl'.length), 'subagents');
+}
+
+/** The name the snapshot keeps for a sub-agent's own file: its file name, and only one that can be opened again. */
+function transcriptNameOf(file: string): string | undefined {
+  const name = path.basename(file);
+  return SUBAGENT_FILE.test(name) ? name : undefined;
+}
+
 /**
  * A sub-agent's own transcript, found again from its role's session and its file name: <the session's transcript
  * without .jsonl>/subagents/<name>. Only a name of the form agent-<id>.jsonl is taken, so nothing outside that folder
@@ -52,7 +63,7 @@ export async function subAgentTranscript(claudeDir: string, sessionId: string, n
   if (!transcript) {
     return undefined;
   }
-  const file = path.join(transcript.slice(0, -'.jsonl'.length), 'subagents', name);
+  const file = path.join(subagentDir(transcript), name);
   return (await statOrNull(file))?.isFile() ? file : undefined;
 }
 
@@ -320,7 +331,7 @@ function subEnded(f: SubFile, callId: string | undefined, ended: Map<string, num
  * then, the live ones; a file of earlier today needs only its stat and meta.
  */
 async function subagentFiles(transcript: string, sinceMs: number, headSince = sinceMs): Promise<SubFile[]> {
-  const dir = path.join(transcript.slice(0, -'.jsonl'.length), 'subagents');
+  const dir = subagentDir(transcript);
   const out: SubFile[] = [];
   for (const name of await listDir(dir)) {
     if (!name.endsWith('.jsonl')) {
@@ -479,7 +490,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       background,
       src: { file: 'transcript (this machine)' },
       agentId: f?.agentId,
-      transcriptName: f && path.basename(f.file),
+      transcriptName: f && transcriptNameOf(f.file),
       lane: laneFromTitle(title),
       brief: briefFromPrompt(prompt) ?? (f ? briefFromPrompt(f.firstPrompt) : undefined),
       model: f?.model,
@@ -509,7 +520,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       background: true,
       src: { file: 'sub-agent meta file (this machine)' },
       agentId: f.agentId,
-      transcriptName: path.basename(f.file),
+      transcriptName: transcriptNameOf(f.file),
       lane: laneFromTitle(title),
       brief: briefFromPrompt(f.firstPrompt),
       model: f.model,
@@ -588,7 +599,7 @@ function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>,
       lane: laneFromTitle(title),
       how,
       at,
-      transcriptName: path.basename(f.file),
+      transcriptName: transcriptNameOf(f.file),
       src: { file: byNote ? 'transcript (this machine)' : 'sub-agent meta file (this machine)' },
     });
   }
