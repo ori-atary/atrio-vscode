@@ -55,6 +55,9 @@ function scripted(s: Script): DeliveryUi {
       s.warnings.push(message);
       return true;
     },
+    async choose() {
+      return 'Go on anyway';
+    },
     async refuse(message) {
       s.refusals.push(message);
       return false;
@@ -129,7 +132,7 @@ suite('ATRIO for VS Code', () => {
     assert.strictEqual(await vscode.env.clipboard.readText(), prepareText(60));
     const rec = api.steps()?.history[0];
     assert.strictEqual(rec?.kind, 'prepare');
-    assert.strictEqual(rec?.outcome, 'no record expected');
+    assert.strictEqual(rec?.outcome, 'waiting');
   });
 
   test('a cancelled choice sends nothing and records nothing as sent', async () => {
@@ -142,6 +145,9 @@ suite('ATRIO for VS Code', () => {
   });
 
   test('Save before reset types /<oldtonew> into the chosen terminal without Enter, and remembers it', async () => {
+    // Step 2 opens after step 1: the gauge's own notice is its record here.
+    const seat = path.join(machine, 'roleopt-state', '22222222-aaaa-4bbb-8ccc-000000000002.json');
+    fs.writeFileSync(seat, JSON.stringify({ ...JSON.parse(fs.readFileSync(seat, 'utf8')), fired: ['soon'] }));
     const got: string[] = [];
     const write = new vscode.EventEmitter<string>();
     const pty: vscode.Pseudoterminal = { onDidWrite: write.event, open: () => undefined, close: () => undefined, handleInput: (d) => got.push(d) };
@@ -177,33 +183,14 @@ suite('ATRIO for VS Code', () => {
     assert.strictEqual(rec.seat, 'architect');
   });
 
-  test('Safe reset is refused while the experimental setting is off', async () => {
+  test('Compact is refused for a window with no hand-over', async () => {
     const s = fresh(() => 0);
     api.setDeliveryUi(scripted(s));
     const before = api.steps()?.history.length;
     await vscode.commands.executeCommand('atrio.safeReset', 'cto');
-    assert.match(s.refusals[0] ?? '', /experimental and off/);
+    assert.match(s.refusals[0] ?? '', /no hand-over/);
     assert.strictEqual(api.steps()?.history.length, before);
     assert.deepStrictEqual(s.picks, []);
-  });
-
-  test('with the setting on, Safe reset still refuses a window with no hand-over, and offers /compact after one', async () => {
-    const cfg = vscode.workspace.getConfiguration('atrio');
-    await cfg.update('experimental.safeReset', true, vscode.ConfigurationTarget.Workspace);
-    try {
-      const s = fresh((labels) => labels.findIndex((l) => l.startsWith('Copy it')));
-      api.setDeliveryUi(scripted(s));
-      await vscode.commands.executeCommand('atrio.safeReset', 'cto');
-      assert.match(s.refusals[0] ?? '', /no hand-over/);
-
-      await vscode.env.clipboard.writeText('');
-      await vscode.commands.executeCommand('atrio.safeReset', 'architect');
-      assert.ok(s.warnings.length >= 1, 'the not-yet-proven warning was shown');
-      assert.strictEqual(await vscode.env.clipboard.readText(), '/compact');
-      assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
-    } finally {
-      await cfg.update('experimental.safeReset', undefined, vscode.ConfigurationTarget.Workspace);
-    }
   });
 
   test('the experimental Claude Code tab is not offered while its setting is off', async () => {

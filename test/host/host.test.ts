@@ -3,6 +3,7 @@
 // script (host.pickAnswers, host.buttonAnswers, host.inputAnswers), so each test says what the CEO chose.
 
 import * as assert from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
@@ -155,19 +156,29 @@ suite('host: activation, views and the reset buttons', () => {
     assert.deepStrictEqual(host.prompts, []);
   });
 
-  test('Prepare to reset: the CEO sees the ways, picks Copy, and the exact 55% text is copied', async () => {
+  test('Prepare to reset: a yes box, then the ways; Copy puts the exact 55% text on the clipboard', async () => {
     host.clipboard = '';
+    host.buttonAnswers = ['Yes, prepare'];
     host.pickAnswers = [0];
     sidebar.webview.send({ type: 'step', kind: 'prepare', seat: 'cto' });
     await until(() => !!host.clipboard);
     const q = host.prompts.find((p) => p.kind === 'quickPick');
     assert.match(q?.message ?? '', /Prepare to reset: the CTO window/);
     assert.strictEqual(host.clipboard, prepareText(60));
-    assert.strictEqual(api.steps()?.history[0].outcome, 'no record expected');
+    assert.strictEqual(api.steps()?.history[0].outcome, 'waiting');
+    const box = host.prompts.find((p) => p.kind === 'warning');
+    assert.match(box?.message ?? '', /^Prepare the CTO to reset\?$/);
+  });
+
+  test('No to the yes box: nothing is offered and nothing is sent', async () => {
+    host.buttonAnswers = [undefined];
+    await require('vscode').commands.executeCommand('atrio.prepareReset', 'cto');
+    assert.ok(!host.prompts.some((p) => p.kind === 'quickPick'));
   });
 
   test('Escape on the choice sends nothing', async () => {
     host.clipboard = 'untouched';
+    host.buttonAnswers = ['Yes, prepare'];
     host.pickAnswers = [-1];
     await require('vscode').commands.executeCommand('atrio.prepareReset', 'architect');
     assert.strictEqual(host.clipboard, 'untouched');
@@ -178,10 +189,10 @@ suite('host: activation, views and the reset buttons', () => {
     host.config['atrio.delivery'] = 'clipboard';
     try {
       host.clipboard = 'untouched';
-      host.buttonAnswers = [undefined];
+      host.buttonAnswers = ['Yes, prepare', undefined];
       await require('vscode').commands.executeCommand('atrio.prepareReset', 'cto');
       assert.strictEqual(host.clipboard, 'untouched', 'no copy without the Copy button');
-      host.buttonAnswers = ['Copy'];
+      host.buttonAnswers = ['Yes, prepare', 'Copy'];
       await require('vscode').commands.executeCommand('atrio.prepareReset', 'cto');
       assert.strictEqual(host.clipboard, prepareText(60));
     } finally {
@@ -189,22 +200,32 @@ suite('host: activation, views and the reset buttons', () => {
     }
   });
 
-  test('the TL has live sub-agents: Save before reset warns first, and Cancel sends nothing', async () => {
+  test('the TL has live sub-agents: Save before reset shows the notice, Wait first, and Wait sends nothing', async () => {
     const vscode = require('vscode');
-    host.buttonAnswers = [undefined];
+    host.buttonAnswers = ['Wait'];
     const before = api.steps()?.history.length;
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const w = host.prompts.find((p) => p.kind === 'warning');
-    assert.match(w?.message ?? '', /Before the save before reset for the Team Lead/i);
+    assert.match(w?.message ?? '', /^The Team Lead still has 1 worker and 1 reviewer running\. Let them finish first/);
+    assert.deepStrictEqual(w?.items, ['Wait', 'Go on anyway']);
     assert.strictEqual(api.steps()?.history.length, before);
     assert.ok(!host.prompts.some((p) => p.kind === 'quickPick'));
+  });
+
+  test('order: Save before step 1, and Compact before Save, are refused', async () => {
+    const vscode = require('vscode');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'cto');
+    assert.match(host.prompts[0]?.message ?? '', /Step 1 first/);
+    host.reset();
+    await vscode.commands.executeCommand('atrio.safeReset', 'cto');
+    assert.match(host.prompts[0]?.message ?? '', /no hand-over/);
   });
 
   test('Save before reset types /<oldtonew> into the chosen terminal, never with Enter, and remembers the terminal', async () => {
     const vscode = require('vscode');
     const t = vscode.window.createTerminal('tl window');
     vscode.window.createTerminal('another shell');
-    host.buttonAnswers = ['Go on', 'Send'];
+    host.buttonAnswers = ['Go on anyway', 'Send'];
     // The ways offered: Copy, Choose the terminal. Then the terminal list: 'tl window' first. Then the are-you-sure box.
     host.pickAnswers = [1, 0];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
@@ -215,14 +236,14 @@ suite('host: activation, views and the reset buttons', () => {
     assert.deepStrictEqual(sure?.items, ['Send']);
 
     host.reset();
-    host.buttonAnswers = ['Go on', undefined];
+    host.buttonAnswers = ['Go on anyway', undefined];
     host.pickAnswers = [1];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     assert.strictEqual(t.typed.length, 1, 'Cancel on the are-you-sure box types nothing');
     assert.strictEqual(api.steps()?.history[0].outcome, 'not sent');
 
     host.reset();
-    host.buttonAnswers = ['Go on', 'Send'];
+    host.buttonAnswers = ['Go on anyway', 'Send'];
     host.pickAnswers = [1];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
@@ -234,7 +255,7 @@ suite('host: activation, views and the reset buttons', () => {
 
   test('a closed terminal is not offered again', async () => {
     const vscode = require('vscode');
-    host.buttonAnswers = ['Go on'];
+    host.buttonAnswers = ['Go on anyway'];
     host.pickAnswers = [-1];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const ways = host.prompts.find((p) => p.kind === 'quickPick')?.items ?? [];
@@ -245,6 +266,7 @@ suite('host: activation, views and the reset buttons', () => {
     const vscode = require('vscode');
     host.trusted = false;
     try {
+      host.buttonAnswers = ['Yes, prepare'];
       host.pickAnswers = [-1];
       await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const pick = host.prompts.find((p) => p.kind === 'quickPick');
@@ -292,32 +314,32 @@ suite('host: activation, views and the reset buttons', () => {
 
   test('no record within 20 minutes: the save is marked not recorded, with what to look at', async () => {
     const vscode = require('vscode');
+    host.buttonAnswers = ['Go on anyway', 'Go on'];
     host.pickAnswers = [0];
-    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'architect');
+    await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
     const steps = api.steps();
     const snap = api.snapshot();
     assert.ok(steps && snap);
     steps.check(snap, Date.now() + 21 * 60_000);
-    const rec = steps.history.find((r) => r.seat === 'architect' && r.kind === 'save');
+    const rec = steps.history.find((r) => r.seat === 'tl' && r.kind === 'save');
     assert.strictEqual(rec?.outcome, 'not recorded');
     assert.match(rec?.note ?? '', /Look at the window/);
   });
 
-  test('Safe reset: refused while off; on, refused without a hand-over; with one, it warns and offers /compact', async () => {
+  test('Compact: locked while the state file is not pushed; then it warns and offers /compact', async function () {
+    this.timeout(90_000);
     const vscode = require('vscode');
-    await vscode.commands.executeCommand('atrio.safeReset', 'cto');
-    assert.match(host.prompts[0]?.message ?? '', /experimental and off/);
-    assert.deepStrictEqual(host.prompts[0]?.items, ['Open the setting']);
+    await vscode.commands.executeCommand('atrio.safeReset', 'tl');
+    assert.match(host.prompts[0]?.message ?? '', /Step 2 first: this branch has no upstream/);
 
-    host.reset();
-    await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', true);
+    const remote = tmp('remote');
+    execFileSync('git', ['init', '-q', '--bare', remote]);
+    execFileSync('git', ['remote', 'add', 'origin', remote], { cwd: workspace });
+    execFileSync('git', ['push', '-q', '-u', 'origin', 'main'], { cwd: workspace });
     try {
-      await vscode.commands.executeCommand('atrio.safeReset', 'cto');
-      assert.match(host.prompts[0]?.message ?? '', /no hand-over/);
-
       host.reset();
       host.clipboard = '';
-      host.buttonAnswers = ['Compact anyway'];
+      host.buttonAnswers = ['Go on anyway', 'Compact anyway'];
       host.pickAnswers = [0];
       await vscode.commands.executeCommand('atrio.safeReset', 'tl');
       assert.strictEqual(host.clipboard, '/compact');
@@ -335,17 +357,20 @@ suite('host: activation, views and the reset buttons', () => {
       // A compaction: the pre-compact hook, then the new session, and the gauge clears the hand-over mark.
       st.seen = { ...st.seen, 'pre-compact': Date.now() / 1000 + 1, 'session-start': Date.now() / 1000 + 2 };
       st.handed_off = false;
+      st.fired = [];
       fs.writeFileSync(file, JSON.stringify(st));
       await api.refresh();
       await tick();
       assert.strictEqual(api.steps()?.history[0].outcome, 'recorded');
     } finally {
-      await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', undefined);
+      execFileSync('git', ['remote', 'remove', 'origin'], { cwd: workspace });
+      cleanup(remote);
     }
   });
 
   test('the experimental Claude Code tab: offered only when on, and the link carries the text and the session', async () => {
     const vscode = require('vscode');
+    host.buttonAnswers = ['Yes, prepare'];
     host.pickAnswers = [-1];
     await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
     assert.ok(!(host.prompts[0]?.items ?? []).some((l) => /Claude Code tab/.test(l)));
@@ -353,19 +378,20 @@ suite('host: activation, views and the reset buttons', () => {
     host.reset();
     host.config['atrio.experimental.claudePanelLink'] = true;
     try {
+      host.buttonAnswers = ['Yes, prepare'];
       host.pickAnswers = [0];
       await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const i = pickIndex('Open it in a Claude Code tab');
       assert.ok(i >= 0);
       host.reset();
       host.pickAnswers = [i];
-      host.buttonAnswers = [undefined];
+      host.buttonAnswers = ['Yes, prepare', undefined];
       host.opened = [];
       await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       assert.deepStrictEqual(host.opened, [], 'Cancel on the are-you-sure box opens nothing');
       host.reset();
       host.pickAnswers = [i];
-      host.buttonAnswers = ['Send'];
+      host.buttonAnswers = ['Yes, prepare', 'Send'];
       host.opened = [];
       await vscode.commands.executeCommand('atrio.prepareReset', 'cto');
       const url = host.opened.pop() ?? '';

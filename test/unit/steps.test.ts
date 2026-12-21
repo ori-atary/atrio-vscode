@@ -1,10 +1,10 @@
 import * as assert from 'assert';
-import { SAFE_RESET_TEXT, prepareText, refusal, saveText, warnings } from '../../src/actions/stepRules';
+import { COMPACT_TEXT, StepEvidence, StepRecord, considerations, cycleStart, holdNotice, isPrepareNotice, prepareText, refusal, saveText, stepStates, warnings } from '../../src/actions/stepRules';
 import { addedLines, fromNewRecord, summaryPrompt } from '../../src/actions/explain';
 import { roleCard, toView } from '../../src/views/viewModel';
 import { shortTokens, tokensText } from '../../src/views/gaugeLines';
 import { tokenCount } from '../../src/data/workboard';
-import { RoleView, Snapshot } from '../../src/data/types';
+import { RoleView, Snapshot, StateCommit } from '../../src/data/types';
 
 const role = (over: Partial<RoleView> = {}): RoleView =>
   ({
@@ -21,33 +21,170 @@ const role = (over: Partial<RoleView> = {}): RoleView =>
     ...over,
   }) as RoleView;
 
-suite('the reset buttons\' rules', () => {
-  test('the texts each button delivers', () => {
+const now = Date.parse('2026-12-15T12:00:00Z');
+const MIN = 60_000;
+const ago = (min: number) => now - min * MIN;
+const SID = '33333333-aaaa';
+
+type G = NonNullable<RoleView['gauge']>;
+const gauge = (over: Partial<G> = {}): G => ({ form: 'earlier', pct: 40, handedOff: false, fired: [], alarm: false, seen: {}, src: { file: 'g' }, ...over });
+const handed = (min: number, over: Partial<G> = {}) => gauge({ handedOff: true, handedOffAt: ago(min), fired: ['soon'], ...over });
+const transcript = (over: Partial<NonNullable<RoleView['transcript']>> = {}) => ({ found: true, messages: [], subAgents: [], recentSubAgentFiles: 0, compactions: 0, readSince: 0, ...over });
+const commit = (status: StateCommit['status']): StateCommit => ({ file: 'board/state/tl.md', status });
+const plain = (over: Partial<RoleView> = {}) => role({ gauge: gauge(), transcript: transcript(), stateCommit: commit('ok'), ...over });
+const read: StepEvidence = { transcript: 'read' };
+const states = (r: RoleView, e: StepEvidence = read) => stepStates(r, e, now).steps.map((x) => x.state);
+const sent = (kind: StepRecord['kind'], min: number, over: Partial<StepRecord> = {}): StepRecord => ({ seat: 'tl', role: 'Team Lead', kind, text: '', sentAt: ago(min), sessionId: SID, outcome: 'waiting', note: '', ...over });
+const worker = { id: 'a', kind: 'worker' as const, title: 'Build E1', background: false, src: { file: 't' } };
+const reviewer = { id: 'b', kind: 'reviewer' as const, title: 'Review E1', background: false, src: { file: 't' } };
+
+suite('compact-roleopt: the steps from the records', () => {
+  test('the texts each step delivers, and the notice is known again in both forms', () => {
     assert.match(prepareText(60), /^Manual 55% step from the CEO/);
     assert.strictEqual(saveText('atrio-cto-oldtonew'), '/atrio-cto-oldtonew');
-    assert.strictEqual(SAFE_RESET_TEXT, '/compact');
+    assert.strictEqual(COMPACT_TEXT, '/compact');
+    assert.ok(isPrepareNotice(prepareText(60)) && isPrepareNotice(prepareText(60, { form: 'v2.7' })));
+    assert.ok(!isPrepareNotice('The CTO says: ' + prepareText(60)));
   });
 
-  test('no seat file: every button refuses, naming why', () => {
-    for (const k of ['prepare', 'save', 'safeReset', 'message'] as const) {
-      assert.match(refusal(k, role({ sessionId: undefined }), true) ?? '', /No seat file/);
+  test('nothing on record: step 1 open, 2 and 3 locked with why', () => {
+    const s = stepStates(plain(), read, now);
+    assert.deepStrictEqual(s.steps.map((x) => x.state), ['open', 'locked', 'locked']);
+    assert.match(s.steps[1].why ?? '', /Step 1 first/);
+    assert.match(s.steps[2].why ?? '', /Steps 1 and 2 first/);
+    assert.strictEqual(s.steps[0].confirm, undefined, 'the whole transcript was read and holds no notice');
+    assert.match(refusal('save', plain(), s) ?? '', /Step 1 first/);
+  });
+
+  test('step 1: the notice arrived and the turn after it ended', () => {
+    const waiting = stepStates(plain({ transcript: transcript({ notice: { at: ago(5) } }) }), read, now);
+    assert.strictEqual(waiting.steps[0].state, 'open');
+    assert.match(waiting.steps[0].say, /its turn has not ended/);
+    const done = stepStates(plain({ transcript: transcript({ notice: { at: ago(5), answeredAt: ago(4) } }) }), read, now);
+    assert.deepStrictEqual(done.steps.map((x) => x.state), ['done', 'open', 'locked']);
+    assert.match(done.steps[0].say, /^Done .*turn ended/);
+  });
+
+  test('step 1: the gauge gave its own notice, in both forms of the gauge', () => {
+    for (const g of [gauge({ fired: ['soon'] }), gauge({ form: 'v2.7', pct: null, cycle: 'warned' }), gauge({ form: 'v2.7', pct: null, cycle: 'at the line' })]) {
+      assert.strictEqual(states(plain({ gauge: g }))[0], 'done');
     }
   });
 
-  test('safe reset: off by default; on, it still needs a recorded hand-over', () => {
-    assert.match(refusal('safeReset', role(), false) ?? '', /experimental and off/);
-    assert.match(refusal('safeReset', role(), true) ?? '', /no hand-over/);
-    assert.match(refusal('safeReset', role({ gauge: undefined }), true) ?? '', /no state/);
-    assert.strictEqual(refusal('safeReset', role({ gauge: { ...role().gauge!, handedOff: true } }), true), undefined);
-    assert.strictEqual(refusal('prepare', role(), false), undefined);
+  test('step 2: needs the hand-over and the state file committed and pushed, and says which is missing', () => {
+    const noHand = stepStates(plain({ gauge: gauge({ fired: ['soon'] }) }), read, now);
+    assert.match(noHand.steps[1].say, /Missing: the gauge records no hand-over/);
+    assert.match(noHand.steps[1].say, /In place: board\/state\/tl\.md is committed and pushed/);
+    for (const [status, words] of [['uncommitted', /not committed/], ['unpushed', /not pushed/], ['missing', /not in git/], ['no-upstream', /no upstream/], ['no-git', /git could not be read/], ['untrusted', /not trusted/]] as const) {
+      const s = stepStates(plain({ gauge: handed(3), stateCommit: commit(status) }), read, now);
+      assert.deepStrictEqual(s.steps.map((x) => x.state), ['done', 'open', 'locked'], status);
+      assert.match(s.steps[1].say, words);
+      assert.match(s.steps[2].why ?? '', words);
+      assert.match(refusal('compact', plain({ gauge: handed(3), stateCommit: commit(status) }), s) ?? '', /Step 2 first/);
+    }
+    assert.deepStrictEqual(states(plain({ gauge: handed(3) })), ['done', 'done', 'open']);
+    assert.deepStrictEqual(states(plain({ gauge: handed(3), stateCommit: undefined })), ['done', 'open', 'locked']);
   });
 
-  test('warnings: a working window, a second hand-over, live sub-agents', () => {
-    const subs = { found: true, messages: [], recentSubAgentFiles: 1, compactions: 0, subAgents: [{ id: 'a', kind: 'worker' as const, title: 'Build E1', background: false, src: { file: 't' } }] };
-    const w = warnings('save', role({ activity: 'working', gauge: { ...role().gauge!, handedOff: true }, transcript: subs }));
-    assert.strictEqual(w.length, 3);
-    assert.match(w[2], /1 sub-agent still runs from this window: worker: Build E1/);
-    assert.ok(warnings('safeReset', role()).some((x) => /not yet proven/.test(x)));
+  test('step 2 is dated after step 1: a new notice after the hand-over starts the steps again', () => {
+    const again = plain({ gauge: handed(10), transcript: transcript({ notice: { at: ago(5), answeredAt: ago(4) } }) });
+    const s = stepStates(again, read, now);
+    assert.deepStrictEqual(s.steps.map((x) => x.state), ['done', 'open', 'locked']);
+    assert.match(s.steps[1].say, /older than your newest notice/);
+    const before = plain({ gauge: handed(3), transcript: transcript({ notice: { at: ago(5), answeredAt: ago(4) } }) });
+    assert.deepStrictEqual(states(before), ['done', 'done', 'open']);
+  });
+
+  test('step 3: a completed compaction starts a new cycle and clears the ticks', () => {
+    const g = gauge({ handedOffAt: ago(30), seen: { 'pre-compact': ago(20), 'session-start': ago(19) } });
+    const r = plain({ gauge: g, transcript: transcript({ notice: { at: ago(40), answeredAt: ago(39) } }) });
+    const s = stepStates(r, { transcript: 'read', sent: [sent('compact', 21, { outcome: 'recorded' })] }, now);
+    assert.deepStrictEqual(s.steps.map((x) => x.state), ['open', 'locked', 'locked']);
+    assert.strictEqual(s.cycle, ago(20));
+    assert.match(s.last ?? '', /compaction was recorded/);
+    assert.strictEqual(cycleStart(gauge({ seen: { 'session-start': ago(1) } })), 0, 'a resume alone is no compaction');
+    assert.strictEqual(cycleStart(handed(30, { seen: { 'pre-compact': ago(20), 'session-start': ago(19) } })), 0, 'the mark still stands: it did not complete');
+    assert.strictEqual(cycleStart(handed(5, { seen: { 'pre-compact': ago(20), 'session-start': ago(19) } })), ago(20), 'handed over again since');
+  });
+
+  test('step 3: sent and waiting, or not recorded, as before', () => {
+    const r = plain({ gauge: handed(3) });
+    assert.match(stepStates(r, { transcript: 'read', sent: [sent('compact', 1)] }, now).steps[2].say, /waiting for the gauge/);
+    assert.match(stepStates(r, { transcript: 'read', sent: [sent('compact', 30, { outcome: 'not recorded' })] }, now).steps[2].say, /not recorded/);
+    assert.match(stepStates(plain({ gauge: handed(3, { form: 'v2.7', cycle: 'compacting' }) }), read, now).steps[2].say, /Compacting now/);
+  });
+
+  test('ticks come from the records: the same after a reload, and a sent step alone ticks nothing', () => {
+    const r = plain({ gauge: handed(3) });
+    assert.deepStrictEqual(stepStates(r, { transcript: 'read', sent: [sent('prepare', 9), sent('save', 4)] }, now).steps.map((x) => x.state), states(r));
+    assert.deepStrictEqual(states(plain(), { transcript: 'read', sent: [sent('prepare', 2), sent('save', 1)] }), ['open', 'locked', 'locked']);
+  });
+
+  test('transcripts off or not found: says so and takes your confirmation, for this session and cycle only', () => {
+    for (const [t, words] of [['off', /Reading transcripts is off/], ['missing', /No transcript/], ['untrusted', /not trusted/]] as const) {
+      const s = stepStates(plain({ transcript: undefined }), { transcript: t }, now);
+      assert.match(s.steps[0].say, words);
+      assert.strictEqual(s.steps[0].confirm, true);
+    }
+    const confirmed = { sessionId: SID, cycle: 0, at: ago(2) };
+    const s = stepStates(plain({ transcript: undefined }), { transcript: 'off', confirmed }, now);
+    assert.deepStrictEqual(s.steps.map((x) => x.state), ['done', 'open', 'locked']);
+    assert.match(s.steps[0].say, /confirmed by you/);
+    assert.strictEqual(states(plain({ sessionId: 'another1' }), { transcript: 'off', confirmed })[0], 'open');
+    const compacted = plain({ gauge: gauge({ seen: { 'pre-compact': ago(1), 'session-start': ago(1) } }) });
+    assert.strictEqual(states(compacted, { transcript: 'off', confirmed })[0], 'open');
+  });
+
+  test('a notice that may have scrolled out: says it reads only the end; a later hand-over implies step 1', () => {
+    const partial = transcript({ readSince: ago(1) });
+    const s = stepStates(plain({ transcript: partial }), read, now);
+    assert.match(s.steps[0].say, /only the end/);
+    assert.strictEqual(s.steps[0].confirm, true);
+    const later = stepStates(plain({ gauge: handed(3), transcript: partial }), read, now);
+    assert.strictEqual(later.steps[0].state, 'done');
+    assert.match(later.steps[0].say, /hand-over recorded.* came after it/);
+  });
+
+  test('no window: all three locked, each naming why; an answer is refused too', () => {
+    const r = role({ sessionId: undefined });
+    const s = stepStates(r, read, now);
+    assert.deepStrictEqual(s.steps.map((x) => x.state), ['locked', 'locked', 'locked']);
+    for (const k of ['prepare', 'save', 'compact', 'message'] as const) {
+      assert.match(refusal(k, r, s) ?? '', /No seat file/);
+    }
+  });
+
+  test('compact keeps its refusals: no gauge state, no hand-over', () => {
+    const r = plain({ gauge: undefined });
+    assert.match(refusal('compact', r, stepStates(r, read, now)) ?? '', /no state/);
+    const g = plain({ gauge: gauge({ fired: ['soon'] }) });
+    assert.match(refusal('compact', g, stepStates(g, read, now)) ?? '', /no hand-over/);
+  });
+
+  test('work still running: the notice names it, for steps 2 and 3 only', () => {
+    const r = plain({ transcript: transcript({ subAgents: [worker, { ...worker, id: 'c', title: 'Build E2' }, reviewer] }) });
+    const h = holdNotice('save', r);
+    assert.strictEqual(h?.message, 'The Team Lead still has 2 workers and 1 reviewer running. Let them finish first: their results would arrive after the hand-over.');
+    assert.match(h?.detail ?? '', /worker: Build E1\nworker: Build E2\nreviewer: Review E1/);
+    assert.match(holdNotice('compact', r)?.message ?? '', /after the compaction/);
+    assert.strictEqual(holdNotice('prepare', r), undefined);
+    assert.match(holdNotice('save', plain({ mergeInFlight: true }))?.message ?? '', /merge is not finished/);
+    assert.strictEqual(holdNotice('save', plain()), undefined);
+  });
+
+  test('step 1\'s box: what it is doing, its state file, its reading, and that it boots again as the same role', () => {
+    const state = { file: 'board/state/tl.md', inFlight: [{ text: 'Merge of lane E1 waits', line: 3 }], received: [{ text: 'From the CTO: hold the tag', line: 9 }], openChecklist: [] };
+    const r = plain({ activity: 'working', state, mergeInFlight: true, transcript: transcript({ subAgents: [worker] }) });
+    const text = considerations(r, read, 'Context: 57%.', stepStates(r, read, now), now);
+    for (const part of [/Working now/, /1 worker:/, /merge in the project's checkout/, /Merge of lane E1 waits/, /hold the tag/, /Context: 57%/, /same role/]) {
+      assert.match(text, part);
+    }
+    assert.match(considerations(plain({ transcript: undefined }), { transcript: 'off' }, '', stepStates(plain(), read, now), now), /cannot see its workers/);
+  });
+
+  test('warnings: a working window, a second hand-over, the unproven compaction', () => {
+    assert.strictEqual(warnings('save', role({ activity: 'working', gauge: handed(1) })).length, 2);
+    assert.ok(warnings('compact', role()).some((x) => /[Nn]ot yet proven/.test(x)));
     assert.deepStrictEqual(warnings('prepare', role()), []);
   });
 });
@@ -133,7 +270,7 @@ suite('view data', () => {
       roles: [{ ...role(), transcript: { found: true, messages: [{ who: 'assistant' as const, text: 'x'.repeat(9000) }], subAgents: [], recentSubAgentFiles: 0, compactions: 0 } }],
       needs: [], glossary: [], board: [], briefs, backlog: [], backlogTotal: 0, activity: [], timeline: { days: [], rows: [], source: 'board' as const }, worktrees: [], warnings: [],
     } as Snapshot;
-    const v = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
+    const v = toView(snap, [], { claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
     assert.strictEqual(v.inFlight.length, 6);
     assert.strictEqual(v.inFlightMore, 3);
     assert.strictEqual(v.inFlight[0].id, 'b-8');

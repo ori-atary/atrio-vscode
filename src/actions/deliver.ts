@@ -63,6 +63,8 @@ export interface DeliveryUi {
   info(message: string): void;
   /** A modal warning; true when the CEO pressed the button. */
   warn(message: string, detail: string, button: string): Promise<boolean>;
+  /** A modal warning with several buttons, the first the default; the one pressed, or undefined. */
+  choose(message: string, detail: string, buttons: string[]): Promise<string | undefined>;
   /** A refusal; true when the CEO pressed the optional button. */
   refuse(message: string, button?: string): Promise<boolean>;
 }
@@ -92,6 +94,9 @@ export const realUi: DeliveryUi = {
   async warn(message, detail, button) {
     const got = await vscode.window.showWarningMessage(message, { modal: true, detail }, button);
     return got === button;
+  },
+  async choose(message, detail, buttons) {
+    return vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons);
   },
   async refuse(message, button) {
     const got = await vscode.window.showWarningMessage(message, ...(button ? [button] : []));

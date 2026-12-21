@@ -177,6 +177,10 @@ export interface TranscriptView {
   recentSubAgentFiles: number;
   compactions: number;
   model?: string;
+  /** The newest Prepare notice typed into this window, and when the turn after it ended. */
+  notice?: { at: number; answeredAt?: number };
+  /** How far back the notice was looked for: 0 for the whole transcript, else the time of the first line read. */
+  readSince?: number;
 }
 
 export type RoleActivity =
@@ -206,6 +210,13 @@ export interface StateFileSummary {
   openChecklist: { text: string; line: number }[];
 }
 
+/** What git says about a role's state file, read only; the upstream as last known here (the panel never fetches). */
+export interface StateCommit {
+  /** The path as the project names it. */
+  file: string;
+  status: 'ok' | 'uncommitted' | 'unpushed' | 'missing' | 'no-upstream' | 'no-git' | 'untrusted' | 'bad-path';
+}
+
 export interface RoleView {
   /** The seat name: cto, architect, tl, or tl-<name>. */
   seat: string;
@@ -229,6 +240,10 @@ export interface RoleView {
   gaugeNote?: string;
   statusSrc?: Source;
   state?: StateFileSummary;
+  /** The state file's commit, for the Save step. */
+  stateCommit?: StateCommit;
+  /** Team Lead seats: git holds MERGE_HEAD in the project's checkout, so a merge is not finished. */
+  mergeInFlight?: boolean;
   transcript?: TranscriptView;
   seatSrc?: Source;
 }

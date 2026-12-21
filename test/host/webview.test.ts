@@ -167,20 +167,29 @@ suite('webview pages', () => {
     assert.ok(p.text().includes(hostile), 'the markup shows as text');
   });
 
-  test('sidebar buttons post asks only: a role\'s reset buttons and the tab links', () => {
+  test('sidebar buttons post asks only: a role\'s compact-roleopt steps and the tab links', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
     // The CTO at 42% is below its notice line: its buttons wait behind one link. The TL at 57% shows them.
     const role = (label: string) => [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === label) as HTMLElement;
-    assert.strictEqual(role('CTO').querySelectorAll('.btns .btn').length, 0, 'no buttons below the line');
-    assert.ok(role('Team Lead').querySelectorAll('.btns .btn').length > 0, 'buttons near the line');
-    assert.ok(![...doc.querySelectorAll('button')].some((b) => b.textContent === 'Safe reset'), 'Safe reset hides while its setting is off');
+    assert.strictEqual(role('CTO').querySelectorAll('.btn.step').length, 0, 'no buttons below the line');
+    assert.strictEqual(role('Team Lead').querySelectorAll('.btn.step').length, 3, 'the set near the line');
+    assert.ok(![...doc.querySelectorAll('button')].some((b) => /^(Message|Safe reset)$/.test(b.textContent ?? '')), 'no Message and no Safe reset');
+    assert.ok(/compact-roleopt/.test(role('CTO').textContent ?? ''));
     assert.strictEqual(doc.querySelector('.head'), null, 'no button row repeating the view\'s toolbar');
     p.posted.length = 0;
     (role('CTO').querySelector('[aria-expanded]') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [], 'showing the buttons asks for nothing');
-    (role('CTO').querySelector('.btns .btn') as HTMLElement).click();
+    (role('CTO').querySelector('.btn.step') as HTMLElement).click();
+    // A locked step stays reachable by the keyboard, says why to a screen reader, and posts nothing.
+    const locked = role('CTO').querySelectorAll('.btn.step')[1] as HTMLButtonElement;
+    assert.strictEqual(locked.getAttribute('aria-disabled'), 'true');
+    assert.ok(!locked.disabled);
+    const why = locked.getAttribute('aria-describedby')!.split(' ')[0];
+    assert.match(doc.getElementById(why)?.textContent ?? '', /Step 1 first/);
+    assert.match(locked.title, /Step 1 first/);
+    locked.click();
     (role('CTO').querySelector('.row .link') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'cto' }, { type: 'openTab', tab: 'role:cto' }]);
   });
@@ -749,7 +758,7 @@ suite('webview pages', () => {
     assert.deepStrictEqual(m.errors, []);
   });
 
-  test('empty states: the status bar with no seats, a role that cannot take a message, a Timeline with nothing dated', () => {
+  test('empty states: the status bar with no seats, a role with no window, a Timeline with nothing dated', () => {
     const snap = JSON.parse(JSON.stringify(sideSnapshot));
     for (const r of snap.roles) {
       delete r.sessionId;
@@ -766,12 +775,13 @@ suite('webview pages', () => {
     const doc = p.dom.window.document;
     assert.strictEqual(doc.querySelector('textarea'), null, 'no message box');
     assert.ok(![...doc.querySelectorAll('button')].some((b) => /^(Message|Send\.\.\.)$/.test(b.textContent ?? '')), 'no Message and no Send');
-    assert.match(doc.querySelector('.no-compose')?.textContent ?? '', /nowhere to send a message/);
-    // A seated role keeps its box.
+    assert.deepStrictEqual([...doc.querySelectorAll('.btn.step')].map((b) => b.getAttribute('aria-disabled')), ['true', 'true', 'true']);
+    assert.match(doc.querySelector('.compact-set')?.textContent ?? '', /No seat file names a window/);
+    // A seated role has no free message box either.
     const q = page('main.js');
     q.send({ type: 'data', data: mainData, tab: 'role:cto' });
-    assert.ok(q.dom.window.document.querySelector('textarea[data-key="draft-cto"]'));
-    assert.ok(button(q, 'Message'));
+    assert.strictEqual(q.dom.window.document.querySelector('textarea'), null);
+    assert.ok(![...q.dom.window.document.querySelectorAll('button')].some((b) => b.textContent === 'Message'));
 
     const none = JSON.parse(JSON.stringify(mainData));
     none.timeline.rows = [];

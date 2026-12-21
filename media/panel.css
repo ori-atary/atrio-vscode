@@ -32,11 +32,7 @@ a:hover, .link:hover { text-decoration: underline; }
 .btn:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
 .btn.primary { background: var(--vscode-button-background, var(--acc)); color: var(--vscode-button-foreground, #fff); }
 .btn.primary:hover { background: var(--vscode-button-hoverBackground, var(--acc)); }
-.btn.danger { border-color: var(--bad); color: var(--bad); background: transparent; }
-.btn.danger:hover { background: rgba(241, 112, 123, 0.12); }
 /* Off by a setting: plain, not red, so a button that does nothing does not look like a warning. */
-.btn.danger.off { border-color: var(--line, rgba(128, 128, 128, 0.35)); color: inherit; }
-.btn.danger.off:hover { background: transparent; }
 .which { margin: 2px 0 8px; }
 .btn[disabled], .btn.off { opacity: 0.5; cursor: not-allowed; }
 .btn.mini { padding: 1px 6px; font-size: 0.82em; }
@@ -199,8 +195,6 @@ ul.q-forecast { padding-left: 18px; margin: 4px 0; }
 .msg .who { font-size: 0.78em; color: var(--muted); margin-bottom: 2px; }
 .answer { margin-top: 6px; }
 .answer textarea { box-sizing: border-box; width: 100%; min-height: 56px; resize: vertical; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-focusBorder, var(--line)); border-radius: 3px; padding: 6px; }
-.compose { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; }
-.compose textarea { flex: 1; min-height: 54px; resize: vertical; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 3px; padding: 6px; }
 .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 3px 10px; font-size: 0.92em; }
 .kv .k { color: var(--muted); }
 ul.plain { padding-left: 18px; margin: 4px 0; }
@@ -324,3 +318,16 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .subrow-main[role=button]:hover { background: var(--hover); }
 .sub-open { color: var(--acc); }
 .gauge.subgauge .fill { background: var(--muted); }
+
+/* compact-roleopt: three steps in order, a tick on each done one. */
+.compact-set { margin-top: 6px; max-width: 46em; }
+.compact-title { font-size: 0.85em; color: var(--muted); }
+.csteps { list-style: none; margin: 2px 0 0; padding: 0; }
+.cstep { margin: 0 0 4px; }
+.cstep-head { display: flex; align-items: center; gap: 4px; }
+.tick { display: inline-block; width: 1.1em; flex: none; text-align: center; color: var(--ok); font-weight: 700; }
+.btn.step { white-space: normal; text-align: left; }
+.btn.step.off { background: transparent; border-color: var(--line, rgba(128, 128, 128, 0.35)); }
+.cstep-say, .cstep-confirm { margin-left: calc(1.1em + 4px); overflow-wrap: anywhere; }
+.unproven { font-size: 0.9em; opacity: 0.85; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

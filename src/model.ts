@@ -214,7 +214,7 @@ export class PanelModel implements vscode.Disposable {
       this.disposables.push(w, w.onDidChange(on), w.onDidCreate(on), w.onDidDelete(on));
     }
     // A commit or a merge moves HEAD or a branch ref; the activity map follows it.
-    const git = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.opts.root), '.git/{HEAD,refs/heads/**}'));
+    const git = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(this.opts.root), '.git/{HEAD,MERGE_HEAD,refs/heads/**,refs/remotes/**}'));
     const onGit = () => this.request('git ref moved');
     this.disposables.push(git, git.onDidChange(onGit), git.onDidCreate(onGit));
   }

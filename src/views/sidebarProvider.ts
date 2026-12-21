@@ -73,7 +73,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider, vscode.Dispo
     if (!this.view || !snap) {
       return;
     }
-    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects);
+    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects, this.steps.confirmations);
     const p = this.lastPosted.project;
     // The view's title bar already holds Map, Timeline, Board, Refresh and Help: the project goes beside it.
     this.view.description = [p.folder, p.version ? 'ATRIO v' + p.version : ''].filter(Boolean).join(' \u00b7 ');

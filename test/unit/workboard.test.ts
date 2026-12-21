@@ -91,10 +91,10 @@ suite('the Board', () => {
         activity: [], timeline: { days: [], rows: [], source: 'board' as const }, worktrees: [], warnings: [],
       } as Snapshot;
       assert.strictEqual(bl.total, 3, 'the backlog file has three open rows, one of them in flight');
-      const v = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
+      const v = toView(snap, [], { claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask' } as never);
       assert.strictEqual(v.backlogTotal, board.filter((c) => c.column === 'backlog').length);
       assert.deepStrictEqual(v.backlog.map((b) => b.num), ['LL-4', 'LL-5']);
-      const one = toView(snap, [], { safeReset: false, claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask', backlogTop: 1 } as never);
+      const one = toView(snap, [], { claudePanelLink: false, modelSummaries: false, readTranscripts: true, delivery: 'ask', backlogTop: 1 } as never);
       assert.deepStrictEqual([one.backlog.length, one.backlogTotal], [1, 2], 'the sidebar shows the top few of the full count');
     } finally {
       cleanup(root);

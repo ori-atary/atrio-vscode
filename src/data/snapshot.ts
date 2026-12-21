@@ -4,9 +4,9 @@
 import * as path from 'path';
 import { readActivity } from './activity';
 import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
-import { isRecord, readJson, readText, str } from './fsutil';
+import { exists, isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
-import { worktrees } from './git';
+import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
@@ -167,6 +167,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     }
   }
   const out: RoleView[] = [];
+  const merging = opts.trusted && (await mergeInFlight(opts.root));
   for (const { seat, kind } of order) {
     const skill = `${project.prefix}-${kind}`;
     const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
@@ -206,6 +207,13 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
         role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5, projectRoot: opts.root });
       }
     }
+    if (sessionId) {
+      // Git is asked only once a hand-over is on record: until then step 2 waits for that anyway.
+      if (role.gauge?.handedOff) {
+        role.stateCommit = await checkState(opts, spec.stateFile, seat, kind);
+      }
+      role.mergeInFlight = kind === 'tl' && merging ? true : undefined;
+    }
     const a = activityOf(role, now, opts.workingSeconds ?? 90);
     role.activity = a.activity;
     role.gaugeNote = a.note;
@@ -214,6 +222,16 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     out.push(role);
   }
   return out;
+}
+
+/**
+ * The seat's state file: the role's `state_file` in .claude/roleopt.json, else board/state/<seat>.md. A named Team
+ * Lead seat (tl-<name>) with a file of its own under board/state is read by that one, not by the plain seat's.
+ */
+async function checkState(opts: SnapshotOptions, named: string | undefined, seat: string, kind: RoleKind): Promise<RoleView['stateCommit']> {
+  const own = `board/state/${seat}.md`;
+  const file = named && !(seat !== kind && (await exists(path.join(opts.root, 'board', 'state', `${seat}.md`)))) ? named : own;
+  return opts.trusted ? stateCommit(opts.root, file) : { file, status: 'untrusted' };
 }
 
 export function activityOf(role: RoleView, now: number, workingSeconds: number): Activity {
