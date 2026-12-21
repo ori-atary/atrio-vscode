@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { queueLane } from '../data/queue';
+import { finishedLanes } from '../data/queue';
 import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
@@ -413,7 +413,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
       const card = (s.board ?? []).find((c) => c.brief === b.id || c.key === 'brief:' + b.id);
-      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, finished: b.lanes.filter((l) => /^(merged|done|folded)$/.test(queueLane(l).word)).length, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, finished: finishedLanes(b), src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
     // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
@@ -427,12 +427,12 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
-    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 400), step: cut(x.step, 240), about: x.about ? cut(x.about, 400) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
+    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 400), step: cut(x.step, 240), about: x.about ? cut(x.about, 400) : undefined, from: x.from ? cut(x.from, 200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
     ceoSettled: (s.ceoSettled ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 600), src: x.src })),
     ceoSettledTotal: (s.ceoSettled ?? []).length,
-    ceoBlocked: (s.ceoBlocked ?? []).slice(0, 6),
-    ceoRisks: (s.ceoRisks ?? []).slice(0, 6),
+    ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
+    ceoRisks: (s.ceoRisks ?? []).slice(0, 30),
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

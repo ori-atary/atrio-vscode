@@ -650,10 +650,10 @@ suite('webview pages', () => {
       { id: 'board:8', question: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', askRole: 'cto', inferred: false, src, summary: {
         what: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', soWhat: 'Part of "Fit for colleagues" (2026-12-19-request.md): records off main.', soWhatFrom: { said: 'backlog item 137, which it names', src: { file: 'board/BACKLOG.md', line: 152 } },
         feature: { name: 'Fit for colleagues', briefId: 'a-20261219-1', src }, stands: 'Its brief is in flight: 2 of 5 lanes finished.', todo: 'Choose one.', options: [{ label: 'Keep', recommended: false }, { label: 'Delete', recommended: false }], derived: ['what', 'options', 'feature'] } },
-      { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: [] } },
+      { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, feature: { name: 'The demo', briefId: 'a-20261219-2', src }, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: ['feature'] } },
     ];
     d.needsTotal = 2;
-    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', about: 'Comes with: the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
+    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', from: 'the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
     d.ceoNextTotal = 1;
     d.ceoSettled = [{ text: 'Done: <b>his</b> go.', src }];
     d.ceoSettledTotal = 1;
@@ -663,13 +663,14 @@ suite('webview pages', () => {
     p.send({ type: 'data', data: d, tab: 'ceo' });
     assert.deepStrictEqual(p.errors, []);
     const doc = p.dom.window.document;
-    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 1 step is yours to take.');
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 1 step is on your list.');
     const card = doc.querySelector('[data-need="board:8"]') as HTMLElement;
     assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The old branches: keep or delete', 'the question heads the card; its references are left out');
     assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['So what', 'Now what']);
     assert.match(card.textContent ?? '', /Part of "Fit for colleagues": records off main\..*Read from backlog item 137, which it names\..*2 of 5 lanes finished/);
     (([...card.querySelectorAll('button')].find((b) => b.textContent === 'Details')) as HTMLElement).click();
     assert.ok(doc.querySelector('[data-need="board:8"] .xdetails')?.textContent?.includes('issue/a-20261214-11-x, 9d3a87d'), 'Details keeps the record whole');
+    assert.match(doc.querySelector('[data-need="board:9"]')?.textContent ?? '', /So whatNot given Ask whyIt names the brief \u201cThe demo\u201d\./);
     p.posted.length = 0;
     ([...doc.querySelectorAll('[data-need="board:9"] button')].find((b) => b.textContent === 'Ask why') as HTMLElement).click();
     assert.deepStrictEqual(p.posted, [], 'only starts the answer');
@@ -683,9 +684,33 @@ suite('webview pages', () => {
     fold.open = true;
     fold.dispatchEvent(new p.dom.window.Event('toggle'));
     p.send({ type: 'data', data: d });
+    assert.deepStrictEqual((p.state() as { ceoOpen?: object }).ceoOpen, { settled: true }, 'and across a reload');
+    assert.match(p.text(), /The record gives no reason for these\./);
     assert.strictEqual((doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
     assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
     assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('calm text drops only references inside brackets, never a condition, an amount or an option', () => {
+    const p = page('main.js');
+    const calm = (t: string) => {
+      const src = { file: 'board/BOARD.md', line: 9 };
+      p.send({ type: 'data', data: { ...(mainData as object), ceoNext: [{ text: t, step: t, src }], ceoNextTotal: 1 }, tab: 'ceo' });
+      return p.dom.window.document.querySelector('.next-ceo .step')?.textContent;
+    };
+    for (const [from, to] of [
+      ['The branches (four design/*, issue/atrio-20261214-11-standard) kept locally (their remotes deleted, atrio-20261219-1/cto/3): keep or delete.', 'The branches kept locally (their remotes deleted): keep or delete.'],
+      ['Reliable (the CEO\'s request, 2026-12-19-request-public.md): records off main.', 'Reliable (the CEO\'s request): records off main.'],
+      ['His go (2026-12-20-go.md, brief atrio-20261220-1) at (c08b12a).', 'His go at.'],
+      ['Sign the note (before Wednesday, docs/releases.md step 3)', 'Sign the note (before Wednesday, docs/releases.md step 3)'],
+      ['The go (the start-load check and the approval page; atrio-20261216-2/cto/50).', 'The go (the start-load check and the approval page).'],
+      ['Records (A a branch, B docs/x.md)', 'Records (A a branch, B docs/x.md)'],
+    ]) {
+      assert.strictEqual(calm(from), to);
+    }
+    for (const same of ['Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)']) {
+      assert.strictEqual(calm(same), same);
+    }
   });
 
   test('a decision that other records also ask says "Also in", each a link to its record', () => {
@@ -694,6 +719,9 @@ suite('webview pages', () => {
     snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
     const view = toView(snap, [], readSettings());
     assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
+    snap.ceoSettled = Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } }));
+    const many = toView(snap, [], readSettings());
+    assert.deepStrictEqual([many.ceoSettled.length, many.ceoSettledTotal], [40, 41]);
     assert.strictEqual(view.needs[1]?.alsoIn, undefined);
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });

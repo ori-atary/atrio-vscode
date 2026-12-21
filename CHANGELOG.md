@@ -5,9 +5,10 @@
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you;
   each decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
   type; the lines the CTO already closed ("Done: ...", "Recorded: ...") fold under **Already settled**, and a step such
-  a line leaves you ("His step: ...") stays in your list. **How things stand** shows the briefs in flight with their
-  lanes finished, and the page's own Blocked and Risks. References (files, ids, commits) in short brackets are left out
-  of the text and stay whole under **Details**. The count of next steps, in the sidebar and the status bar's tooltip
+  a line leaves you ("His step: ...", a question, anything past its closed words that speaks of you) stays in your list. **How things stand** shows the briefs in flight with their
+  lanes finished, and the page's own Blocked and Risks. A bracket's references (files, ids,
+  branches, commits) are left out of the text, never its other words; the record stays whole under **Details**, on
+  hover and behind its link. The count of next steps, in the sidebar and the status bar's tooltip
   too, is now of the steps still open.
 - **So what is read from the brief when the ask gives no reason**, and says from where: the brief's short version, else
   the first line of its Definition of Done; the backlog item the ask names, or one a brief ties to it in the same

@@ -117,6 +117,11 @@ export function mergeDate(said: string): string | undefined {
 }
 
 const FINISHED = new Set<LaneWord>(['merged', 'done', 'folded']);
+
+/** How many of a brief's lanes the records say are finished. */
+export function finishedLanes(b: Pick<BriefView, 'lanes'>): number {
+  return b.lanes.filter((l) => FINISHED.has(queueLane(l).word)).length;
+}
 const AT_WORK = new Set<LaneWord>(['being built', 'built', 'in review', 'fix round', 'part merged']);
 
 /** A date as a record writes it ("2026-12-18", "2026-12-18 21:56 UTC", "2026-12-19 01:27 local"), in epoch ms. */

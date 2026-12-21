@@ -480,7 +480,7 @@ export function definitionOfDone(text: string): { text: string; line: number } |
     if (at < 0) {
       return undefined;
     }
-    const rest = ls[at].text.replace(/^\*\*[^*]+\*\*\.?\s*/, '').trim();
+    const rest = ls[at].text.replace(/^\*\*[^*]+\*\*[.:]?\s*/, '').trim();
     // Words on the label's line that only lead to a list ("Each line is met and evidenced in the report:") are not it.
     if (rest && !/:$/.test(rest)) {
       let body = rest;
@@ -492,6 +492,17 @@ export function definitionOfDone(text: string): { text: string; line: number } |
       }
     }
     from = at + 1;
+  }
+  // Prose under the heading, with no list first.
+  const first = ls.slice(from).findIndex((l) => l.text.trim());
+  if (sec && first >= 0 && !/^\s*(?:[-*]|\d+[.)])\s|^#|^\||^<|:\s*$/.test(ls[from + first].text)) {
+    let body = '';
+    for (let j = from + first; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^#/.test(ls[j].text); j++) {
+      body += (body ? ' ' : '') + ls[j].text.trim();
+    }
+    if (!/:$/.test(body)) {
+      return { text: firstSentence(body, 260), line: ls[from + first].line };
+    }
   }
   for (let i = from; i < ls.length; i++) {
     const t = ls[i].text;
@@ -983,10 +994,27 @@ export function toYou(q: string): string {
 
 /** A line of the CEO's page the CTO closed: "Done: ...", "Recorded: ...". */
 const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*:\s*/i;
-/** A sentence that leaves the CEO a step: "His step: ...", "His own steps: ...; ...". */
-const OWN_STEPS = /^(?:His|Your|The CEO's)\s+(?:own\s+|next\s+)*steps?\s*:\s*/i;
-/** A sentence inside a closed line that opens something again: it is a step of its own, whatever closed before it. */
-const STILL_OPEN = /^(?:Now|Next|Open|Waiting)\s*:/i;
+/** Words that leave the CEO a step: "His step: ...", "His own steps (before Wednesday): ...", "His next step is to ...". */
+const OWN_STEPS = /^(?:His|Your|The CEO's)\s+(?:own\s+|next\s+)*steps?\s*(?:\([^()]*\)\s*)?(?::|(?:is|are)(?:\s+to)?\b)\s*/i;
+/** Words that open something again. */
+const STILL_OPEN = /^(?:Now|Next|(?:Still )?open|Waiting|Remaining|Left|To ?do|Pending|Decide)\s*:\s*/i;
+/** Whose step it plainly is, when it is not the CEO's. */
+const OTHER_ACTOR = /^(?:the\s+)?(?:\w+\s+)?(?:TL|Team Lead|CTO|Architect|workers?|reviewers?)\b(?!'s)/i;
+
+/**
+ * Whether a part of a closed line, past its closed words, may still be the CEO's: it asks, opens something again, says
+ * a go is to come, or speaks of the CEO at all. It fails open on purpose: a step too many costs the CEO a glance, and
+ * a hidden ask costs a decision.
+ */
+function leavesAStep(part: string): boolean {
+  return /\?\s*$/.test(part) || OWN_STEPS.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || /\b(?:the CEO|his|him|he|you|your)\b/i.test(part) || /\b(?:go|yes|answer|decision) (?:follows|is needed|comes)\b/i.test(part);
+}
+
+/** Two steps are one only when they ask the same and name the same numbers: v2.7.1's note is not v2.7.2's. */
+function sameStep(a: string, b: string): boolean {
+  const nums = (s: string) => [...new Set(s.toLowerCase().match(/[\w.#-]*\d[\w.-]*/g) ?? [])].map((x) => x.replace(/[.-]+$/, '')).sort().join(' ');
+  return sameAsk(a, b) && nums(a) === nums(b);
+}
 
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
@@ -1011,27 +1039,39 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
       continue;
     }
     settled.push({ text, src });
-    for (const said of parts.filter((x) => OWN_STEPS.test(x) || STILL_OPEN.test(x) || CEO_WAIT.test(x))) {
-      // The step ends at its own full stop, also where a version number and not a capital opens the next sentence.
-      const s = said.split(/(?<=\w{3}\.|\)\.)\s+/)[0];
-      for (const c of OWN_STEPS.test(s) ? clauses(s.replace(OWN_STEPS, '')) : [toYou(s.replace(STILL_OPEN, '').trim())]) {
-        const step = cap(c.replace(/[.;,\s]+$/, ''));
-        // The same step left by two lines is one step: the first line on the page keeps it and names the other.
-        const same = open.find((o) => sameAsk(o.step, step));
-        if (same) {
-          same.alsoIn = [...(same.alsoIn ?? []), src];
-        } else if (step) {
-          open.push({ text: s, src, step, about: `Comes with: ${cut(yours(parts[0].replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120)}` });
-        }
+    const all = parts.flatMap((x) => clauses(x));
+    const from = cut(yours(all[0].replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120);
+    // The closed words themselves are settled, unless they also say something waits; the parts after them are read one
+    // by one. "His own steps: a; b; c" goes on over its semicolons.
+    let own = false;
+    for (const [i, part] of all.entries()) {
+      const starts = parts.some((x) => x.startsWith(part));
+      own = OWN_STEPS.test(part) || (own && !starts);
+      if (SETTLED.test(part) ? !(CEO_WAIT.test(part) && i === 0) : !(own || (i > 0 && leavesAStep(part)))) {
+        continue;
+      }
+      // A step ends at its own full stop, also where a version number and not a capital opens the next sentence.
+      const [one, ...more] = part.split(/(?<=\w{3}\.|\)\.)\s+/);
+      const step = cap(yours(one.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
+      own = own && !more.length;
+      if (!step || /^(?:none|nothing)\b/i.test(step) || (OTHER_ACTOR.test(step) && !/\b(?:the CEO|you|your)\b/i.test(step))) {
+        continue;
+      }
+      // The same step left by two lines is one step: the first line on the page keeps it and names the other.
+      const same = open.find((o) => sameStep(o.step, step));
+      if (same) {
+        same.alsoIn = [...(same.alsoIn ?? []), src];
+      } else {
+        open.push({ text, src, step, from, why: why(part) ?? why(text) });
       }
     }
   }
   return { open, settled };
 }
 
-/** On this list a line that opens with "his go" or "his answer" speaks of the CEO's, so the page says "your". */
+/** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */
 function yours(s: string): string {
-  return s.replace(/^(?:his|the CEO's)\b/i, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
+  return s.replace(/\b(?:his|the CEO's)\b/gi, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
 }
 
 /** "Install the GitHub CLI and sign in: the Releases": the step, and what the rest of the line says of it. */

@@ -259,6 +259,8 @@ export interface NextStep {
   step: string;
   /** The rest of the line: what the step covers or is for. */
   about?: string;
+  /** For a step a settled line leaves: that line's own first words. Where it comes from, not why it matters. */
+  from?: string;
   /** Why it matters, read from the backlog item the line names. */
   why?: { text: string; said: string; src: Source };
   /** Other lines that name the same step. */

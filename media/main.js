@@ -754,6 +754,10 @@ function ceoPage(page) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
     page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
     page.appendChild(nextStepsList(data.ceoNext));
+    const bare = data.ceoNext.filter((x) => !x.why && !x.about).length;
+    if (bare) {
+      page.appendChild(h('p', { class: 'note' }, bare === data.ceoNext.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
+    }
     if (c.next > data.ceoNext.length) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
     }
@@ -780,7 +784,7 @@ function ceoPage(page) {
 /** The page in one sentence: what waits on the CEO, counted from the records. */
 function leadLine(c) {
   const d = c.decisions ? countOf(c.decisions, 'decision') + (c.decisions === 1 ? ' waits' : ' wait') + ' for your answer' : '';
-  const n = c.next ? countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' yours to take' : '';
+  const n = c.next ? countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' on your list' : '';
   return d || n ? (d && n ? d + ', and ' + n : d || n) + '.' : 'Nothing needs you right now, as far as the records show.';
 }
 
@@ -802,6 +806,7 @@ function standing(page) {
   const list = (items) => h('ul', { class: 'plain' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source'))));
   if (flying.length) {
     page.appendChild(h('h3', {}, 'Under way'));
+    page.appendChild(h('p', { class: 'note' }, 'The briefs in flight, as the backlog lists them.'));
     page.appendChild(h('ul', { class: 'plain' }, flying.map((b) => h('li', {}, h('span', { title: b.id }, calm(b.title)),
       h('span', { class: 'muted' }, b.lanes.length ? ' \u00b7 ' + b.finished + ' of ' + b.lanes.length + ' lanes finished' : ''), ' ', srcLink(b.src, 'brief')))));
     if (data.inFlightMore) {

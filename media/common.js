@@ -31,18 +31,23 @@ function headline(text) {
 }
 
 /**
- * A record's text for a manager's eye: a bracket that holds only a reference (a record's file, a message or brief id, a
- * branch, a commit) is left out. Only short brackets go, and never one that holds the options' letters; the words
- * around them are the record's own, and Details keeps the text whole.
+ * A record's text for a manager's eye: inside a bracket, a part that is nothing but a reference (a record's file, a
+ * message or brief id, a branch, a commit) is left out, and the bracket with it when nothing else is in it. A part
+ * with any other word stays whole: "(except CLAUDE.md)" and "(before Wednesday, docs/releases.md)" keep what they say.
  */
+const REF_ONE = '(?:[^\\s()]*(?:\\/|\\d)[^\\s()]*\\.(?:md|json|ts|js|py|html)(?::\\d+)?|[a-z][\\w-]{2,}\\/(?=[\\w./*-]*[\\d*-])[\\w./*-]+|\\/(?:cto|tl|architect)\\/\\d+|[a-z][a-z0-9-]*-\\d{8}-\\d+|(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})';
+const REF_ONLY = new RegExp('^\\s*(?:(?:see|in|from|at|by|per|record|records|brief|branch|branches|head|commit|consult|one|two|three|four|five|six|\\d{1,2})\\s+)?' + REF_ONE + '(?:\\s+(?:and|to)\\s+' + REF_ONE + ')*\\s*$', 'i');
 function calm(text) {
-  const REF = /(?:^|[\s,;])(?:[^\s,;()]+\.(?:md|json|ts|js|py|html)|[^\s,;()]*[\w*]\/(?=[^\s,;()]*[\d*])(?=[^\s,;()]*[a-z*])[^\s,;()]*|\/(?:cto|tl|architect)\/\d+|[a-z][a-z0-9-]*-\d{8}-\d+|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?=$|[\s,;:])/i;
-  let t = String(text || '');
-  for (let was = ''; was !== t;) {
-    was = t;
-    t = t.replace(/\s*\(([^()]*)\)/g, (m, inner) => (inner.length <= 120 && REF.test(inner) && !/(?:^|[,;]\s)B[:.)]?\s/.test(inner) ? '' : m));
-  }
-  return t.replace(/\s+([.,;:?!])/g, '$1').replace(/ {2,}/g, ' ').trim();
+  return String(text || '').replace(/\s*\(([^()]*)\)/g, (m, inner) => {
+    const parts = inner.split(/([,;])/);
+    const kept = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      if (!REF_ONLY.test(parts[i])) {
+        kept.push((kept.length ? parts[i - 1] || ',' : '') + parts[i]);
+      }
+    }
+    return kept.length === (parts.length + 1) / 2 ? m : kept.length ? m.slice(0, m.indexOf('(') + 1) + kept.join('').trim() + ')' : '';
+  }).replace(/\s+([.,;:?!])/g, '$1').replace(/ {2,}/g, ' ').trim();
 }
 
 /** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */
@@ -484,6 +489,7 @@ function nextStepsList(items, cls) {
     h('span', { class: 'step' }, calm(x.step || x.text)), ' ', srcLink(x.src, 'source'),
     (x.alsoIn || []).map((s) => [' \u00b7 ', srcLink(s, 'also here')]),
     x.about ? h('div', { class: 'small muted' }, calm(x.about)) : null,
+    x.from ? h('div', { class: 'small muted' }, 'Comes with: ' + calm(x.from)) : null,
     x.why ? h('div', { class: 'small muted' }, calm(x.why.text), ' ', srcLink(x.why.src, x.why.said)) : null)));
 }
 
@@ -740,7 +746,7 @@ function needCard(n, d, store, opts) {
   const ui = store.ui;
   const fold = !!(opts && opts.fold);
   const read = n.summary || { what: n.question, options: [], derived: ['what'] };
-  // A brief the ask only names is not its feature: the question heads the card, and So what says what it is part of.
+  // A brief the ask only names is not its feature, and its aim is not this ask's reason: the question heads the card.
   const cited = read.feature && !n.inferred && (read.derived || []).indexOf('feature') >= 0 ? read.feature : null;
   const sm = cited ? Object.assign({}, read, { feature: undefined }) : read;
   const derived = (part) => (sm.derived || []).indexOf(part) >= 0;
@@ -804,9 +810,11 @@ function needCard(n, d, store, opts) {
     whole ? null : row('What', withLists(what, (x) => withTerms(x, g))),
     sm.soWhat ? row('So what', [withLists(calm(sm.soWhat), (x) => withTerms(x, g)),
       sm.soWhatFrom ? h('div', { class: 'small muted from' }, 'The ask gives no reason of its own. Read from ', srcLink(sm.soWhatFrom.src, sm.soWhatFrom.said), '.') : null,
+      !sm.soWhatFrom && derived('soWhat') ? h('div', { class: 'small muted from' }, 'The rest of the ask, in its own words.') : null,
       sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
       : sm.soWhatMissing ? row('So what', [h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'), ' ',
         answering ? null : h('button', { class: 'link small', title: 'Starts your answer with the question; you see the whole text before it goes', onclick: () => startAnswer('Why does this need me, and what happens if I leave it? ') }, 'Ask why'),
+        cited ? h('div', { class: 'small muted' }, 'It names the brief \u201c' + calm(cited.name) + '\u201d.') : null,
         sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
       : null,
     row('Now what', nowWhat),

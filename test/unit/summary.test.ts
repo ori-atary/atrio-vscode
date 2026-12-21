@@ -228,6 +228,9 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.strictEqual(a.soWhat, undefined);
     assert.strictEqual(a.soWhatMissing, true);
     assert.strictEqual(a.stands, 'Its brief is already accepted.');
+    const lane = (name: string, state: string) => ({ name, state, src: b.src });
+    const three = { ...b, lanes: [lane('A', 'merged at 9d3a87d'), lane('B', 'folded into A'), lane('C', 'built at 9d3a87d; its review runs')] };
+    assert.strictEqual(summarise(ask, { briefs: [three], briefId: b.id }).stands, 'Its brief is in flight: 2 of 3 lanes finished.');
   });
 
   test('a reason the ask gives always wins', () => {
@@ -239,7 +242,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
   test('a brief the ask only names: an id inside a branch name is not one; "keep or delete" are the options', () => {
     const s = summarise('The six unmerged remote branches (four design/*, issue/atrio-20261214-11-standard) and the 12 kept locally (their remotes deleted, atrio-20261219-1/cto/3): keep or delete. Recommendation after v2.7.1.', { briefs: [old, release] });
     assert.strictEqual(s.feature?.briefId, 'atrio-20261219-1');
-    assert.strictEqual(s.soWhat, 'Part of "v2.7.1 and v2.7.2, fit for colleagues and the benchmark": Two releases. v2.7.1 makes v2.7 true and tighter for colleagues on Windows. v2.7.2 signs the cycle on Linux.');
+    assert.strictEqual(s.soWhat, undefined, 'a named brief\'s aim is not this ask\'s reason');
+    assert.strictEqual(s.soWhatMissing, true);
     assert.deepStrictEqual(s.options.map((o) => o.label), ['Keep', 'Delete']);
     assert.strictEqual(s.recommendationNote, 'Recommendation after v2.7.1.');
     assert.strictEqual(s.todo, 'Choose one.');
@@ -268,9 +272,54 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.match(summarise('Lane D needs the CEO to open a window.', { briefs: [], inferred: true }).todo ?? '', /says this waits on you/);
   });
 
+  test('no choice is read into a statement, an either-or, a rule number or an article', () => {
+    const labels = (q: string, inferred = false) => summarise(q, { briefs: [], inferred }).options.map((o) => o.label + (o.recommended ? '*' : ''));
+    assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: a short trial, then B.'), ['A: here', 'B: there']);
+    assert.deepStrictEqual(labels('The release no longer waits for your yes.', true), []);
+    assert.deepStrictEqual(labels('The logs show two states: merged or open.'), []);
+    assert.deepStrictEqual(labels('How many: one or two.'), []);
+    assert.deepStrictEqual(labels('See rule (1) and rule (2) above. Ship it?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Should a new project get a starting number (this one\'s 330,000), or none at all, given what the measurements of the last two weeks said about it?'), []);
+    assert.deepStrictEqual(labels('Approve the spend: yes or no?'), ['Yes', 'No']);
+  });
+
+  test('a closed line never hides what is still his: anything past its closed words that may be a step stays open', async () => {
+    const root = makeProject();
+    const open = async (line: string) => {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${line.split('\n').map((l) => '- ' + l).join('\n')}\n`);
+      return (await readCeoNext(root)).open.map((x) => x.step);
+    };
+    try {
+      for (const [line, want] of [
+        ['Closed: the vendor call. Should we sign the contract?', ['Should we sign the contract?']],
+        ['Done: lanes A and B. Lane C: ship or hold?', ['Lane C: ship or hold?']],
+        ['Done: the plan agreed. You still need to approve the budget.', ['You still need to approve the budget']],
+        ['Recorded: his request for X. Needs his yes on the price.', ['Needs your yes on the price']],
+        ['Settled: x. Still open: the price.', ['The price']],
+        ['Done: x; his step: sign in.', ['Sign in']],
+        ['Done: x. His next step is to sign in.', ['Sign in']],
+        ['Done: x. His step (before Wednesday): sign in to the lab.', ['Sign in to the lab']],
+        ['Done: the environment script (a.md); the CEO opens a fresh window.', ['The CEO opens a fresh window']],
+        ['Done: his go on R9; the merge go follows at the head.', ['The merge go follows at the head']],
+        ['Done: the plan merged; waits for his go on the tag.', ['Waits for your go on the tag']],
+        ['Done: the plan merged and waits for his go on the tag.', ['The plan merged and waits for your go on the tag']],
+        ['Done: x. His step: none.', []],
+        ['Done: x. Next: the TL cuts the tag.', []],
+        ['Done: his go on the check. Done: his go on the badge.', []],
+        ['Done: a. His step: publish the v2.7.1 release note.\nDone: b. His step: publish the v2.7.2 release note.', ['Publish the v2.7.1 release note', 'Publish the v2.7.2 release note']],
+      ] as [string, string[]][]) {
+        assert.deepStrictEqual(await open(line), want, line);
+      }
+    } finally {
+      cleanup(root);
+    }
+  });
+
   test('the Definition of Done in each shape the briefs use; a template line is none; the short version after a blank line', async () => {
     assert.deepStrictEqual(definitionOfDone('**Definition of Done.** Each line is met in the report:\n- The test passes\n  on both systems.\n- More.\n'), { text: 'The test passes on both systems.', line: 2 });
     assert.strictEqual(definitionOfDone('## Definition of Done\n- The command writes the file; tests pass.\n')?.text, 'The command writes the file; tests pass.');
+    assert.strictEqual(definitionOfDone('**Definition of Done**: x is true.\n')?.text, 'x is true.');
+    assert.deepStrictEqual(definitionOfDone('## Definition of Done\n\nThe page is\ntrue. More.\n'), { text: 'The page is true.', line: 3 });
     assert.strictEqual(definitionOfDone('**Definition of Done.** The page is true. And more.\n')?.text, 'The page is true.');
     assert.strictEqual(definitionOfDone('**Definition of Done.** <What can be observed when it is done.>\n'), undefined);
     assert.strictEqual(definitionOfDone('# A brief\n\ntext\n'), undefined);
@@ -293,7 +342,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
       const n = await readCeoNext(root, [row({})]);
       assert.deepStrictEqual(n.open.map((x) => x.step), ['The sign-in in the Linux lab before Wednesday', 'Open the TL window (/atrio-tl) for the merges', 'The README badge', 'Install the GitHub CLI and sign in']);
       assert.deepStrictEqual(n.open[0].alsoIn, [{ file: 'board/BOARD.md', line: 6 }]);
-      assert.strictEqual(n.open[1].about, 'Comes with: your choices on the report');
+      assert.strictEqual(n.open[1].about, undefined, 'where a step comes from is not what it is for');
+      assert.strictEqual(n.open[1].from, 'your choices on the report');
       assert.strictEqual(n.open[3].about, 'The Releases (item 137).');
       assert.strictEqual(n.open[3].why?.said, 'backlog item 137');
       assert.strictEqual(n.settled.length, 4, 'every closed line is kept, whole');
