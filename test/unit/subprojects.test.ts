@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildSnapshot } from '../../src/data/snapshot';
-import { COMMAND_HEAD_BYTES, commandsIn, contextIn, findWindow, folderSlug, parseSubProjects, plainRepository, slugMatches, windowCache, withoutPaths } from '../../src/data/subprojects';
+import { COMMAND_HEAD_BYTES, COMMAND_TAIL_BYTES, commandsIn, contextIn, folderSlug, parseSubProjects, plainRepository, readSubProjects, searchWindows, slugMatches, windowCache, withoutPaths } from '../../src/data/subprojects';
 import { NOW, SUB_SID, cleanup, commandLine, makeMachine, makeOrg, tmp, writeSession } from '../helpers';
 
 const TABLE = `# Board
@@ -28,9 +28,9 @@ Each has its own lead.
 suite('sub-projects: the table', () => {
   test('columns are found by their headings, in any order, with backticks, extra and missing cells', () => {
     assert.deepStrictEqual(parseSubProjects(TABLE), [
-      { name: 'The tool', repository: 'sample-tool', command: '/tool-tl', badRepository: undefined, src: { file: 'board/BOARD.md', line: 9 } },
-      { name: 'A bad one', repository: undefined, command: '/bad-tl', badRepository: true, src: { file: 'board/BOARD.md', line: 10 } },
-      { name: 'sample-docs', repository: 'sample-docs', command: undefined, badRepository: undefined, src: { file: 'board/BOARD.md', line: 11 } },
+      { name: 'The tool', repository: 'sample-tool', command: '/tool-tl', builtIn: undefined, badRepository: undefined, src: { file: 'board/BOARD.md', line: 9 } },
+      { name: 'A bad one', repository: undefined, command: '/bad-tl', builtIn: undefined, badRepository: true, src: { file: 'board/BOARD.md', line: 10 } },
+      { name: 'sample-docs', repository: 'sample-docs', command: undefined, builtIn: undefined, badRepository: undefined, src: { file: 'board/BOARD.md', line: 11 } },
     ]);
   });
 
@@ -58,7 +58,7 @@ suite('sub-projects: the window', () => {
   });
   teardown(() => cleanup(dir, path.dirname(folder)));
 
-  const find = () => findWindow(dir, folder, '/tool-tl');
+  const find = async () => (await searchWindows(dir, folder, '/tool-tl', NOW)).window;
 
   test('the command is the user\'s own entry, not the same words elsewhere', () => {
     const tag = '<command-name>/tool-tl</command-name>';
@@ -103,7 +103,7 @@ suite('sub-projects: the window', () => {
     assert.ok(slugMatches(`${folderSlug(long).slice(0, 200)}-1a2b3c`, long));
   });
 
-  test('the head is read once when it is whole, again while the file is short, and only its head is searched', async () => {
+  test('the head is read once when it is whole, and again while the file is short', async () => {
     const small = writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(folder, '/clear', 50)]);
     assert.strictEqual(await find(), undefined);
     assert.strictEqual(await find(), undefined);
@@ -116,9 +116,36 @@ suite('sub-projects: the window', () => {
     fs.appendFileSync(small, 'more\n');
     await find();
     assert.strictEqual(windowCache.headReads, 3);
-    // Past the head, a command no longer says how the session started.
-    writeSession(dir, folder, 'bbbbbbbb-2', ['x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 1)]);
+  });
+
+  test('a command typed after the head is found near the end of a session written lately, and kept', async () => {
+    const big = writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(folder, '/clear', 200), 'x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 50)]);
     assert.strictEqual((await find())?.sessionId, 'aaaaaaaa-1');
+    const read = windowCache.tailBytes;
+    await find();
+    assert.strictEqual(windowCache.tailBytes, read, 'nothing new, nothing read');
+    // The command scrolls out of the end: what was seen is kept, and only the new bytes are read.
+    const more = `${'y'.repeat(COMMAND_TAIL_BYTES)}\n`;
+    fs.appendFileSync(big, more);
+    const t = new Date(NOW - 60_000);
+    fs.utimesSync(big, t, t);
+    assert.strictEqual((await find())?.sessionId, 'aaaaaaaa-1');
+    assert.strictEqual(windowCache.tailBytes, read + COMMAND_TAIL_BYTES);
+    // A session not written lately has only its start read.
+    windowCache.reset();
+    writeSession(dir, folder, 'aaaaaaaa-1', ['x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 3000)], 3000);
+    assert.strictEqual(await find(), undefined);
+    assert.strictEqual(windowCache.tailBytes, 0);
+  });
+
+  test('a path with spaces in quotes, a file address and other roots are cut; ordinary text is left', () => {
+    const cut = (s: string) => withoutPaths(s, []);
+    assert.strictEqual(cut('open `D:\\My Work\\client x\\f.md` now'), 'open `f.md` now');
+    assert.strictEqual(cut('see file:///D:/a/b.md.'), 'see b.md.');
+    assert.strictEqual(cut('in /e/Work/client/x.md and /data/client/y.md'), 'in x.md and y.md');
+    for (const plainText of ['and/or', 'ruling /cto/64', 'src/data/x.ts', 'a/b/c', 'ssh://host/e/x']) {
+      assert.strictEqual(cut(plainText), plainText);
+    }
   });
 
   test('context is the last assistant usage, and none straight after a compaction', () => {
@@ -130,6 +157,115 @@ suite('sub-projects: the window', () => {
   test('full paths are cut from every string; a web address is left', () => {
     const got = withoutPaths({ a: [`see ${folder}${path.sep}notes.md and https://example.com/home/page, then /home/someone/x.txt`] }, [folder]);
     assert.strictEqual(got.a[0], 'see notes.md and https://example.com/home/page, then x.txt');
+  });
+});
+
+suite('sub-projects: the rows as read', () => {
+  let parent: string;
+  let dir: string;
+  let root: string;
+  setup(() => {
+    windowCache.reset();
+    parent = tmp('org');
+    dir = tmp('claude');
+    root = path.join(parent, 'sample-hub');
+    fs.mkdirSync(path.join(root, 'board'), { recursive: true });
+  });
+  teardown(() => cleanup(parent, dir));
+
+  const board = (...rows: [string, string][]) =>
+    fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `## Sub-projects\n\n| Sub-project | Repository | TL command |\n|---|---|---|\n${rows.map(([r, c]) => `| n | ${r} | ${c} |`).join('\n')}\n`);
+  const read = (now = NOW) => readSubProjects({ root, claudeDir: dir, now, trusted: true, readTranscripts: true });
+  const sibling = (name: string) => {
+    const f = path.join(parent, name);
+    fs.mkdirSync(f);
+    return f;
+  };
+  const say = (minAgo: number, tokens = 5, content: object[] = [{ type: 'text', text: 'Reviewing.' }]) =>
+    JSON.stringify({ type: 'assistant', timestamp: new Date(NOW - minAgo * 60_000).toISOString(), message: { role: 'assistant', usage: { input_tokens: tokens }, content } });
+
+  test('a command of Claude Code itself names no window, and the row says so', async () => {
+    const f = sibling('sample-tool');
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/clear', 50), say(40)]);
+    for (const command of ['/clear', '/Compact', '/model', '/resume', '/init']) {
+      board(['sample-tool', command]);
+      const [p] = await read();
+      assert.deepStrictEqual([p.command, p.window.found], [undefined, false], command);
+      assert.match(p.status, /Claude Code's own commands/);
+    }
+  });
+
+  test('only a folder of exactly that name, and at most twenty rows', async () => {
+    sibling('sample-tool');
+    board(['Sample-Tool', '/a-tl']);
+    assert.strictEqual((await read())[0].folder, 'not on this machine');
+    board(...Array.from({ length: 25 }, (): [string, string] => ['sample-tool', '/a-tl']));
+    assert.strictEqual((await read()).length, 20);
+  });
+
+  test('in a worktree, a folder not beside it is not claimed missing from the machine', async () => {
+    board(['sample-tool', '/a-tl']);
+    fs.writeFileSync(path.join(root, '.git'), 'gitdir: elsewhere\n');
+    const [p] = await read();
+    assert.strictEqual(p.folder, 'not found beside this folder');
+    assert.doesNotMatch(p.status, /on this machine/);
+  });
+
+  test('a linked sibling is refused; a state file or agent definition linked out of the sibling is not read', async () => {
+    const secret = path.join(parent, 'elsewhere');
+    fs.mkdirSync(path.join(secret, 'state'), { recursive: true });
+    fs.mkdirSync(path.join(secret, 'agents'));
+    fs.writeFileSync(path.join(secret, 'state', 'tl.md'), 'Last event covered: hidden words.\n');
+    fs.writeFileSync(path.join(secret, 'agents', 'w.md'), '---\nautoCompactWindow: 5000\n---\n');
+    fs.symlinkSync(secret, path.join(parent, 'linked'), 'junction');
+    const f = sibling('sample-tool');
+    fs.symlinkSync(secret, path.join(f, 'board'), 'junction');
+    fs.mkdirSync(path.join(f, '.claude'));
+    fs.symlinkSync(path.join(secret, 'agents'), path.join(f, '.claude', 'agents'), 'junction');
+    const file = writeSession(dir, f, 'aaaaaaaa-1', [
+      commandLine(f, '/a-tl', 50),
+      say(1, 5, [{ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Build', prompt: 'p', subagent_type: 'w' } }]),
+    ], 1);
+    const subs = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
+    fs.mkdirSync(subs, { recursive: true });
+    const agent = path.join(subs, 'agent-x.jsonl');
+    fs.writeFileSync(agent, say(1) + '\n');
+    fs.writeFileSync(path.join(subs, 'agent-x.meta.json'), JSON.stringify({ toolUseId: 't1', agentType: 'w' }));
+    fs.utimesSync(agent, new Date(NOW), new Date(NOW));
+    board(['linked', '/a-tl'], ['sample-tool', '/a-tl']);
+    const [linked, tool] = await read();
+    assert.deepStrictEqual([linked.folder, linked.state], ['a link, not read', undefined]);
+    assert.match(linked.status, /link/);
+    assert.strictEqual(tool.state, undefined);
+    assert.strictEqual(tool.transcript?.subAgents.length, 1);
+    assert.strictEqual(tool.transcript?.subAgents[0].context?.cap, undefined);
+  });
+
+  test('a window closed on an unanswered call is not supervising: it says when it was last seen', async () => {
+    const f = sibling('sample-tool');
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(180, 5, [{ type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Review it', prompt: 'p' } }])], 180);
+    board(['sample-tool', '/a-tl']);
+    const [p] = await read();
+    assert.deepStrictEqual([p.activity, p.activityNote, p.transcript?.subAgents], ['idle', 'last seen 3 h ago', []]);
+  });
+
+  test('nothing found says what was searched, and that another window is active there', async () => {
+    const f = sibling('sample-tool');
+    board(['sample-tool', '/a-tl']);
+    assert.match((await read())[0].window.why, /^No window was found\. There is no session/);
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/other', 300)], 300);
+    assert.match((await read())[0].window.why, /^No window was found\. Searched the first 256 KB of 1 session /);
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/other', 5)], 5);
+    assert.match((await read())[0].status, /^A window is active in this folder, but it was not started with \/a-tl\. Searched/);
+  });
+
+  test('the context follows the file as it grows', async () => {
+    const f = sibling('sample-tool');
+    const file = writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 50), say(40, 100)]);
+    board(['sample-tool', '/a-tl']);
+    assert.strictEqual((await read())[0].context?.tokens, 100);
+    fs.appendFileSync(file, say(1, 200) + '\n');
+    assert.strictEqual((await read())[0].context?.tokens, 200);
   });
 });
 

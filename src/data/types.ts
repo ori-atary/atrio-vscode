@@ -247,7 +247,10 @@ export interface SubProjectWindow {
 
 /**
  * One row of the board's "Sub-projects" table and what this machine shows of its Team Lead, who has no seat file and no
- * gauge. It holds no absolute path.
+ * gauge. Full paths in its strings are cut to their last part: the folders the reader knows, a drive letter, a share, a
+ * home or system folder, /data and /<letter> roots, a file: address, and a quoted or backticked path, spaces and all.
+ * Not cut: the rest of an unquoted path after its first space, a path under any other root, anything inside a web
+ * address, and encoded forms (%5C, Claude Code's folder names with "-").
  */
 export interface SubProject {
   name: string;
@@ -256,11 +259,17 @@ export interface SubProject {
   command?: string;
   /** The row in board/BOARD.md. */
   src: Source;
-  /** 'not read': an untrusted folder, or transcripts off, so nothing outside the project was looked at. */
-  folder: 'found' | 'not on this machine' | 'not read' | 'no repository named';
+  /**
+   * 'not read': an untrusted folder, or transcripts off, so nothing outside the project was looked at. 'a link, not
+   * read': the folder of that name is a link to another place. 'not found beside this folder': the open project is a
+   * worktree, so the folder may well be beside the main checkout.
+   */
+  folder: 'found' | 'not on this machine' | 'not found beside this folder' | 'a link, not read' | 'not read' | 'no repository named';
   window: SubProjectWindow;
   /** Only with a window. */
   activity?: 'working' | 'supervising' | 'idle';
+  /** For an idle window long quiet, when it last wrote ("last seen 3 h ago"): say this in place of a bare "idle". */
+  activityNote?: string;
   /** One line: what it is doing, from its own records, or why there is nothing to say. */
   status: string;
   statusSrc?: Source;

@@ -408,6 +408,11 @@ export interface TranscriptOptions {
   projectRoot?: string;
   /** Where "today" starts, for the ended sub-agents; local midnight of `now` when absent. */
   dayStart?: number;
+  /**
+   * For a sub-project's window, which lies outside the project and may long be closed: a call with no result counts
+   * only while its sub-agent's file is being written, and nothing under projectRoot is read through a link out of it.
+   */
+  outsideProject?: boolean;
 }
 
 /** At most this many ended sub-agents are listed. */
@@ -473,7 +478,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       }
       continue;
     }
-    if (!f && !pendingForeground) {
+    if (!f && (!pendingForeground || opts.outsideProject)) {
       continue;
     }
     if (f) {
@@ -529,7 +534,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     subAgents.push(sub);
     paths.set(sub, f.file);
   }
-  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot)));
+  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot, opts.outsideProject)));
   const endedToday = endedSubAgents(dayFiles, parsed, new Set(paths.values()), dayStart);
   return {
     found: true,
@@ -547,7 +552,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
  * What a live sub-agent's own files say: its model, its latest step, the context it holds and the cap its definition
  * declares. Without its file (a foreground call whose file is not found) it stays as the call gives it.
  */
-async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined): Promise<void> {
+async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined, insideOnly?: boolean): Promise<void> {
   if (!file) {
     return;
   }
@@ -559,7 +564,7 @@ async function addDetail(a: SubAgent, file: string | undefined, root: string | u
   a.lastWrite = d.lastWrite;
   a.step = d.step;
   if (d.tokens !== undefined) {
-    const cap = root ? await readCap(root, a.agentType) : {};
+    const cap = root ? await readCap(root, a.agentType, insideOnly) : {};
     a.context = { tokens: d.tokens, at: d.tokensAt, cap: cap.cap, capSrc: cap.src };
   }
 }
