@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, taskEnd, taskEndIds } from '../../src/data/transcripts';
+import { TAIL_BYTES, findTranscript, isHarnessText, parseLines, readTranscriptView, subAgentTranscript, taskEnd, taskEndIds } from '../../src/data/transcripts';
 import { NOW, SID, cleanup, makeMachine, tmp } from '../helpers';
 
 suite('transcripts', () => {
@@ -18,6 +18,17 @@ suite('transcripts', () => {
     assert.strictEqual(v.messages[1].text, 'Is the export on track?');
     assert.strictEqual(v.compactions, 1);
     assert.strictEqual(v.model, 'model-a');
+  });
+
+  test('a sub-agent\'s transcript is found again by its session and file name, and by nothing else', async () => {
+    const tl = await findTranscript(machine, SID.tl);
+    const want = path.join((tl as string).slice(0, -'.jsonl'.length), 'subagents', 'agent-r1.jsonl');
+    assert.strictEqual(await subAgentTranscript(machine, SID.tl, 'agent-r1.jsonl'), want);
+    for (const name of ['agent-nope.jsonl', '../agent-r1.jsonl', 'agent-r1.jsonl/../x', 'subagents/agent-r1.jsonl', want, 'agent-r1.meta.json', 'agent-..jsonl']) {
+      assert.strictEqual(await subAgentTranscript(machine, SID.tl, name), undefined, name);
+    }
+    assert.strictEqual(await subAgentTranscript(machine, SID.cto, 'agent-r1.jsonl'), undefined, 'another session\'s folder');
+    assert.strictEqual(await subAgentTranscript(machine, '../x', 'agent-r1.jsonl'), undefined, 'no such session');
   });
 
   test('the Team Lead\'s sub-agents: a foreground call without a result and a background one whose file moves', async () => {

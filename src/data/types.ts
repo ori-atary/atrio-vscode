@@ -129,10 +129,10 @@ export interface SubAgent {
   /** The sub-agent's own id, from its file name (agent-<id>.jsonl). */
   agentId?: string;
   /**
-   * Host only: the absolute path of its own transcript, to open it on a click. The view model never passes it to a
-   * webview; the view asks by role and id.
+   * The file name of its own transcript (agent-<id>.jsonl), with no folder, when one is on this machine. The snapshot
+   * holds no machine path: on a click the host finds the folder again from the role's session (subAgentTranscript).
    */
-  file?: string;
+  transcriptName?: string;
   /** The model its own transcript names, else the one its call asked for (the meta's `model`). */
   model?: string;
   modelFrom?: 'transcript' | 'meta';
@@ -159,8 +159,8 @@ export interface EndedSubAgent {
   how: SubAgentEnd;
   /** When it ended: the notification's time, else its transcript's last write. */
   at?: number;
-  /** Host only, as on SubAgent. */
-  file?: string;
+  /** As on SubAgent: the file name only. */
+  transcriptName?: string;
   src: Source;
 }
 

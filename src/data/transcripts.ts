@@ -37,6 +37,25 @@ export async function findTranscript(claudeDir: string, sessionId: string): Prom
   return undefined;
 }
 
+const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]+\.jsonl$/;
+
+/**
+ * A sub-agent's own transcript, found again from its role's session and its file name: <the session's transcript
+ * without .jsonl>/subagents/<name>. Only a name of the form agent-<id>.jsonl is taken, so nothing outside that folder
+ * can be named. Undefined when the session's transcript or the file is not on this machine.
+ */
+export async function subAgentTranscript(claudeDir: string, sessionId: string, name: string): Promise<string | undefined> {
+  if (!SUBAGENT_FILE.test(name)) {
+    return undefined;
+  }
+  const transcript = await findTranscript(claudeDir, sessionId);
+  if (!transcript) {
+    return undefined;
+  }
+  const file = path.join(transcript.slice(0, -'.jsonl'.length), 'subagents', name);
+  return (await statOrNull(file))?.isFile() ? file : undefined;
+}
+
 interface ToolUse {
   id: string;
   name: string;
@@ -407,6 +426,8 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     }
   }
   const subAgents: SubAgent[] = [];
+  // Each live sub-agent's own file, for reading its detail here; the view gets the file name only.
+  const paths = new Map<SubAgent, string>();
   const matched = new Set<string>();
   for (const u of parsed.toolUses) {
     const prompt = str(u.input.prompt) ?? '';
@@ -449,7 +470,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     }
     const type = str(u.input.subagent_type) ?? f?.agentType;
     const title = (str(u.input.description) ?? '').trim() || 'No title in the record';
-    subAgents.push({
+    const sub: SubAgent = {
       id: u.id,
       kind: agentKind(type),
       title,
@@ -458,12 +479,16 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       background,
       src: { file: 'transcript (this machine)' },
       agentId: f?.agentId,
-      file: f?.file,
+      transcriptName: f && path.basename(f.file),
       lane: laneFromTitle(title),
       brief: briefFromPrompt(prompt) ?? (f ? briefFromPrompt(f.firstPrompt) : undefined),
       model: f?.model,
       modelFrom: f?.model ? 'meta' : undefined,
-    });
+    };
+    subAgents.push(sub);
+    if (f) {
+      paths.set(sub, f.file);
+    }
   }
   // A busy Team Lead writes megabytes while its workers run, so a background call made long ago can lie before the
   // tail read here. Its sub-agent's meta file still names the call: a fresh sub-agent file whose call is not in the
@@ -475,7 +500,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     }
     seen.add(f.toolUseId);
     const title = (f.description ?? '').trim() || 'No title in the record';
-    subAgents.push({
+    const sub: SubAgent = {
       id: f.toolUseId,
       kind: agentKind(f.agentType),
       title,
@@ -484,15 +509,17 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       background: true,
       src: { file: 'sub-agent meta file (this machine)' },
       agentId: f.agentId,
-      file: f.file,
+      transcriptName: path.basename(f.file),
       lane: laneFromTitle(title),
       brief: briefFromPrompt(f.firstPrompt),
       model: f.model,
       modelFrom: f.model ? 'meta' : undefined,
-    });
+    };
+    subAgents.push(sub);
+    paths.set(sub, f.file);
   }
-  await Promise.all(subAgents.map((a) => addDetail(a, opts.projectRoot)));
-  const endedToday = endedSubAgents(dayFiles, parsed, new Set(subAgents.map((a) => a.file).filter((x): x is string => !!x)), dayStart);
+  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot)));
+  const endedToday = endedSubAgents(dayFiles, parsed, new Set(paths.values()), dayStart);
   return {
     found: true,
     lastActivity: Math.max(tail.mtimeMs, parsed.lastAt ?? 0),
@@ -509,11 +536,11 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
  * What a live sub-agent's own files say: its model, its latest step, the context it holds and the cap its definition
  * declares. Without its file (a foreground call whose file is not found) it stays as the call gives it.
  */
-async function addDetail(a: SubAgent, root: string | undefined): Promise<void> {
-  if (!a.file) {
+async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined): Promise<void> {
+  if (!file) {
     return;
   }
-  const d = await readSubDetail(a.file);
+  const d = await readSubDetail(file);
   if (d.model) {
     a.model = d.model;
     a.modelFrom = 'transcript';
@@ -561,7 +588,7 @@ function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>,
       lane: laneFromTitle(title),
       how,
       at,
-      file: f.file,
+      transcriptName: path.basename(f.file),
       src: { file: byNote ? 'transcript (this machine)' : 'sub-agent meta file (this machine)' },
     });
   }

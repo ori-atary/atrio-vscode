@@ -162,13 +162,15 @@ export class Controller {
 
   /**
    * Opens a sub-agent's own transcript, read-only. The view names the role and the sub-agent's id, never a path: the
-   * path is the one the snapshot read, a sub-agent file of that role's session, and nothing else is opened.
+   * snapshot names the file, and the host finds it again in that role's session's subagents folder, and nothing else
+   * is opened.
    */
   async openSubAgent(seat: string, id: string): Promise<void> {
-    const t = this.model.snapshot?.roles.find((r) => r.seat === seat)?.transcript;
+    const role = this.model.snapshot?.roles.find((r) => r.seat === seat);
+    const t = role?.transcript;
     const a = [...(t?.subAgents ?? []), ...(t?.endedToday ?? [])].find((x) => x.id === id);
-    const file = a?.file;
-    if (!file || !/[\\/]subagents[\\/]agent-[A-Za-z0-9_-]+\.jsonl$/.test(file)) {
+    const file = role?.sessionId && a?.transcriptName ? await this.model.subAgentTranscript(role.sessionId, a.transcriptName) : undefined;
+    if (!file) {
       void vscode.window.showInformationMessage('That sub-agent\'s transcript is not on this machine.');
       return;
     }
