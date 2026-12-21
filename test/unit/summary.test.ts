@@ -1,9 +1,9 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { decisionItems, parseBrief, readBriefs, readGlossary, readNeeds } from '../../src/data/board';
+import { decisionItems, definitionOfDone, parseBrief, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
 import { summarise } from '../../src/data/summary';
-import { BriefView } from '../../src/data/types';
+import { BacklogRow, BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
 
 const brief = (over: Partial<BriefView>): BriefView => ({ id: 'll-20261216-3', title: 'Monthly report exports', accepted: false, consult: false, lanes: [], src: { file: 'board/briefs/ll-20261216-3.md', line: 10 }, ...over });
@@ -195,5 +195,110 @@ suite('Definitions written as a list', () => {
       ['Export', 'the one JSON file', 3],
       ['Lane', 'one worker\'s part of a brief.', 3],
     ]);
+  });
+});
+
+// The asks and lines below are ATRIO's own, from board/BOARD.md, board/BACKLOG.md and brief atrio-20261219-1 on
+// 2026-12-21 (public), where every decision read "Not given" and 23 of 24 next steps were already done.
+suite('So what from the brief\'s protocol and the backlog', () => {
+  const release = brief({
+    id: 'atrio-20261219-1',
+    title: 'v2.7.1 and v2.7.2, fit for colleagues and the benchmark',
+    short: 'Two releases. v2.7.1 makes v2.7 true and tighter for colleagues on Windows. v2.7.2 signs the cycle on Linux. 400M central, 550M ceiling, every window counted.',
+    shortSrc: { file: 'board/briefs/atrio-20261219-1.md', line: 26 },
+    decisionsForCeo: { text: 'Default: the CTO brings each one with a recommendation. Item 137\'s choice of where the records live stays open on the board.', line: 70 },
+  });
+  const old = brief({ id: 'atrio-20261214-11', title: 'The organisation\'s protocols', short: 'The first release.' });
+  const row = (over: Partial<BacklogRow>): BacklogRow => ({ num: '137', level: 'P1', title: 'The public repository reads as reliable', size: 'L', said: 'The public repository reads as reliable (the CEO\'s request): records off main, stale branches gone. Before v3.', accepted: false, src: { file: 'board/BACKLOG.md', line: 152 }, ...over });
+  const RECORDS = 'Where the records live after the tag (A a board branch, B a separate repository, C batched commits). Recommended: A, decided in the brief.';
+
+  test('its own brief: the rest of the short version, else the Definition of Done; an accepted brief says nothing', () => {
+    const ask = 'Which export ships first? Options: CSV; PDF.';
+    const b = brief({ short: 'You get the month as a file. Two briefs wait on it.', done: { text: 'The file opens in a spreadsheet.', line: 20 } });
+    const s = summarise(ask, { briefs: [b], briefId: b.id });
+    assert.strictEqual(s.feature?.impact, 'You get the month as a file.');
+    assert.strictEqual(s.soWhat, 'Two briefs wait on it.');
+    assert.strictEqual(s.soWhatFrom?.said, 'its brief\'s short version');
+    assert.strictEqual(s.soWhatMissing, false);
+    assert.ok(!s.derived.includes('soWhat'), 'its source is named instead');
+    const d = summarise(ask, { briefs: [{ ...b, short: 'You get the month as a file.' }], briefId: b.id });
+    assert.strictEqual(d.soWhat, 'Before its brief is done: The file opens in a spreadsheet.');
+    assert.deepStrictEqual(d.soWhatFrom?.src, { file: b.src.file, line: 20 });
+    const a = summarise(ask, { briefs: [{ ...b, accepted: true }], briefId: b.id });
+    assert.strictEqual(a.soWhat, undefined);
+    assert.strictEqual(a.soWhatMissing, true);
+    assert.strictEqual(a.stands, 'Its brief is already accepted.');
+  });
+
+  test('a reason the ask gives always wins', () => {
+    const s = summarise('Ship the CSV first (item 137)? It is half the work.', { briefs: [], rows: [row({})] });
+    assert.strictEqual(s.soWhat, 'It is half the work.');
+    assert.strictEqual(s.soWhatFrom, undefined);
+  });
+
+  test('a brief the ask only names: an id inside a branch name is not one; "keep or delete" are the options', () => {
+    const s = summarise('The six unmerged remote branches (four design/*, issue/atrio-20261214-11-standard) and the 12 kept locally (their remotes deleted, atrio-20261219-1/cto/3): keep or delete. Recommendation after v2.7.1.', { briefs: [old, release] });
+    assert.strictEqual(s.feature?.briefId, 'atrio-20261219-1');
+    assert.strictEqual(s.soWhat, 'Part of "v2.7.1 and v2.7.2, fit for colleagues and the benchmark": Two releases. v2.7.1 makes v2.7 true and tighter for colleagues on Windows. v2.7.2 signs the cycle on Linux.');
+    assert.deepStrictEqual(s.options.map((o) => o.label), ['Keep', 'Delete']);
+    assert.strictEqual(s.recommendationNote, 'Recommendation after v2.7.1.');
+    assert.strictEqual(s.todo, 'Choose one.');
+  });
+
+  test('the backlog item it names; one tied by the same words in a brief; an accepted row and a loose match say nothing', () => {
+    const named = summarise('The public repository (item 137): a go to create Releases now. Recommended: yes.', { briefs: [], rows: [row({})] });
+    assert.match(named.soWhat ?? '', /^Part of "The public repository reads as reliable" \(the CEO's request\): records off main/);
+    assert.deepStrictEqual(named.options, [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }]);
+    assert.strictEqual(named.todo, 'Say yes or no.');
+    const tied = summarise(RECORDS, { briefs: [release], rows: [row({})] });
+    assert.match(tied.soWhatFrom?.said ?? '', /^backlog item 137, which brief atrio-20261219-1 ties/);
+    assert.strictEqual(tied.what, 'Where the records live after the tag.');
+    assert.deepStrictEqual(tied.options.map((o) => [o.label, o.recommended]), [['A: a board branch', true], ['B: a separate repository', false], ['C: batched commits', false]]);
+    assert.strictEqual(summarise(RECORDS, { briefs: [release], rows: [row({ accepted: true })] }).soWhatMissing, true);
+    assert.strictEqual(summarise('Where do the logs go after the tag?', { briefs: [release], rows: [row({})] }).soWhatMissing, true);
+  });
+
+  test('several numbered asks in one line get no single answer; a state line that waits for his yes is a yes or no', () => {
+    const s = summarise('Item 114: (1) the leaner cut (recommended: yes); (2) idle compaction stays on (recommended: on).', { briefs: [] });
+    assert.deepStrictEqual(s.options, []);
+    assert.strictEqual(s.recommendation, undefined);
+    assert.match(s.todo ?? '', /^Answer each of its 2 parts/);
+    const w = summarise('The live check waits for the CEO\'s yes.', { briefs: [], inferred: true });
+    assert.strictEqual(w.todo, 'Say yes or no.');
+    assert.match(summarise('Lane D needs the CEO to open a window.', { briefs: [], inferred: true }).todo ?? '', /says this waits on you/);
+  });
+
+  test('the Definition of Done in each shape the briefs use; a template line is none; the short version after a blank line', async () => {
+    assert.deepStrictEqual(definitionOfDone('**Definition of Done.** Each line is met in the report:\n- The test passes\n  on both systems.\n- More.\n'), { text: 'The test passes on both systems.', line: 2 });
+    assert.strictEqual(definitionOfDone('## Definition of Done\n- The command writes the file; tests pass.\n')?.text, 'The command writes the file; tests pass.');
+    assert.strictEqual(definitionOfDone('**Definition of Done.** The page is true. And more.\n')?.text, 'The page is true.');
+    assert.strictEqual(definitionOfDone('**Definition of Done.** <What can be observed when it is done.>\n'), undefined);
+    assert.strictEqual(definitionOfDone('# A brief\n\ntext\n'), undefined);
+    const b = await parseBrief('/x', '/x/board/briefs/a-20261219-1.md', '# Brief a-20261219-1: t\n\n**The short version.**\n\nTwo releases for two readers.\n\n**Next.** x\n');
+    assert.strictEqual(b.short, 'Two releases for two readers.');
+    assert.strictEqual(b.shortSrc?.line, 5);
+  });
+
+  test('Next for the CEO: closed lines are settled, and the steps they leave him stay open, once each', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), [
+        '# Board', '', '## Next for the CEO', '',
+        '- Done: Wednesday\'s Linux run agreed. His step: the sign-in in the Linux lab before Wednesday. v2.7.2 builds from the plan.',
+        '- Done: his choices on the report. His own steps: open the TL window (`/atrio-tl`) for the merges; the Linux lab sign-in.',
+        '- Recorded: his request for a button (item 144).',
+        '- Done: his go on the check. Next: the README badge.',
+        '- Install the GitHub CLI and sign in: the Releases (item 137).', '',
+      ].join('\n'));
+      const n = await readCeoNext(root, [row({})]);
+      assert.deepStrictEqual(n.open.map((x) => x.step), ['The sign-in in the Linux lab before Wednesday', 'Open the TL window (/atrio-tl) for the merges', 'The README badge', 'Install the GitHub CLI and sign in']);
+      assert.deepStrictEqual(n.open[0].alsoIn, [{ file: 'board/BOARD.md', line: 6 }]);
+      assert.strictEqual(n.open[1].about, 'Comes with: your choices on the report');
+      assert.strictEqual(n.open[3].about, 'The Releases (item 137).');
+      assert.strictEqual(n.open[3].why?.said, 'backlog item 137');
+      assert.strictEqual(n.settled.length, 4, 'every closed line is kept, whole');
+    } finally {
+      cleanup(root);
+    }
   });
 });

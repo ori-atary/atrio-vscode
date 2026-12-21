@@ -3,7 +3,8 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
+import { queueLane } from '../data/queue';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
 import type { StepRecord } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
@@ -117,7 +118,7 @@ export interface ViewData {
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
   /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
-  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
+  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; /** Its lanes the records say are finished, of `lanes`. */ finished: number; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
   inFlightMore: number;
   /** key: the item's card on the Board, which the sidebar opens; absent when the Board has no cards. */
   backlog: { num: string; level: string; title: string; size: string; src: Source; key?: string }[];
@@ -132,9 +133,15 @@ export interface ViewData {
   timeline: Snapshot['timeline'];
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
-  ceoNext: { text: string; src: Source }[];
+  ceoNext: NextStep[];
   /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
   ceoNextTotal: number;
+  /** The settled lines of that list, folded on the CEO page; the first forty, and how many there are. */
+  ceoSettled: { text: string; src: Source }[];
+  ceoSettledTotal: number;
+  /** The CEO's page's Blocked and Risks lists. */
+  ceoBlocked: { text: string; src: Source }[];
+  ceoRisks: { text: string; src: Source }[];
   steps: StepRecord[];
   warnings: string[];
 }
@@ -406,7 +413,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
       const card = (s.board ?? []).find((c) => c.brief === b.id || c.key === 'brief:' + b.id);
-      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, finished: b.lanes.filter((l) => /^(merged|done|folded)$/.test(queueLane(l).word)).length, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
     // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
@@ -420,8 +427,12 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
-    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ text: cut(x.text, 400), src: x.src })),
+    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 400), step: cut(x.step, 240), about: x.about ? cut(x.about, 400) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
+    ceoSettled: (s.ceoSettled ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 600), src: x.src })),
+    ceoSettledTotal: (s.ceoSettled ?? []).length,
+    ceoBlocked: (s.ceoBlocked ?? []).slice(0, 6),
+    ceoRisks: (s.ceoRisks ?? []).slice(0, 6),
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

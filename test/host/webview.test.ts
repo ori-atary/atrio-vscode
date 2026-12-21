@@ -643,6 +643,51 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
+  test('the CEO page in plain words: a lead line, the source of a read So what, Ask why, settled lines folded, how things stand', () => {
+    const d = JSON.parse(JSON.stringify(mainData));
+    const src = { file: 'board/BOARD.md', line: 8 };
+    d.needs = [
+      { id: 'board:8', question: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', askRole: 'cto', inferred: false, src, summary: {
+        what: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', soWhat: 'Part of "Fit for colleagues" (2026-12-19-request.md): records off main.', soWhatFrom: { said: 'backlog item 137, which it names', src: { file: 'board/BACKLOG.md', line: 152 } },
+        feature: { name: 'Fit for colleagues', briefId: 'a-20261219-1', src }, stands: 'Its brief is in flight: 2 of 5 lanes finished.', todo: 'Choose one.', options: [{ label: 'Keep', recommended: false }, { label: 'Delete', recommended: false }], derived: ['what', 'options', 'feature'] } },
+      { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: [] } },
+    ];
+    d.needsTotal = 2;
+    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', about: 'Comes with: the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
+    d.ceoNextTotal = 1;
+    d.ceoSettled = [{ text: 'Done: <b>his</b> go.', src }];
+    d.ceoSettledTotal = 1;
+    d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
+    d.ceoRisks = [{ text: 'Spend runs over.', src }];
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 1 step is yours to take.');
+    const card = doc.querySelector('[data-need="board:8"]') as HTMLElement;
+    assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The old branches: keep or delete', 'the question heads the card; its references are left out');
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['So what', 'Now what']);
+    assert.match(card.textContent ?? '', /Part of "Fit for colleagues": records off main\..*Read from backlog item 137, which it names\..*2 of 5 lanes finished/);
+    (([...card.querySelectorAll('button')].find((b) => b.textContent === 'Details')) as HTMLElement).click();
+    assert.ok(doc.querySelector('[data-need="board:8"] .xdetails')?.textContent?.includes('issue/a-20261214-11-x, 9d3a87d'), 'Details keeps the record whole');
+    p.posted.length = 0;
+    ([...doc.querySelectorAll('[data-need="board:9"] button')].find((b) => b.textContent === 'Ask why') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [], 'only starts the answer');
+    assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
+    const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
+    assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also hereComes with: the run agreed$/, 'a command to type stays');
+    const fold = doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement;
+    assert.strictEqual(fold.open, false);
+    assert.strictEqual(fold.querySelector('b'), null, 'record text is never markup');
+    assert.match(fold.textContent ?? '', /Already settled \(1\)Done: <b>his<\/b> go\./);
+    fold.open = true;
+    fold.dispatchEvent(new p.dom.window.Event('toggle'));
+    p.send({ type: 'data', data: d });
+    assert.strictEqual((doc.querySelector('details[data-fold="settled"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
+    assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
   test('a decision that other records also ask says "Also in", each a link to its record', () => {
     // The data layer folds the same question asked in the CTO's state into the brief's card (NeedItem.alsoIn).
     const snap = JSON.parse(JSON.stringify(sideSnapshot));

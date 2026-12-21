@@ -729,18 +729,13 @@ function cycleMoves(r) {
 // ---------------------------------------------------------------------------------------------------------------
 // The CEO page
 
+/** The CEO's page: what needs him first, in plain words; then how things stand; then the reference parts, folded. */
 function ceoPage(page) {
+  page.classList.add('ceo');
   page.appendChild(h('h1', {}, 'CEO page'));
-  const p = data.ceoPage;
-  if (p && p.url) {
-    page.appendChild(h('p', {}, 'The CTO keeps your page outside the repository. ', btn('Open it in the browser', () => post({ type: 'openCeoPage' }), 'primary mini'), ' ', srcLink(p.src, 'where it is named')));
-  } else if (p && p.file) {
-    page.appendChild(h('p', {}, 'Your page is ', srcLink({ file: p.file }), '. ', btn('Open its preview', () => post({ type: 'openCeoPage' }), 'primary mini')));
-  } else {
-    page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
-  }
   // Needs you in two counted groups: Decisions (each with its answer box) and Your next steps (no box).
   const c = needsCounts(data);
+  page.appendChild(h('p', { class: 'lead' }, leadLine(c)));
   page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
   if (!c.headline) {
     page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
@@ -753,24 +748,82 @@ function ceoPage(page) {
     if (c.decisions > data.needs.length) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.needs.length + ' of ' + c.decisions + ' are shown here.'));
     }
+    page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you see your words, quoted against the question, before they go to the window that asked.'));
   }
   if (c.next) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
     page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
     page.appendChild(nextStepsList(data.ceoNext));
+    if (c.next > data.ceoNext.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
+    }
   }
-  page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
-  glossaryPart(page);
+  const settled = data.ceoSettled || [];
+  if (settled.length) {
+    page.appendChild(folded('settled', 'Already settled (' + (data.ceoSettledTotal || settled.length) + ')',
+      h('ul', { class: 'plain small settled' }, settled.map((x) => h('li', { class: 'wrap' }, x.text, ' ', srcLink(x.src, 'source'))))));
+  }
+  standing(page);
+  const p = data.ceoPage;
+  const g = (data.glossary || []).length;
+  page.appendChild(g ? folded('glossary', 'Glossary (' + g + ')', glossaryList()) : h('div', {}, h('h3', {}, 'Glossary (0)'), noGlossary()));
+  // The CTO's own page, whole, for when the short version is not enough.
+  if (p && p.url) {
+    page.appendChild(h('p', { class: 'whole' }, 'The CTO keeps your page outside the repository. ', btn('Open it in the browser', () => post({ type: 'openCeoPage' }), 'mini'), ' ', srcLink(p.src, 'where it is named')));
+  } else if (p && p.file) {
+    page.appendChild(h('p', { class: 'whole' }, 'All of this comes from the CTO\'s records. The CTO\'s own page, whole: ', srcLink({ file: p.file }), ' ', btn('Open its preview', () => post({ type: 'openCeoPage' }), 'mini')));
+  } else {
+    page.appendChild(h('p', { class: 'muted whole' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
+  }
 }
 
-function glossaryPart(page) {
-  const g = data.glossary || [];
-  page.appendChild(h('h3', {}, 'Glossary (' + g.length + ')'));
-  if (!g.length) {
-    page.appendChild(h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.'));
+/** The page in one sentence: what waits on the CEO, counted from the records. */
+function leadLine(c) {
+  const d = c.decisions ? countOf(c.decisions, 'decision') + (c.decisions === 1 ? ' waits' : ' wait') + ' for your answer' : '';
+  const n = c.next ? countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' yours to take' : '';
+  return d || n ? (d && n ? d + ', and ' + n : d || n) + '.' : 'Nothing needs you right now, as far as the records show.';
+}
+
+/** A part folded to its title; whether it is open is kept across redraws and reloads. */
+function folded(key, title, body) {
+  ui.ceoOpen = ui.ceoOpen || {};
+  return h('details', { class: 'fold', 'data-fold': key, open: !!ui.ceoOpen[key], ontoggle: (e) => { ui.ceoOpen[key] = e.target.open; save(); } }, h('summary', {}, h('h3', {}, title)), body);
+}
+
+/** How things stand: the briefs in flight with their lanes finished, then what is blocked and the risks, as written. */
+function standing(page) {
+  const flying = data.inFlight || [];
+  const blocked = data.ceoBlocked || [];
+  const risks = data.ceoRisks || [];
+  if (!flying.length && !blocked.length && !risks.length) {
     return;
   }
-  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))])));
+  page.appendChild(h('h2', { class: 'needs-head' }, 'How things stand'));
+  const list = (items) => h('ul', { class: 'plain' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source'))));
+  if (flying.length) {
+    page.appendChild(h('h3', {}, 'Under way'));
+    page.appendChild(h('ul', { class: 'plain' }, flying.map((b) => h('li', {}, h('span', { title: b.id }, calm(b.title)),
+      h('span', { class: 'muted' }, b.lanes.length ? ' \u00b7 ' + b.finished + ' of ' + b.lanes.length + ' lanes finished' : ''), ' ', srcLink(b.src, 'brief')))));
+    if (data.inFlightMore) {
+      page.appendChild(h('p', { class: 'note' }, data.inFlightMore + ' more on the Board.'));
+    }
+  }
+  if (blocked.length) {
+    page.appendChild(h('h3', {}, 'Blocked'));
+    page.appendChild(list(blocked));
+  }
+  if (risks.length) {
+    page.appendChild(h('h3', {}, 'Risks'));
+    page.appendChild(list(risks));
+  }
+}
+
+function glossaryList() {
+  return h('dl', { class: 'glossary' }, data.glossary.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))]));
+}
+
+function noGlossary() {
+  return h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.');
 }
 
 // ---------------------------------------------------------------------------------------------------------------

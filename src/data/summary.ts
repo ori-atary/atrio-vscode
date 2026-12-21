@@ -4,14 +4,17 @@
 // the options, "Default:" and why; the CEO's page holds free bullets "with recommendations"; the CTO's state holds
 // prose. So the summary is read where the record has the shape, and derived from the words where it has not, and the
 // view says which (`derived`). Nothing here invents a fact: every part is cut from the record's own words. When a
-// record asks the CEO something and gives no reason, the summary says so (`soWhatMissing`) instead of filling it in.
+// record asks the CEO something and gives no reason, So what is read from the brief's own protocol or the backlog item
+// the ask is about (`soWhatFrom` names it); when those say nothing either, the summary says so (`soWhatMissing`).
 
-import { BriefView, NeedSummary } from './types';
+import { inFlight } from './board';
+import { queueLane } from './queue';
+import { BacklogRow, BriefView, NeedSummary, Source } from './types';
 
 const OPEN_WORDS = /^(which|what|how|when|where|who|whom|whose|why)\b/i;
 
 /** Sentences, not split on "e.g." or a file name's dot; each without a stray emphasis mark at its end. */
-function sentences(text: string): string[] {
+export function sentences(text: string): string[] {
   return text
     .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(\[*`])/)
     .map((s) => tidy(s))
@@ -23,9 +26,21 @@ function tidy(s: string): string {
   return s.replace(/\s*\*+(?=[.,;:!?…]*\s*$)/, '').trim();
 }
 
-function cut(s: string, max: number): string {
+export function cut(s: string, max: number): string {
   const t = s.trim();
   return t.length > max ? t.slice(0, max - 3).replace(/\s+\S*$/, '') + '...' : t;
+}
+
+/** The first sentences that fit, so a text ends where a sentence does; one sentence too long is cut at a word. */
+function wholeSentences(s: string, max: number): string {
+  let out = '';
+  for (const p of sentences(s)) {
+    if (out && out.length + 1 + p.length > max) {
+      break;
+    }
+    out += (out ? ' ' : '') + p;
+  }
+  return cut(out, max);
 }
 
 /** A plain first word takes a capital; an id or a name in code stays as written. */
@@ -74,6 +89,36 @@ function defaultOf(text: string): { text: string; why?: string } | undefined {
   return { text: d.replace(/[.,;:\s]+$/, ''), why };
 }
 
+/** "(A a board branch, B a separate repository, C batched commits)": the options lettered in brackets, in order. */
+function lettered(text: string): { labels: string[]; bracket: string } | undefined {
+  for (const m of text.matchAll(/\(([^()]*)\)/g)) {
+    const parts = m[1].split(/[,;]\s+(?:or\s+)?(?=[B-F][:.)]?\s)/);
+    const labels = parts.map((p, i) => {
+      const x = /^([A-F])[:.)]?\s+(.{2,80})$/.exec(p.trim());
+      return x && x[1] === String.fromCharCode(65 + i) ? `${x[1]}: ${cleanOption(x[2])}` : '';
+    });
+    if (labels.length >= 2 && labels.every(Boolean)) {
+      return { labels, bracket: m[0] };
+    }
+  }
+  return undefined;
+}
+
+/** "...: keep or delete." A choice that closes the sentence after a colon; brackets inside it are left out. */
+function closingChoice(what: string): string[] | undefined {
+  let t = what;
+  for (let was = ''; was !== t; ) {
+    was = t;
+    t = t.replace(/\s*\([^()]*\)/g, '');
+  }
+  const m = /:\s*([a-z][^:,;.?]{1,40}?)\s+or\s+([a-z][^:,;.?]{1,40})[.?]?$/i.exec(t);
+  // "yes or no" is a choice; "one or two" and "more or less" are not.
+  if (!m || /^(one|two|three|more|day|week|hour)\b/i.test(m[1].trim())) {
+    return undefined;
+  }
+  return [cleanOption(m[1]), cleanOption(m[2])];
+}
+
 /** "A or B?" in a short question. */
 function orChoice(q: string): string[] | undefined {
   const m = /^(?:should\s+(?:we|I|the\s+\w+)\s+)?(.{2,80}?)\s*,?\s+or\s+(.{2,80}?)\?$/i.exec(q.trim());
@@ -83,11 +128,84 @@ function orChoice(q: string): string[] | undefined {
   return [cleanOption(m[1]), cleanOption(m[2])].filter(Boolean);
 }
 
-const BRIEF_ID = /\b[a-z][a-z0-9]*-\d{8}-\d+\b/gi;
+// An id inside a branch or a file name ("issue/atrio-20261214-11-standard") names that branch, not the ask's brief. A
+// message's id ("atrio-20261219-1/cto/3") does name its brief.
+const BRIEF_ID = /(?<![\w/.-])[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*-\d{8}-\d+(?![\w-]|\.\w)/gi;
+
+/** "item 137", "items 114 and 115": the backlog items a text names, in order. */
+export function namedItems(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\bitems?\s+(#?\d{1,5}[a-z]?(?:(?:\s*,\s*|,?\s+and\s+)#?\d{1,5}[a-z]?)*)/gi)) {
+    out.push(...m[1].split(/\s*,\s*|,?\s+and\s+/).map((x) => x.replace('#', '')));
+  }
+  return out;
+}
+
+const words = (s: string) => s.toLowerCase().match(/[a-z0-9][a-z0-9'.-]*[a-z0-9]|[a-z0-9]/g) ?? [];
+const SMALL = new Set('the a an of to in on for and or is are it its this that with by at from as be who whom which what where when how his him he her their not no after before then than all any one'.split(' '));
+
+/** Whether two texts share a run of four words or more with two words of content: the same thing, said the same way. */
+export function samePhrase(a: string, b: string): boolean {
+  const [x, y] = [words(a), ` ${words(b).join(' ')} `];
+  for (let i = 0; i + 4 <= x.length; i++) {
+    const run = x.slice(i, i + 4);
+    if (run.filter((w) => !SMALL.has(w) && w.length > 2).length >= 2 && y.includes(` ${run.join(' ')} `)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Why a backlog item matters, in its row's own words: its title and what the row says of it. An accepted row is history.
+ */
+export function whyOfItem(num: string, rows: BacklogRow[]): { text: string; src: Source } | undefined {
+  const row = rows.find((r) => r.num === num && !r.accepted);
+  if (!row) {
+    return undefined;
+  }
+  const said = (row.said ?? '').replace(/\s+/g, ' ').trim();
+  const rest = said.toLowerCase().startsWith(row.title.toLowerCase()) ? said.slice(row.title.length) : said;
+  return { text: `Part of ${wholeSentences(`"${row.title}"${/^[\s:;,.(]/.test(rest) || !rest ? '' : ': '}${rest}`, 300)}`, src: row.src };
+}
+
+/** The item an ask is about when it names none: a brief's decisions or budget part says "item 137" in the same words. */
+function itemBySamePhrase(what: string, briefs: BriefView[]): { num: string; brief: string } | undefined {
+  for (const b of [...briefs].reverse()) {
+    for (const s of sentences(b.decisionsForCeo?.text ?? '')) {
+      const items = namedItems(s);
+      if (items.length === 1 && samePhrase(what, s)) {
+        return { num: items[0], brief: b.id };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The brief's purpose in one or two sentences: a first sentence of a few words ("Two releases.") takes the next. */
+function purpose(short: string): { first: string; rest: string } {
+  // A budget line ("400M central, 550M ceiling") is about spend, not about what the CEO gets.
+  const p = sentences(short).filter((s) => !/^\d[\d.,]*\s*[KMB]?\s+(?:tokens|central)\b/i.test(s));
+  const n = p.length > 1 && p[0].length < 20 ? 2 : 1;
+  return { first: p.slice(0, n).join(' '), rest: p.slice(n).join(' ') };
+}
+
+/** Where the ask's brief stands, from its acceptance and its lanes. */
+function standing(b: BriefView): string | undefined {
+  if (b.accepted) {
+    return 'Its brief is already accepted.';
+  }
+  if (!inFlight(b)) {
+    return undefined;
+  }
+  const all = b.lanes.length;
+  const done = b.lanes.filter((l) => /^(merged|done|folded)$/.test(queueLane(l).word)).length;
+  return all ? `Its brief is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : 'Its brief is in flight, with no lane open yet.';
+}
 
 export function summarise(
   question: string,
-  opts: { briefs: BriefView[]; briefId?: string; shaped?: boolean; inferred?: boolean },
+  opts: { briefs: BriefView[]; briefId?: string; shaped?: boolean; inferred?: boolean; rows?: BacklogRow[] },
 ): NeedSummary {
   const text = question.replace(/^Brief\s+\S+:\s*/i, '').replace(/^(?:Open|Waiting) for the CEO\s*:\s*/i, '').trim();
   const parts = sentences(text);
@@ -104,7 +222,7 @@ export function summarise(
     }
   }
   const feature = brief
-    ? { name: cap(tidy(brief.title)), impact: brief.short ? cut(sentences(brief.short)[0] ?? tidy(brief.short), 220) : undefined, briefId: brief.id, src: brief.short ? brief.shortSrc ?? brief.src : brief.src }
+    ? { name: cap(tidy(brief.title)), impact: brief.short ? cut(purpose(brief.short).first, 220) : undefined, briefId: brief.id, src: brief.short ? brief.shortSrc ?? brief.src : brief.src }
     : undefined;
 
   // What: the first sentence that asks, else the first sentence.
@@ -112,7 +230,9 @@ export function summarise(
   if (qi < 0) {
     qi = parts.findIndex((s) => /^whether\b/i.test(s));
   }
-  const what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 240));
+  // Letters in a state file's prose are often a finding's or a ruling's, not the CEO's options.
+  const letters = opts.inferred ? undefined : lettered(text);
+  let what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 240));
   if (qi < 0) {
     derived.push('what');
     qi = 0;
@@ -120,19 +240,34 @@ export function summarise(
 
   // Now what: the options, read from "Options:", or from "A or B?", or a yes or no.
   const listed = optionsList(text);
-  let labels = listed ?? orChoice(what);
-  const def = defaultOf(text);
+  let labels = listed ?? letters?.labels ?? orChoice(what) ?? closingChoice(qi >= 0 ? parts[qi] ?? what : what);
+  if (!listed && letters && derived.includes('what')) {
+    // The lettered options are buttons now; the sentence without them is easier to read.
+    what = cap(what.replace(letters.bracket, '').replace(/\s+([.,;:?])/g, '$1').replace(/\s{2,}/g, ' ').trim());
+  }
+  // "(1) the leaner cut (recommended: yes); (2) ...": several asks in one line have no one answer and no one default.
+  const several = new Set([...text.matchAll(/(?:^|[\s:;])\((\d)\)\s/g)].map((m) => m[1])).size;
+  const def = several > 1 ? undefined : defaultOf(text);
+  if (several > 1) {
+    labels = undefined;
+  }
   if (!listed) {
     derived.push('options');
   }
-  if (!labels && what.endsWith('?') && !OPEN_WORDS.test(what)) {
+  if (!labels && several < 2 && what.endsWith('?') && !OPEN_WORDS.test(what)) {
+    labels = ['Yes', 'No'];
+  }
+  // "A go to delete the old branches. Recommended: yes." is a yes or no, though it has no question mark.
+  // So is one that says it waits for his yes or his go.
+  if (!labels && several < 2 && ((def && /^(?:yes|no)(?:$|[,:]|\s\()/i.test(def.text)) || /(?:\bwaits? (?:for|on)|:) (?:the CEO's|his|your) (?:yes|go)\b/i.test(what))) {
     labels = ['Yes', 'No'];
   }
   const recommendation = def ? cut(tidy(def.text), 200) : undefined;
   const options = (labels ?? []).map(tidy).map((label) => {
     const lc = label.toLowerCase();
     const d = def ? tidy(def.text).toLowerCase() : '';
-    const recommended = !!def && ((lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
+    const letter = /^([a-f]): /.exec(lc)?.[1];
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:option\\s+)?${letter}(?![\\w'])`).test(d) : (lc.length >= 3 && (d.includes(lc) || (lc.length > 8 && lc.includes(d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
     return { label: cap(cut(label, 80)), recommended };
   });
 
@@ -153,15 +288,66 @@ export function summarise(
   // prose that asks nothing and offers nothing: it may be a status note, not an ask, so the panel cannot tell
   // whether a reason was owed.
   const asks = what.endsWith('?') || /^whether\b/i.test(what) || options.length > 0 || !!def;
+  // The ask gives no reason: read it from the brief's protocol, else from the backlog item the ask is about.
+  let soWhatFrom: NeedSummary['soWhatFrom'];
+  if (!soWhat) {
+    const own = !!brief && !!opts.briefId;
+    const found = inferSoWhat(text, what, brief, own, opts.briefs, opts.rows ?? []);
+    if (found) {
+      soWhat = found.text;
+      soWhatFrom = { said: found.said, src: found.src };
+      if (feature && !own && found.fromShort) {
+        // Said once: the brief's purpose is the So what here, so it is not also the line under the feature.
+        feature.impact = undefined;
+      }
+    }
+  }
   const soWhatMissing = !soWhat && (!opts.inferred || asks);
+  const recommendationNote = def ? undefined : parts.find((s, i) => i !== qi && /^(?:The CTO's\s+)?recommendation\b/i.test(s) && !/^(?:The CTO's\s+)?recommendation\s*[:\-]/i.test(s));
+  const yesNo = options.length === 2 && /^yes$/i.test(options[0].label) && /^no$/i.test(options[1].label);
+  const todo = yesNo ? 'Say yes or no.' : options.length ? 'Choose one.' : several > 1 ? `Answer each of its ${several} parts in your own words; the whole text is under Details.` : asks || !opts.inferred ? 'Answer in your own words.' : 'The CTO\'s state says this waits on you: answer in your own words.';
 
   return {
     feature,
     what,
     soWhat: soWhat ? cap(cut(soWhat.replace(/\s+/g, ' '), 320)) : undefined,
+    soWhatFrom,
     soWhatMissing,
+    stands: brief ? standing(brief) : undefined,
+    todo,
+    recommendationNote,
     options,
     recommendation,
     derived,
   };
+}
+
+/**
+ * Why an ask that gives no reason of its own matters, from the records ATRIO already keeps, most telling first: its own
+ * brief's short version (what the CEO gets and why now) or Definition of Done; the backlog item it names; the brief it
+ * only names; the backlog item a brief ties to the same words. The words are the record's; `said` names the record.
+ */
+function inferSoWhat(text: string, what: string, brief: BriefView | undefined, own: boolean, briefs: BriefView[], rows: BacklogRow[]): { text: string; said: string; src: Source; fromShort?: boolean } | undefined {
+  // A brief already accepted is history: its aim no longer says why this one waits.
+  if (brief && own && !brief.accepted) {
+    const rest = brief.short ? purpose(brief.short).rest : '';
+    if (rest) {
+      return { text: wholeSentences(rest, 300), said: 'its brief\'s short version', src: brief.shortSrc ?? brief.src };
+    }
+    if (brief.done) {
+      return { text: `Before its brief is done: ${brief.done.text}`, said: 'the first line of its brief\'s Definition of Done', src: { file: brief.src.file, line: brief.done.line } };
+    }
+  }
+  for (const num of namedItems(text)) {
+    const why = whyOfItem(num, rows);
+    if (why) {
+      return { ...why, said: `backlog item ${num}, which it names` };
+    }
+  }
+  if (brief && !own && brief.short) {
+    return { text: `Part of "${cut(tidy(brief.title), 120)}": ${wholeSentences(`${purpose(brief.short).first} ${purpose(brief.short).rest}`.trim(), 300)}`, said: 'the short version of the brief it names', src: brief.shortSrc ?? brief.src, fromShort: true };
+  }
+  const tied = itemBySamePhrase(what, briefs);
+  const why = tied ? whyOfItem(tied.num, rows) : undefined;
+  return tied && why ? { ...why, said: `backlog item ${tied.num}, which brief ${tied.brief} ties to this choice` } : undefined;
 }

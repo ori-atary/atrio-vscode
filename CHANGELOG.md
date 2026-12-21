@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you;
+  each decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
+  type; the lines the CTO already closed ("Done: ...", "Recorded: ...") fold under **Already settled**, and a step such
+  a line leaves you ("His step: ...") stays in your list. **How things stand** shows the briefs in flight with their
+  lanes finished, and the page's own Blocked and Risks. References (files, ids, commits) in short brackets are left out
+  of the text and stay whole under **Details**. The count of next steps, in the sidebar and the status bar's tooltip
+  too, is now of the steps still open.
+- **So what is read from the brief when the ask gives no reason**, and says from where: the brief's short version, else
+  the first line of its Definition of Done; the backlog item the ask names, or one a brief ties to it in the same
+  words. When those say nothing, it still reads *Not given*, with **Ask why** to start that answer. Nothing new is asked
+  of the CTO's records.
+- **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
+  and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.
 - **No path from the Claude config folder in the snapshot.** Since 0.4.0 the snapshot held the full path of each
   sub-agent's own transcript, under the Claude config folder, for its "Open its transcript" button. The views never
   showed it, but the snapshot is also what the extension hands out as its API. It now holds only the file name,

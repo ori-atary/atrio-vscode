@@ -30,6 +30,21 @@ function headline(text) {
   return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t;
 }
 
+/**
+ * A record's text for a manager's eye: a bracket that holds only a reference (a record's file, a message or brief id, a
+ * branch, a commit) is left out. Only short brackets go, and never one that holds the options' letters; the words
+ * around them are the record's own, and Details keeps the text whole.
+ */
+function calm(text) {
+  const REF = /(?:^|[\s,;])(?:[^\s,;()]+\.(?:md|json|ts|js|py|html)|[^\s,;()]*[\w*]\/(?=[^\s,;()]*[\d*])(?=[^\s,;()]*[a-z*])[^\s,;()]*|\/(?:cto|tl|architect)\/\d+|[a-z][a-z0-9-]*-\d{8}-\d+|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})(?=$|[\s,;:])/i;
+  let t = String(text || '');
+  for (let was = ''; was !== t;) {
+    was = t;
+    t = t.replace(/\s*\(([^()]*)\)/g, (m, inner) => (inner.length <= 120 && REF.test(inner) && !/(?:^|[,;]\s)B[:.)]?\s/.test(inner) ? '' : m));
+  }
+  return t.replace(/\s+([.,;:?!])/g, '$1').replace(/ {2,}/g, ' ').trim();
+}
+
 /** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */
 function shortId(id) {
   return String(id).replace(/^[a-z][a-z0-9-]*?-(?=\d{8}-\d)/, '');
@@ -460,9 +475,16 @@ function needsCounts(d) {
   return { decisions, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
 }
 
-/** Your next steps: each line as the record writes it, with its source; no answer box, since nothing is asked yet. */
+/**
+ * Your next steps: what to do first, then what it is for or covers, and why it matters where the line names a backlog
+ * item. The record's whole line is on hover and behind "source". No answer box, since nothing is asked yet.
+ */
 function nextStepsList(items, cls) {
-  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap' }, withLists(x.text), ' ', srcLink(x.src, 'source'))));
+  return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap', title: x.text },
+    h('span', { class: 'step' }, calm(x.step || x.text)), ' ', srcLink(x.src, 'source'),
+    (x.alsoIn || []).map((s) => [' \u00b7 ', srcLink(s, 'also here')]),
+    x.about ? h('div', { class: 'small muted' }, calm(x.about)) : null,
+    x.why ? h('div', { class: 'small muted' }, calm(x.why.text), ' ', srcLink(x.why.src, x.why.said)) : null)));
 }
 
 /** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
@@ -674,7 +696,7 @@ function withLists(text, inline) {
 /**
  * One decision waiting on the CEO, as an executive summary: the feature and its effect on top, then What, So what
  * and Now what (the options, his own words, and Grill me first when that is on). The record's full text, the source
- * and any caveat fold away under Details. A part cut from free words, not read from a labelled field, is marked.
+ * and any caveat fold away under Details, which also says which parts were read from free words, not a labelled field.
  * `store` is { ui, save, render }; `who` names the button that opens the answer box.
  */
 /**
@@ -712,12 +734,16 @@ function setFold(ids, open, store) {
   store.render();
 }
 
+const PART_NAMES = { feature: 'the feature', what: 'What', soWhat: 'So what', options: 'the options' };
+
 function needCard(n, d, store, opts) {
   const ui = store.ui;
   const fold = !!(opts && opts.fold);
-  const sm = n.summary || { what: n.question, options: [], derived: ['what'] };
+  const read = n.summary || { what: n.question, options: [], derived: ['what'] };
+  // A brief the ask only names is not its feature: the question heads the card, and So what says what it is part of.
+  const cited = read.feature && !n.inferred && (read.derived || []).indexOf('feature') >= 0 ? read.feature : null;
+  const sm = cited ? Object.assign({}, read, { feature: undefined }) : read;
   const derived = (part) => (sm.derived || []).indexOf(part) >= 0;
-  const mark = (part) => (derived(part) ? h('span', { class: 'derived', title: 'Cut from the record\'s own words: the record has no labelled field for this.' }, ' *') : null);
   const g = d.glossary || [];
   const open = !!(ui.open && ui.open['need:' + n.id]);
   const answering = ui.answering === n.id;
@@ -740,17 +766,23 @@ function needCard(n, d, store, opts) {
   };
   const row = (label, body) => h('div', { class: 'xrow' }, h('div', { class: 'xlabel' }, label), h('div', { class: 'xbody wrap' }, body));
 
+  // With no feature the question heads the card; What is left out when that headline already says all of it.
+  const what = calm(sm.what);
+  const short = what.replace(/[.;:,]$/, '');
+  const whole = !sm.feature && !n.inferred && short.length <= 120 ? short : '';
   const head = sm.feature
     ? h('div', { class: 'xhead' },
-      h('div', { class: 'xfeature' }, withTerms(sm.feature.name, g), mark('feature')),
-      sm.feature.impact ? h('div', { class: 'ximpact' }, withTerms(sm.feature.impact, g)) : null)
-    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, withTerms(headline(sm.what) || 'A decision', g),
-      h('span', { class: 'tag src', title: n.inferred ? 'Read from the CTO\'s state file; no feature is named' : 'No feature is named in the record' }, n.inferred ? 'inferred' : 'no feature named')));
+      h('div', { class: 'xfeature' }, withTerms(calm(sm.feature.name), g), derived('feature') ? h('span', { class: 'tag src', title: 'The line only names this brief, or was read from the CTO\'s state file: the panel tied them' }, 'inferred') : null),
+      sm.feature.impact ? h('div', { class: 'ximpact' }, withTerms(calm(sm.feature.impact), g)) : null)
+    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, withTerms(whole || headline(what) || 'A decision', g),
+      n.inferred ? h('span', { class: 'tag src', title: 'Read from the CTO\'s state file; no feature is named' }, 'inferred') : null));
 
   const options = (sm.options || []).map((o) =>
     btn(o.label + (o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
   const nowWhat = h('div', {},
-    sm.recommendation && !(sm.options || []).some((o) => o.recommended) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(sm.recommendation, g)) : null,
+    sm.todo && !answering ? h('div', { class: 'todo' }, sm.todo) : null,
+    sm.recommendationNote ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recommendationNote + '\u201d') : null,
+    sm.recommendation && !(sm.options || []).some((o) => o.recommended) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(calm(sm.recommendation), g)) : null,
     answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
       options,
       btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
@@ -763,15 +795,19 @@ function needCard(n, d, store, opts) {
       h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => openOnly(n.id, opts && opts.accordion, store) },
         h('span', { class: 'chev' }, '\u25b8'),
         h('span', { class: 'grow ellipsis' },
-          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(sm.what) || sm.what),
+          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(calm(sm.what)) || sm.what),
           sm.feature && sm.feature.impact ? h('span', { class: 'muted' }, ' \u00b7 ' + sm.feature.impact) : null)));
   }
   return h('div', { class: 'card ask exec', 'data-need': n.id },
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
-    row('What', [withLists(sm.what, (x) => withTerms(x, g)), mark('what')]),
-    sm.soWhat ? row('So what', [withLists(sm.soWhat, (x) => withTerms(x, g)), mark('soWhat')])
-      : sm.soWhatMissing ? row('So what', h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'))
+    whole ? null : row('What', withLists(what, (x) => withTerms(x, g))),
+    sm.soWhat ? row('So what', [withLists(calm(sm.soWhat), (x) => withTerms(x, g)),
+      sm.soWhatFrom ? h('div', { class: 'small muted from' }, 'The ask gives no reason of its own. Read from ', srcLink(sm.soWhatFrom.src, sm.soWhatFrom.said), '.') : null,
+      sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
+      : sm.soWhatMissing ? row('So what', [h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'), ' ',
+        answering ? null : h('button', { class: 'link small', title: 'Starts your answer with the question; you see the whole text before it goes', onclick: () => startAnswer('Why does this need me, and what happens if I leave it? ') }, 'Ask why'),
+        sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
       : null,
     row('Now what', nowWhat),
     alsoInLine(n),
@@ -782,6 +818,7 @@ function needCard(n, d, store, opts) {
       h('div', { class: 'note wrap' }, withLists(n.question)),
       n.detail ? h('div', { class: 'note wrap' }, withLists(n.detail)) : null,
       sm.feature ? h('div', { class: 'note' }, 'Feature and effect: brief ' + sm.feature.briefId + ', ', srcLink(sm.feature.src)) : null,
+      cited ? h('div', { class: 'note' }, 'It names brief ' + cited.briefId + ', \u201c' + cited.name + '\u201d, ', srcLink(cited.src)) : null,
       n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
-      (sm.derived || []).length ? h('div', { class: 'note' }, 'Parts marked * are cut from the record\'s own words: ATRIO 2.6 has no labelled field for them.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);
+      (sm.derived || []).length ? h('div', { class: 'note' }, 'Read from the record\'s own words, not from a labelled field: ' + sm.derived.filter((x) => x !== 'feature' || sm.feature).map((x) => PART_NAMES[x] || x).join(', ') + '.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);
 }
