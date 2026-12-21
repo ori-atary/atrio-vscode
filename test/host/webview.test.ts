@@ -1059,6 +1059,17 @@ suite('webview pages on ATRIO main\'s own board', () => {
       assert.strictEqual(m.type, 'open');
       assert.ok(m.src.file && m.src.line, r.textContent ?? '');
     }
+    // A signed or accepted lane is open: listed with the lanes that move, never folded with the finished.
+    const sg = JSON.parse(JSON.stringify(main));
+    sg.timeline.queue.inProgress[0].lanes[0].word = 'signed';
+    sg.timeline.queue.inProgress[0].lanes[1].word = 'accepted';
+    const sp = page('main.js');
+    sp.send({ type: 'data', data: sg, tab: 'timeline' });
+    const open = [...sp.dom.window.document.querySelectorAll('ol.q-moving li')].map((li) => li.textContent ?? '');
+    assert.match(open[0], /^Lane T signed /);
+    assert.match(open[1], /^Lane Gauge accepted /);
+    assert.match(sp.dom.window.document.querySelector('.q-counts')?.textContent ?? '', /^\(9 open, 1 finished\)/);
+    assert.strictEqual(sp.dom.window.document.querySelector('details.q-finished summary')?.textContent, 'Finished: 1 merged');
     // A lane the lane file's list does not declare says so on its row.
     const odd = JSON.parse(JSON.stringify(main));
     odd.timeline.queue.inProgress[0].lanes.push({ name: 'Docs-Text', word: 'being built', said: 'opened from main; a Sonnet worker.', undeclared: true, at: '2026-12-19 00:26 UTC', src: { file: 'board/briefs/atrio-20261216-2/lanes.md', line: 60 } });

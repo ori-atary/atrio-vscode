@@ -86,9 +86,11 @@ refresh button and **?** for help.
   two sentences; click a move for the record, opened at its line, or a `×N` line for its moves. An optional, opt-in
   summary by a model call is offered per event (see the settings).
 - **Timeline.** The queue of work, top to bottom, every row linked to the line it was read from. *In progress*:
-  each brief on the backlog's In flight list, then its lanes in the order its lane file lists them, each with one
+  each brief on the backlog's In flight list, then its open lanes, each with one
   state word read from its latest state line (merged, part merged, in review, built, being built, fix round, not yet
-  opened, done, folded, or "state not read" where no word fits) and the date that line carries. *Next*: the
+  opened, done, folded, signed, accepted, or "state not read" where no word fits) and the date that line carries.
+  A lane folds away as finished only where a line states it (opening with "merged", "done" or "folded into Lane X",
+  or saying "MERGED at <commit>") and nothing as new or newer says otherwise; in doubt it stays listed. *Next*: the
   backlog's ranked rows in rank, the first five not in progress, with any "after ..." condition quoted from the row.
   *The CTO's plan* (`board/roadmap/plan.json`, or the file `atrio.roadmapFile` names): its steps in order with its
   age ("as of 2026-12-17, 2 days ago"); a step reads "done per the board" only where its id or label names the same
