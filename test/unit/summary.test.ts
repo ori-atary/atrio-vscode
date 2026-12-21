@@ -16,6 +16,11 @@ suite('the CEO summary of a decision', () => {
     assert.deepStrictEqual(marks('Old branches (all of them): keep or delete. Recommended: do not delete.'), []);
     assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep, do not delete.'), ['Keep']);
     assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep and delete.'), []);
+    for (const no of ['don\u2019t delete', 'anything but delete', 'hold off on delete', 'wait with delete', 'leave them, delete only if asked', 'delete only if asked', 'keep or delete']) {
+      assert.deepStrictEqual(marks(`Old branches: keep or delete? Recommended: ${no}.`), [], no);
+    }
+    assert.deepStrictEqual(marks('Release: ship now, without docs or wait? Recommended: wait.'), ['Wait']);
+    assert.deepStrictEqual(marks('Pick (A keep it, B delete it). Recommended: A or B.'), []);
   });
 
   test('a status note or an order is not the reason: it is a note, and the reason is read or missing', () => {
@@ -23,6 +28,13 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(s.soWhat, undefined);
     assert.strictEqual(s.soWhatMissing, true);
     assert.match(s.recordAdds ?? '', /Reviews passed with minors\./);
+    // The same after the default: only words that say why are its reason.
+    for (const after of ['Reviews passed with minors.', 'The TL with /model x, then /atrio-tl.', 'The Architect agrees.', 'Reviews passed before noon.']) {
+      const x = summarise(`Merge the guard? Recommended: yes. ${after}`, { briefs: [] });
+      assert.strictEqual(x.soWhat, undefined, after);
+      assert.strictEqual(x.recordAdds, after);
+    }
+    assert.strictEqual(summarise('Merge the guard? Recommended: yes. It affects every user.', { briefs: [] }).soWhat, 'It affects every user.');
     const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
     assert.strictEqual(t.soWhat, undefined);
     assert.match(t.recordAdds ?? '', /then \/atrio-tl/);
@@ -323,6 +335,12 @@ suite('So what from the brief\'s protocol and the backlog', () => {
         ['Recorded: his request for X. Needs his yes on the price.', ['Needs your yes on the price']],
         ['Settled: x. Still open: the price.', ['The price']],
         ['Done: x; his step: sign in.', ['Sign in']],
+        ['Done: x. His step: rebase PR 12 onto PR 13.\nDone: y. His step: rebase PR 13 onto PR 12.', ['Rebase PR 12 onto PR 13', 'Rebase PR 13 onto PR 12']],
+        ['Done: x. His step: use tabs instead of spaces.\nDone: y. His step: use spaces instead of tabs.', ['Use tabs instead of spaces', 'Use spaces instead of tabs']],
+        ['Done: x. His step: sign in to the lab on Monday.\nDone: y. His step: sign in to the lab on Tuesday.', ['Sign in to the lab on Monday', 'Sign in to the lab on Tuesday']],
+        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab before Wednesday.', ['Sign in to the lab before Wednesday']],
+        ['Done: x. His step: approve quote no. 12 from the vendor.', ['Approve quote no. 12 from the vendor']],
+        ['Done: x. He does not need to wait and can approve it now.', ['He does not need to wait and can approve it now']],
         ['Done: x. His steps: approve lane K; approve lane M.', ['Approve lane K', 'Approve lane M']],
         ['Done: x. His steps: pick option A for the badge; pick option B for the badge.', ['Pick option A for the badge', 'Pick option B for the badge']],
         ['Done: x. His steps: sign in to the lab; sign out of the lab; turn on the check; turn off the check.', ['Sign in to the lab', 'Sign out of the lab', 'Turn on the check', 'Turn off the check']],

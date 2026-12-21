@@ -1021,7 +1021,7 @@ function leavesAStep(part: string): boolean {
   if (OTHER_ACTOR.test(part) && !OF_CEO.test(part) && !/\?\s*$/.test(part)) {
     return false;
   }
-  if (NO_STEP.test(part)) {
+  if (NO_STEP.test(part) && !/\b(?:and|but|before|until|than|then|yet)\b/i.test(part.replace(/^(?:and|but)\s/i, ''))) {
     return false;
   }
   return /\?\s*$/.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || OF_CEO.test(part) || ORDER.test(part.replace(/^(?:then|and|next)\s+/i, '')) ||
@@ -1032,17 +1032,16 @@ function leavesAStep(part: string): boolean {
 const DEADLINE = /\s*\(?\b(?:before|by|on) (?:\w+day|today|tomorrow|\d{4}-\d\d-\d\d|\d{1,2} [A-Z][a-z]+)\)?[.\s]*$/;
 
 /**
- * Two steps are one only when they use the same words: articles and "in" aside, in the same order or, where no word
- * gives a direction, in another ("the Linux lab sign-in", "the sign-in in the Linux lab before Wednesday"), and at most
- * one of them adds a deadline. A duplicate the CEO can see costs less than a step he cannot.
+ * Two steps are one only when they say the same words in the same order, articles aside, with one turn allowed ("the
+ * Linux lab sign-in", "the sign-in in the Linux lab") and a deadline that only one of them adds. A duplicate the CEO can
+ * see costs less than a step he cannot.
  */
 export function sameStep(a: string, b: string): boolean {
   const bare = [a.replace(DEADLINE, ''), b.replace(DEADLINE, '')];
   const [x, y] = bare[0] !== a && bare[1] !== b ? [a, b] : bare;
-  const tokens = (s: string) => s.toLowerCase().split(/[\s,;:()"]+/).map((w) => w.replace(/[.!?]+$/, '')).filter((w) => w && !/^(?:the|an?|in)$/.test(w));
-  const [p, q] = [tokens(x), tokens(y)];
-  return p.length > 0 && (p.join(' ') === q.join(' ') ||
-    (!p.some((w) => /^(?:to|into|from|over|with|before|after|not|no|or|and|than|for|on|off|out|without)$/.test(w)) && p.sort().join(' ') === q.sort().join(' ')));
+  const flat = (s: string) => s.toLowerCase().split(/\s+/).filter((w) => !/^(?:the|an?)$/.test(w)).join(' ').replace(/[.!\s]+$/, '')
+    .replace(/^(\S+-\S+) in (\S+(?: \S+){0,2})$/, '$2 $1');
+  return flat(x) === flat(y) && flat(x) !== '';
 }
 
 /**
@@ -1091,7 +1090,7 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
         own = own || OWN_STEPS.test(part);
         if (own) {
           // A step ends at its own full stop, also where a version number and not a capital opens the next words.
-          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|etc)\.)\s+/i);
+          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|etc|approx|dr|mr|ms)\.)(?<!\bno\.(?=\s+\d))\s+/i);
           add(one);
           for (const x of rest) {
             if (leavesAStep(x)) {

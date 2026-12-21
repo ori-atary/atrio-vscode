@@ -16,7 +16,7 @@ const OPEN_WORDS = /^(which|what|how|when|where|who|whom|whose|why)\b/i;
 /** Sentences, not split on "e.g." or a file name's dot; each without a stray emphasis mark at its end. */
 export function sentences(text: string): string[] {
   return text
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(\[*`])/)
+    .split(/(?<=[.!?])(?<!\b(?:approx|[Dd]r|[Mm]r|[Mm]s|vs|cf)\.)(?<!\b[Nn]o\.(?=\s+\d))\s+(?=[A-Z0-9"'(\[*`])/)
     .map((s) => tidy(s))
     .filter(Boolean);
 }
@@ -69,7 +69,7 @@ function optionsList(text: string): string[] | undefined {
 }
 
 /** "Default: A, because ..." / "Recommendation: A." / "The CTO recommends A: ...". */
-function defaultOf(text: string): { text: string; why?: string } | undefined {
+function defaultOf(text: string): { text: string; why?: string; plain?: boolean } | undefined {
   const m = /\b(?:Default|Recommendation|Recommended)\s*[:\-]\s*([^.]+?(?:\.(?=\S)[^.]*)*)(?:\.(?:\s|$)|$)([\s\S]*)/i.exec(text)
     ?? /\b(?:the\s+\w+\s+|I\s+|we\s+)?recommends?\s+([^.:]+?)(?:[:.](?:\s|$)|$)([\s\S]*)/i.exec(text);
   if (!m) {
@@ -83,10 +83,12 @@ function defaultOf(text: string): { text: string; why?: string } | undefined {
     why = because[2].trim();
   }
   const rest = m[2]?.trim();
+  // Words that only follow the default ("Recommended: yes. Reviews passed.") are not said to be its reason.
+  const plain = !why && !!rest && !/^(?:why\s*[:\-]|because\b)/i.test(rest);
   if (!why && rest) {
     why = rest.replace(/^(?:why\s*[:\-]\s*|because\s+)/i, '').trim() || undefined;
   }
-  return { text: d.replace(/[.,;:\s]+$/, ''), why };
+  return { text: d.replace(/[.,;:\s]+$/, ''), why, plain };
 }
 
 /** "(A a board branch, B a separate repository, C batched commits)": the options lettered in brackets, in order. */
@@ -206,15 +208,29 @@ function standing(b: BriefView): string | undefined {
   return all ? `Its brief is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : 'Its brief is in flight, with no lane open yet.';
 }
 
-/** Words that give a reason or a consequence. */
-const REASON = /\b(?:because|since|so|otherwise|until|unless|without|blocks?|blocked|waits?|before|if|depends?|needs?|means|costs?|risks?|would|will|cannot|can't|in order to|keeps?|lets?|stops?|makes?|gives?)\b|^(?:it|this|that) (?:is|was)\b/i;
+/** Words that give a reason or a consequence, and a sentence that only reports or orders. */
+const REASON = /\b(?:because|since|so|otherwise|unless|without|blocks?|blocked|waits?|if|depends?|needs?|means|costs?|risks?|cannot|can't|in order to|keeps?|stops?|affects?|fixes|breaks?|loses?|would)\b|^(?:it|this|that) (?:is|was)\b/i;
+const REPORT = /\b(?:passed|passes|green|merged|reviewed|agrees?|approved)\b|^(?:then|please)\b|(?:^|\s)\/[a-z]/i;
 
-/** Whether `d` names `label` with no "not" before it in the same clause: "do not delete" is no default for "Delete". */
-function saysYesTo(d: string, label: string): boolean {
-  return d.split(/[.,;:]/).some((c) => {
-    const at = c.search(new RegExp(`(?<![\\w-])${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`));
-    return at >= 0 && !/\b(?:not|no|never|without|than|instead of|against|avoid)\b|n't\b/.test(c.slice(0, at));
-  }) || (/[.,;:]/.test(label) && d.startsWith(label));
+/** Whether a text says why: one of its sentences gives a reason and does not only report how the work stands. */
+function saysWhy(text: string): boolean {
+  return sentences(text).some((s) => REASON.test(s) && !REPORT.test(s));
+}
+
+/**
+ * Whether the recommendation is this option: it opens with the option's own words and says no more than a reason after
+ * them. Any other wording ("do not delete", "anything but delete", "delete only if asked", "A or B") marks nothing: the
+ * recommendation's words are shown instead.
+ */
+function isDefault(said: string, label: string): boolean {
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const d = said.toLowerCase().replace(/^(?:(?:yes|go|we|i|to|just|please|option|the|an?|for|with|on)[,:]?\s+)*(?=\S)/, '').trim();
+  const l = label.toLowerCase().replace(/^(?:the|an?)\s+/, '').trim();
+  const head = d.split(/[.,;:(]/)[0].trim();
+  if (!head || !l || /\b(?:if|unless|once|when|until|after)\b/.test(d.replace(/\([^()]*\)/g, ''))) {
+    return false;
+  }
+  return new RegExp(`^${esc(l)}(?=$|\\s*[.,;:(])`).test(d) || (head.length >= 3 && new RegExp(`^${esc(head)}(?![\\w-])`).test(l));
 }
 
 export function summarise(
@@ -283,7 +299,7 @@ export function summarise(
     const d = def ? tidy(def.text).toLowerCase() : '';
     // The letter as written: a small "a" in the recommendation is an article, not option A.
     const letter = /^([A-F]): /.exec(label)?.[1];
-    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w'])`).test(tidy(def.text)) || lcOnly(def.text) === letter : (lc.length >= 3 && (saysYesTo(d, lc) || (lc.length > 8 && !!d && saysYesTo(lc, d)))) || (lc === 'yes' && /^(yes|go|do it|approve)\b/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
+    const recommended = !!def && (letter && letters && !listed ? new RegExp(`^(?:[Oo]ption\\s+)?${letter}(?![\\w']| (?:or|and) [A-F]\\b)`).test(tidy(def.text)) || lcOnly(def.text) === letter : isDefault(d, lc) || (lc === 'yes' && /^(yes|go|do it|approve)\b(?! (?:nothing|none|no)\b)/.test(d)) || (lc === 'no' && /^(no|don't|do not|hold|wait)\b/.test(d)));
     return { label: cap(cut(label, 80)), recommended };
   });
   // One default is a default; two are a reading that went wrong, so none is marked and the words are shown.
@@ -295,12 +311,16 @@ export function summarise(
   // ("Reviews passed with minors.") is no reason: it is kept as a note.
   let adds: string | undefined;
   let soWhat = def?.why ? tidy(def.why) || undefined : undefined;
+  if (soWhat && def?.plain && !opts.shaped && !saysWhy(soWhat)) {
+    adds = soWhat;
+    soWhat = undefined;
+  }
   if (!soWhat) {
     const rest = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
-    if (REASON.test(rest)) {
+    if (saysWhy(rest)) {
       soWhat = rest;
     } else {
-      adds = rest || undefined;
+      adds = rest || adds;
     }
   }
   if (soWhat && !(opts.shaped && def?.why)) {

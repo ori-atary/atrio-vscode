@@ -997,7 +997,7 @@ const FAQ = [
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
   ['Where does So what come from?',
-    'From the reason the decision itself gives. When it gives none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. When those say nothing either, it reads Not given, and Ask why starts that question for you.'],
+    'From the reason the decision itself gives. When it gives none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',
     'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
   ['Why does the Board show tokens and not hours?',
