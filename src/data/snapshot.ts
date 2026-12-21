@@ -11,6 +11,7 @@ import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
 import { readSeats, Seat } from './seats';
+import { readSubProjects, transcriptActivity } from './subprojects';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
@@ -46,6 +47,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
+  const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now }), [], warnings, 'sub-projects');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
@@ -128,6 +130,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     },
     trusted: opts.trusted,
     roles,
+    subprojects,
     needs,
     glossary,
     briefs,
@@ -252,14 +255,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
     return { activity: 'no reading', status: r.status, src: r.src };
   }
   const r = fromRecord();
-  if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
-    return { activity: 'working', status: r.status, src: r.src };
-  }
-  // The window is quiet but has sub-agents not yet finished: it is waiting on its own workers, not idle.
-  if (t?.found && t.subAgents.length > 0) {
-    return { activity: 'supervising', status: r.status, src: r.src };
-  }
-  return { activity: 'idle', status: r.status, src: r.src };
+  return { activity: transcriptActivity(t, now, workingSeconds), status: r.status, src: r.src };
 }
 
 export type Activity = { activity: RoleActivity; status: string; src?: RoleView['statusSrc']; note?: string };
@@ -288,13 +284,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
   const active = !!(t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000);
   const byTranscript = (note?: string): Activity => {
     const r = fromRecord();
-    if (active) {
-      return { activity: 'working', status: r.status, src: r.src, note };
-    }
-    if (t?.found && t.subAgents.length > 0) {
-      return { activity: 'supervising', status: r.status, src: r.src, note };
-    }
-    return { activity: 'idle', status: r.status, src: r.src, note };
+    return { activity: transcriptActivity(t, now, workingSeconds), status: r.status, src: r.src, note };
   };
   switch (g.cycle) {
     case 'handed off': {

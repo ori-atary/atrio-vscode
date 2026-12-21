@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as path from 'path';
 import { activityOf, buildSnapshot } from '../../src/data/snapshot';
 import { RoleView } from '../../src/data/types';
-import { NOW, cleanup, makeMachine, makeProject } from '../helpers';
+import { NOW, cleanup, makeMachine, makeOrg, makeProject } from '../helpers';
 
 suite('snapshot', () => {
   let root: string;
@@ -48,6 +48,8 @@ suite('snapshot', () => {
     // As given, as resolved (macOS /var is /private/var), and with forward slashes (a Windows path in a URI's form).
     // Windows paths compare without case (VS Code writes the drive letter in lower case).
     const fold = (t: string) => (process.platform === 'win32' ? t.toLowerCase() : t);
+    // A sub-project's folder lies beside the project's: neither it nor their parent may show in the sub-projects' field.
+    const org = makeOrg(machine);
     const forms = [...new Set([machine, fs.realpathSync(machine)].flatMap((m) => [m, m.replace(/\\/g, '/')]).map(fold))];
     const leaks: string[] = [];
     const walk = (x: unknown, at: string): void => {
@@ -64,6 +66,13 @@ suite('snapshot', () => {
     const s = await build();
     walk(s, 'snapshot');
     assert.deepStrictEqual(leaks, [], 'the machine folder path leaked');
+
+    const sub = await buildSnapshot({ root: org.root, machine: { claudeDir: machine, gaugeDir: path.join(machine, 'roleopt-state') }, trusted: true, readTranscripts: true, activityHours: 24, backlogTop: 4, now: NOW });
+    assert.strictEqual(sub.subprojects?.[0].window.found, true);
+    forms.push(...[org.parent, fs.realpathSync(org.parent)].flatMap((m) => [m, m.replace(/\\/g, '/')]).map(fold));
+    walk(sub.subprojects, 'subprojects');
+    assert.deepStrictEqual(leaks, [], 'a path leaked from a sub-project');
+    cleanup(org.parent);
     assert.deepStrictEqual(s.roles[2].transcript?.subAgents.map((a) => a.transcriptName), [undefined, 'agent-r1.jsonl'], 'a file name, not a path');
   });
 

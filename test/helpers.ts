@@ -199,3 +199,72 @@ export function cleanup(...dirs: string[]): void {
     }
   }
 }
+
+export const SUB_SID = '44444444-aaaa-4bbb-8ccc-000000000004';
+
+/** A user's own slash command, as Claude Code writes it. */
+export function commandLine(cwd: string, command: string, minAgo: number, now = NOW): string {
+  return JSON.stringify({
+    type: 'user',
+    cwd,
+    timestamp: new Date(now - minAgo * 60_000).toISOString(),
+    message: { role: 'user', content: `<command-message>${command.slice(1)}</command-message>\n<command-name>${command}</command-name>` },
+  });
+}
+
+/** A session's transcript in the folder Claude Code would give it, last written `agoMinutes` before now. */
+export function writeSession(claudeDir: string, cwd: string, sessionId: string, lines: string[], agoMinutes = 10, now = NOW): string {
+  const dir = path.join(claudeDir, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${sessionId}.jsonl`);
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  const t = new Date(now - agoMinutes * 60_000);
+  fs.utimesSync(file, t, t);
+  return file;
+}
+
+/**
+ * The sample project inside a folder of its own, with three sub-projects in its board's table: one with a repository
+ * beside it and a Team Lead's window in the machine folder, one with a repository and no window, one not there.
+ */
+export function makeOrg(claudeDir: string): { parent: string; root: string; sub: string } {
+  const parent = tmp('org');
+  const root = path.join(parent, 'sample-hub');
+  fs.renameSync(makeProject(), root);
+  fs.appendFileSync(
+    path.join(root, 'board', 'BOARD.md'),
+    '\n## Sub-projects\n\n| Sub-project | Repository | TL command |\n|---|---|---|\n| The tool | `sample-tool` | `/tool-tl` |\n| The docs | `sample-docs` | `/docs-tl` |\n| The rest | `sample-gone` | `/gone-tl` |\n',
+  );
+  const sub = path.join(parent, 'sample-tool');
+  fs.mkdirSync(path.join(sub, 'board', 'state'), { recursive: true });
+  fs.mkdirSync(path.join(parent, 'sample-docs'));
+  fs.writeFileSync(path.join(sub, 'board', 'state', 'tl.md'), `# State\n\nLast event covered: the parser began in ${sub}.\n\n## Work in flight\n\n- The parser, in ${path.join(sub, 'src')}\n`);
+  const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
+  const file = writeSession(claudeDir, sub, SUB_SID, [
+    commandLine(sub, '/tool-tl', 60),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: at(12),
+      message: {
+        role: 'assistant',
+        model: 'model-a',
+        usage: { input_tokens: 4, cache_read_input_tokens: 1200, cache_creation_input_tokens: 30 },
+        content: [
+          { type: 'text', text: `The parser is being built in ${path.join(sub, 'notes.md')}.` },
+          { type: 'tool_use', id: 'toolu_s1', name: 'Agent', input: { description: 'Build the parser', prompt: 'Build it.', subagent_type: 'sample-worker', run_in_background: true } },
+        ],
+      },
+    }),
+  ]);
+  const subs = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
+  fs.mkdirSync(subs, { recursive: true });
+  const agent = (name: string, toolUseId: string, description: string, finished: boolean) => {
+    fs.writeFileSync(path.join(subs, `agent-${name}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, timestamp: at(20), message: { role: 'user', content: 'Build it.' } }) + '\n');
+    fs.writeFileSync(path.join(subs, `agent-${name}.meta.json`), JSON.stringify({ agentType: finished ? 'sample-reviewer' : 'sample-worker', description, toolUseId, requestShape: 'background', finished }));
+    const t = new Date(NOW - 60_000);
+    fs.utimesSync(path.join(subs, `agent-${name}.jsonl`), t, t);
+  };
+  agent('s1', 'toolu_s1', 'Build the parser', false);
+  agent('s2', 'toolu_s2', 'Review the parser', true);
+  return { parent, root, sub };
+}

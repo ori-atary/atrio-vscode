@@ -233,6 +233,44 @@ export interface RoleView {
   seatSrc?: Source;
 }
 
+/** The window matched to a sub-project's Team Lead, or why none is. */
+export interface SubProjectWindow {
+  found: boolean;
+  /** True on every window found: it is matched by its folder and its command, not named by a record. */
+  inferred?: boolean;
+  /** How it was matched, or why there is none. */
+  why: string;
+  sessionId?: string;
+  /** When the Team Lead's command was typed in it. */
+  startedAt?: number;
+}
+
+/**
+ * One row of the board's "Sub-projects" table and what this machine shows of its Team Lead, who has no seat file and no
+ * gauge. It holds no absolute path.
+ */
+export interface SubProject {
+  name: string;
+  /** The folder's name beside the project's own; absent when the row gives none that can be a folder's name. */
+  repository?: string;
+  command?: string;
+  /** The row in board/BOARD.md. */
+  src: Source;
+  /** 'not read': an untrusted folder, or transcripts off, so nothing outside the project was looked at. */
+  folder: 'found' | 'not on this machine' | 'not read' | 'no repository named';
+  window: SubProjectWindow;
+  /** Only with a window. */
+  activity?: 'working' | 'supervising' | 'idle';
+  /** One line: what it is doing, from its own records, or why there is nothing to say. */
+  status: string;
+  statusSrc?: Source;
+  /** The tokens its context holds, by its own last message; absent when not known. */
+  context?: { tokens: number; at?: number };
+  transcript?: TranscriptView;
+  /** Its repository's board/state/tl.md, named from the project's folder ("../<repository>/board/state/tl.md"). */
+  state?: StateFileSummary;
+}
+
 export interface NeedItem {
   id: string;
   /** For an inferred item, the panel's wording, which may speak to the CEO as "you"; `detail` keeps the record's words. */
@@ -576,6 +614,8 @@ export interface Snapshot {
   project: { name: string; root: string; prefix: string; version?: string; integrationBranch: string };
   trusted: boolean;
   roles: RoleView[];
+  /** The sub-projects of the board's table, apart from the roles. Empty or absent without such a table. */
+  subprojects?: SubProject[];
   needs: NeedItem[];
   /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
   glossary: GlossaryTerm[];
