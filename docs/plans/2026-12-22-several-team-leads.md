@@ -43,3 +43,10 @@ ATRIO itself runs two of the second kind now, each with live sub-agents that the
    the tabs, the map, the status bar, README and CHANGELOG.
 
 **Done when:** on ATRIO, all three Team Leads show by name, and the live sub-agents under each match their own files.
+
+## The record of a consult
+
+The CTO set the form on 2026-12-22 (atrio, `2026-12-22-sub-project-tls-consult-the-architect.md`): a question with the
+id `<brief id>/<team lead>/<n>`, an answer with the id `<brief id>/architect/<n>` that names it. Lane 2 draws a Team
+Lead's line to the Architect from those ids. Where the record is filed is still open: this repository is public, so a
+word-for-word copy here would publish it. Lane 2 reads the place the CTO decides.
