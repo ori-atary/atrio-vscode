@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { COMPACT_TEXT, StepEvidence, StepRecord, considerations, cycleStart, holdNotice, isPrepareNotice, prepareText, refusal, saveText, stepStates, warnings } from '../../src/actions/stepRules';
+import { COMPACT_TEXT, StepEvidence, StepRecord, considerations, cycleStart, holdNotice, isCompactOrClear, isPrepareNotice, prepareText, refusal, saveText, stepStates, warnings } from '../../src/actions/stepRules';
 import { addedLines, fromNewRecord, summaryPrompt } from '../../src/actions/explain';
 import { roleCard, toView } from '../../src/views/viewModel';
 import { shortTokens, tokensText } from '../../src/views/gaugeLines';
@@ -135,14 +135,14 @@ suite('compact-roleopt: the steps from the records', () => {
     assert.strictEqual(states(compacted, { transcript: 'off', confirmed })[0], 'open');
   });
 
-  test('a notice that may have scrolled out: says it reads only the end; a later hand-over implies step 1', () => {
+  test('a notice that may have scrolled out: says it reads only the end; a hand-over makes step 1 needless', () => {
     const partial = transcript({ readSince: ago(1) });
     const s = stepStates(plain({ transcript: partial }), read, now);
     assert.match(s.steps[0].say, /only the end/);
     assert.strictEqual(s.steps[0].confirm, true);
-    const later = stepStates(plain({ gauge: handed(3), transcript: partial }), read, now);
+    const later = stepStates(plain({ gauge: handed(3, { fired: [] }), transcript: partial }), read, now);
     assert.strictEqual(later.steps[0].state, 'done');
-    assert.match(later.steps[0].say, /hand-over recorded.* came after it/);
+    assert.match(later.steps[0].say, /^Not needed: the role already handed over at \d\d:\d\d\.$/);
   });
 
   test('no window: all three locked, each naming why; an answer is refused too', () => {
@@ -174,7 +174,7 @@ suite('compact-roleopt: the steps from the records', () => {
 
   test('step 1\'s box: what it is doing, its state file, its reading, and that it boots again as the same role', () => {
     const state = { file: 'board/state/tl.md', inFlight: [{ text: 'Merge of lane E1 waits', line: 3 }], received: [{ text: 'From the CTO: hold the tag', line: 9 }], openChecklist: [] };
-    const r = plain({ activity: 'working', state, mergeInFlight: true, transcript: transcript({ subAgents: [worker] }) });
+    const r = plain({ state, mergeInFlight: true, transcript: transcript({ subAgents: [worker], lastActivity: ago(0.1) }) });
     const text = considerations(r, read, 'Context: 57%.', stepStates(r, read, now), now);
     for (const part of [/Working now/, /1 worker:/, /merge in the project's checkout/, /Merge of lane E1 waits/, /hold the tag/, /Context: 57%/, /same role/]) {
       assert.match(text, part);
@@ -183,9 +183,140 @@ suite('compact-roleopt: the steps from the records', () => {
   });
 
   test('warnings: a working window, a second hand-over, the unproven compaction', () => {
-    assert.strictEqual(warnings('save', role({ activity: 'working', gauge: handed(1) })).length, 2);
-    assert.ok(warnings('compact', role()).some((x) => /[Nn]ot yet proven/.test(x)));
-    assert.deepStrictEqual(warnings('prepare', role()), []);
+    assert.strictEqual(warnings('save', role({ gauge: handed(1), transcript: transcript({ lastActivity: ago(0.5) }) }), now).length, 2);
+    assert.ok(warnings('compact', role(), now).some((x) => /[Nn]ot yet proven/.test(x)));
+    assert.deepStrictEqual(warnings('prepare', role(), now), []);
+  });
+});
+
+suite('compact-roleopt: the review\'s fixes', () => {
+  const v27 = (over: Partial<G> = {}) => gauge({ form: 'v2.7', pct: null, ...over });
+  const step = (r: RoleView, i: number, e: StepEvidence = read) => stepStates(r, e, now).steps[i];
+
+  test('step 3 is locked while a compaction runs, or a sent one has no record yet; it reopens when not recorded', () => {
+    const running = plain({ gauge: handed(3, { form: 'v2.7', cycle: 'compacting', seen: { 'pre-compact': ago(1) } }) });
+    assert.strictEqual(step(running, 2).state, 'locked');
+    assert.match(step(running, 2).why ?? '', /A compaction is running/);
+    assert.match(refusal('compact', running, stepStates(running, read, now)) ?? '', /running/);
+    const earlier = plain({ gauge: handed(3, { seen: { 'pre-compact': ago(1), 'session-start': ago(50) } }) });
+    assert.strictEqual(step(earlier, 2).state, 'locked', 'the earlier gauge names no cycle');
+    const waiting = plain({ gauge: handed(3) });
+    const sentNow: StepEvidence = { transcript: 'read', sent: [sent('compact', 1)] };
+    assert.strictEqual(step(waiting, 2, sentNow).state, 'locked');
+    assert.match(step(waiting, 2, sentNow).why ?? '', /not recorded yet/);
+    assert.strictEqual(step(waiting, 2, { transcript: 'read', sent: [sent('compact', 30, { outcome: 'not recorded' })] }).state, 'open');
+    assert.strictEqual(step(plain({ gauge: handed(40, { form: 'v2.7', cycle: 'compacting', seen: { 'pre-compact': ago(25) } }) }), 2).state, 'open', 'twenty minutes with no boot: not recorded');
+  });
+
+  test('working is read from the transcript, whatever the gauge calls the state', () => {
+    for (const activity of ['handed over', 'past the short-step line'] as const) {
+      const r = plain({ activity, gauge: handed(1), transcript: transcript({ lastActivity: ago(0.2) }) });
+      for (const k of ['save', 'compact'] as const) {
+        assert.ok(warnings(k, r, now).some((x) => /is working now/.test(x)), `${k}, ${activity}`);
+      }
+      const box = considerations(r, read, '', stepStates(r, read, now), now);
+      assert.match(box, /^Working now\./);
+      assert.ok(box.includes(`The panel reads it as: ${activity}.`));
+    }
+    const quiet = plain({ activity: 'past the short-step line', transcript: transcript({ lastActivity: ago(5) }) });
+    assert.match(considerations(quiet, read, '', stepStates(quiet, read, now), now), /^Quiet now\. The panel reads it as: past the short-step line\./);
+    assert.ok(!warnings('save', quiet, now).some((x) => /working now/.test(x)));
+  });
+
+  test('step 1 shows its own evidence first; with only a hand-over it is not needed', () => {
+    const notice = { at: ago(20), answeredAt: ago(19) };
+    assert.match(step(plain({ gauge: handed(3), transcript: transcript({ notice }) }), 0).say, /^Done .*the window took the notice/);
+    assert.match(step(plain({ gauge: handed(3) }), 0).say, /^Done.*the gauge gave the window its own/);
+    const only = step(plain({ gauge: handed(3, { fired: [], form: 'v2.7', cycle: 'handed off' }) }), 0);
+    assert.strictEqual(only.state, 'done');
+    assert.match(only.say, /^Not needed: the role already handed over at \d\d:\d\d\.$/);
+  });
+
+  test('a cancelled /compact proves no notice; a logged warning still does', () => {
+    assert.strictEqual(step(plain({ gauge: v27({ cycle: 'compacting', seen: { 'pre-compact': ago(0.1) } }) }), 0).state, 'open');
+    assert.strictEqual(step(plain({ gauge: v27({ cycle: 'compacting', moves: [{ to: 'warned', event: 'warning', at: ago(9) }] }) }), 0).state, 'done');
+  });
+
+  test('a notice sent after the hand-over locks steps 2 and 3, with no transcript too, and ticks nothing', () => {
+    const r = plain({ gauge: handed(120), transcript: undefined });
+    const e: StepEvidence = { transcript: 'off', sent: [sent('prepare', 1, { outcome: 'no record expected' })] };
+    assert.deepStrictEqual(states(r, { transcript: 'off' }), ['done', 'done', 'open']);
+    assert.deepStrictEqual(states(r, e), ['open', 'locked', 'locked']);
+    assert.strictEqual(step(r, 0, e).confirm, true);
+    const confirmed = { ...e, confirmed: { sessionId: SID, cycle: 0, at: ago(0.5) } };
+    assert.deepStrictEqual(states(r, confirmed), ['done', 'open', 'locked']);
+    assert.match(step(r, 1, confirmed).say, /older than your newest notice/);
+    // A transcript that still holds the notice before the hand-over does not tick the new cycle.
+    const old = plain({ gauge: handed(120), transcript: transcript({ notice: { at: ago(130), answeredAt: ago(129) } }) });
+    assert.deepStrictEqual(states(old, { transcript: 'read', sent: e.sent }), ['open', 'locked', 'locked']);
+    // Handed over since it was sent: it locks nothing.
+    assert.deepStrictEqual(states(plain({ gauge: handed(0.2) }), { transcript: 'read', sent: e.sent }), ['done', 'done', 'open']);
+  });
+
+  test('with no transcript, steps 2 and 3 say that running work cannot be seen', () => {
+    const r = plain({ gauge: handed(3), transcript: undefined });
+    for (const k of ['save', 'compact'] as const) {
+      const h = holdNotice(k, r);
+      assert.match(h?.message ?? '', /cannot see whether the Team Lead still has workers or reviewers running/);
+      assert.match(h?.message ?? '', /Check the window first/);
+    }
+    for (const i of [1, 2]) {
+      assert.match(step(r, i, { transcript: 'off' }).note ?? '', /cannot see whether workers or reviewers still run/);
+    }
+    assert.doesNotMatch(step(plain({ gauge: handed(3) }), 1).note ?? '', /cannot see/);
+  });
+
+  test('a done step 2 says how long ago; an old hand-over, or work since, asks for a new save first', () => {
+    const fresh = stepStates(plain({ gauge: handed(5) }), read, now);
+    assert.match(fresh.steps[1].say, /hand-over recorded at \d\d:\d\d \(5 min ago\)/);
+    assert.strictEqual(fresh.steps[1].note, 'The gauge gives no further reminder once a hand-over is recorded.');
+    assert.strictEqual(fresh.steps[2].say, 'Not done.');
+    const old = plain({ gauge: handed(45) });
+    assert.match(step(old, 2).say, /^The hand-over was recorded 45 min ago\. Save again \(step 2\)/);
+    assert.match(warnings('compact', old, now)[0], /Save again/);
+    const worked = plain({ gauge: handed(10), transcript: transcript({ lastActivity: ago(3) }) });
+    assert.match(step(worked, 2).say, /^The Team Lead has worked since its hand-over\. Save again/);
+    assert.match(warnings('compact', worked, now)[0], /worked since/);
+    assert.strictEqual(step(plain({ gauge: handed(10), transcript: transcript({ lastActivity: ago(9.5) }) }), 2).say, 'Not done.', 'its closing words are not new work');
+  });
+
+  test('a committed state file whose push cannot be checked: the CEO may confirm it, for that commit and hand-over', () => {
+    for (const [status, words] of [['no-remote', /no remote/], ['no-upstream', /no upstream/], ['detached', /detached HEAD/]] as const) {
+      const r = plain({ gauge: handed(3), stateCommit: { ...commit(status), commit: 'abc' } });
+      const open = step(r, 1);
+      assert.strictEqual(open.state, 'open');
+      assert.strictEqual(open.confirm, true, status);
+      assert.match(open.say, words);
+      const pushed = { sessionId: SID, handedOffAt: ago(3), commit: 'abc', at: ago(1) };
+      const s = stepStates(r, { transcript: 'read', pushed }, now);
+      assert.deepStrictEqual(s.steps.map((x) => x.state), ['done', 'done', 'open']);
+      assert.match(s.steps[1].say, /the push is confirmed by you/);
+      for (const other of [{ ...pushed, commit: 'def' }, { ...pushed, handedOffAt: ago(30) }, { ...pushed, sessionId: 'other' }]) {
+        assert.strictEqual(step(r, 1, { transcript: 'read', pushed: other }).state, 'open');
+      }
+    }
+    for (const status of ['uncommitted', 'unpushed', 'missing', 'ignored'] as const) {
+      const s = step(plain({ gauge: handed(3), stateCommit: { ...commit(status), commit: 'abc' } }), 1, { transcript: 'read', pushed: { sessionId: SID, handedOffAt: ago(3), commit: 'abc', at: ago(1) } });
+      assert.strictEqual(s.state, 'open', status);
+      assert.strictEqual(s.confirm, undefined, status);
+      assert.match(s.say, /ask the Team Lead to/, status);
+    }
+    assert.match(step(plain({ gauge: handed(3), stateCommit: commit('ignored') }), 1).say, /git ignores board\/state\/tl\.md/);
+  });
+
+  test('a message may not be /compact or /clear; a Team Lead\'s notice asks it to drain', () => {
+    for (const bad of ['/compact', '  /Clear', '/compact keep the plan']) {
+      assert.ok(isCompactOrClear(bad), bad);
+    }
+    for (const fine of ['please /compact', '/compact-roleopt', '/clearance', 'hello']) {
+      assert.ok(!isCompactOrClear(fine), fine);
+    }
+    for (const form of ['earlier', 'v2.7'] as const) {
+      const tl = prepareText(60, { form }, 'tl');
+      assert.match(tl, /Start no new worker or reviewer\. Let the running ones finish, or ask them to wind down/);
+      assert.ok(isPrepareNotice(tl) && !/\n/.test(tl));
+      assert.doesNotMatch(prepareText(60, { form }, 'cto'), /worker/);
+    }
   });
 });
 

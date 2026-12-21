@@ -32,7 +32,6 @@ a:hover, .link:hover { text-decoration: underline; }
 .btn:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128,128,128,.3)); }
 .btn.primary { background: var(--vscode-button-background, var(--acc)); color: var(--vscode-button-foreground, #fff); }
 .btn.primary:hover { background: var(--vscode-button-hoverBackground, var(--acc)); }
-/* Off by a setting: plain, not red, so a button that does nothing does not look like a warning. */
 .which { margin: 2px 0 8px; }
 .btn[disabled], .btn.off { opacity: 0.5; cursor: not-allowed; }
 .btn.mini { padding: 1px 6px; font-size: 0.82em; }

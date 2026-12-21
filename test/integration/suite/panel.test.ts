@@ -55,6 +55,10 @@ function scripted(s: Script): DeliveryUi {
       s.warnings.push(message);
       return true;
     },
+    async yesNo(message: string) {
+      s.warnings.push(message);
+      return true;
+    },
     async choose() {
       return 'Go on anyway';
     },

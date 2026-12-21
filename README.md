@@ -142,19 +142,26 @@ whenever you like. The panel sends nothing by itself: you confirm each step.
 
 | Step | Sends | Ticked when | If that cannot be read |
 |---|---|---|---|
-| 1 Prepare to reset (after a yes-or-no box) | The gauge's own notice (the short-step line on ATRIO 2.7) | The window's transcript shows the notice and a turn ending after it, or the gauge gave its own notice, or a later hand-over is on record | With transcripts off or not found, or the notice older than what is read, the panel says so and takes your word: **It answered: confirm**. The tick reads *confirmed by you* |
-| 2 Save before reset | `/<role>-oldtonew` | The gauge records the hand-over, and git shows the role's state file committed and pushed | It says which is missing. No upstream, no git or an untrusted folder is said as such |
+| 1 Prepare to reset (after a yes-or-no box) | The gauge's own notice (the short-step line on ATRIO 2.7); a Team Lead's also asks it to start no new worker or reviewer | The window's transcript shows the notice and a turn of the role's ending after it (a usage-limit or API error line is not one), or the gauge gave its own notice. With only a hand-over on record it reads *Not needed* | With transcripts off or not found, or the notice older than what is read, the panel says so and takes your word: **It answered: confirm**. The tick reads *confirmed by you* |
+| 2 Save before reset | `/<role>-oldtonew` | The gauge records the hand-over, and git shows the role's state file committed and pushed | It says which is missing and what to ask the role. Where the file is committed and only the push cannot be checked (no remote, no upstream, a detached HEAD), you may **Confirm it yourself**; the tick reads *confirmed by you* |
 | 3 Compact (*not yet proven by hand*) | `/compact` | Never stays ticked: once the gauge records the compaction and the window's boot, the steps start again | *Not recorded* after 20 minutes, with what to look at |
 
-Before steps 2 and 3, while a role has sub-agents running, or a merge in the project's checkout is not finished, a
-notice names them and **Wait** is the default. The merge is read from git's own `MERGE_HEAD`, so only a merge stopped
-half-way in that checkout shows; a pull request merged elsewhere does not.
+After your last box, and immediately before anything is copied, typed or opened, the panel reads the records again: if
+the step may no longer go, nothing is sent and it says why. Step 3 is locked while a compaction is running, or while a
+`/compact` you sent is not recorded yet. A done step 2 says how long ago the hand-over was; after 30 minutes, or once
+the role has worked since, step 3 advises saving again.
+
+Before steps 2 and 3 a notice opens, with **Wait** as the default, while a role has sub-agents running (it lists them),
+or a merge in the project's checkout is not finished, or the panel read no transcript and so cannot see whether any
+still run. The merge is read from git's own `MERGE_HEAD`, so only a merge stopped half-way in that checkout shows; a
+pull request merged elsewhere does not.
 
 The state file is the role's `state_file` in `.claude/roleopt.json`, else `board/state/<seat>.md` (a named Team Lead
 seat with its own file there uses that one). The panel only reads git: no fetch, no write, no push, so *pushed* means
 as this checkout last knew its upstream.
 
-A new cycle begins when a compaction is recorded, or when a new notice reaches the window after its hand-over.
+A new cycle begins when a compaction is recorded, or when a new notice reaches the window after its hand-over. A notice
+you sent from the panel locks steps 2 and 3 again even where no transcript is read.
 
 **Not proven:** that a `/compact` you send by hand fires the gauge's hooks as the automatic one does. Watch the role
 after you send it.
@@ -188,8 +195,10 @@ sub-agent transcript's full path, and on Windows the test could not see it. Both
 with a signed-in Claude Code session. Compact (step 3), the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
-1. Get `atrio-vscode-0.4.1.vsix`. No download of it is published yet: check out the tag `v0.4.1` and run `npm ci`
-   and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's folder.
+1. Get `atrio-vscode-0.4.1.vsix` from the repository's
+   [GitHub releases page](https://github.com/ori-atary/atrio-vscode/releases). Or build it: check out the tag `v0.4.1`
+   and run `npm ci` and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's
+   folder.
 2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.4.1.vsix`.
    **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
    extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.

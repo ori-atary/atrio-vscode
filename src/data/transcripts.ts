@@ -162,6 +162,11 @@ export function noticeAfter(rec: Record<string, unknown>, notice: Notice | undef
   }
   const msg = isRecord(rec.message) ? rec.message : undefined;
   if (rec.type === 'assistant') {
+    // Claude Code writes its own lines as the assistant's (an API error, a usage or login limit): the model did not
+    // answer, so they do not end the turn the notice waits for.
+    if (rec.isApiErrorMessage === true || msg?.model === '<synthetic>') {
+      return notice;
+    }
     const over = msg?.stop_reason === 'end_turn' || msg?.stop_reason === 'stop_sequence';
     return over && notice && notice.answeredAt === undefined && at >= notice.at ? { at: notice.at, answeredAt: at } : notice;
   }

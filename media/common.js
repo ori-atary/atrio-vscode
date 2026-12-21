@@ -282,7 +282,13 @@ function compactSet(r, mini) {
         button),
       h('div', { class: 'small cstep-say' + (done ? '' : ' muted'), id: id + '-say' }, st.say),
       locked ? h('span', { class: 'sr-only', id: id + '-why' }, st.why) : null,
-      st.confirm ? h('button', { class: 'link small cstep-confirm', 'data-key': id + '-confirm', title: 'Only if you saw the window take the notice. You are asked once more.', onclick: () => post({ type: 'confirmPrepare', seat: r.seat }) }, 'It answered: confirm') : null);
+      st.note ? h('div', { class: 'small muted cstep-say' }, st.note) : null,
+      st.confirm ? h('button', {
+        class: 'link small cstep-confirm',
+        'data-key': id + '-confirm',
+        title: (st.kind === 'save' ? 'Only if you know the file is pushed, or needs no push.' : 'Only if you saw the window take the notice.') + ' You are asked once more.',
+        onclick: () => post({ type: st.kind === 'save' ? 'confirmPush' : 'confirmPrepare', seat: r.seat }),
+      }, st.kind === 'save' ? 'Confirm it yourself' : 'It answered: confirm') : null);
   });
   return h('div', { class: 'compact-set', role: 'group', 'aria-label': 'compact-roleopt for the ' + r.label },
     h('div', { class: 'compact-title' }, 'compact-roleopt'),

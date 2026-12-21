@@ -5,6 +5,7 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { prepareText } from '../../src/actions/stepRules';
+import { readStateFile } from '../../src/data/board';
 import { mergeInFlight, stateCommit } from '../../src/data/git';
 import { TAIL_BYTES, parseLines, readTranscriptView, resetEndScans } from '../../src/data/transcripts';
 import { cleanup, tmp } from '../helpers';
@@ -29,6 +30,14 @@ suite('the Prepare notice in a transcript', () => {
     assert.strictEqual(parseLines(line({ type: 'assistant', timestamp: at(1), message: { role: 'assistant', content: [{ type: 'text', text: NOTICE }] } })).notice, undefined);
   });
 
+  test('a line Claude Code writes as the assistant (an API error, a usage limit) is no answer', () => {
+    const own = (extra: object, model: string) => line({ type: 'assistant', timestamp: at(2), ...extra, message: { role: 'assistant', model, stop_reason: 'stop_sequence', content: [{ type: 'text', text: 'You have hit your weekly limit' }] } });
+    for (const reply of [own({ isApiErrorMessage: true }, '<synthetic>'), own({}, '<synthetic>'), own({ isApiErrorMessage: true }, 'model-a')]) {
+      assert.deepStrictEqual(parseLines(typed(NOTICE, 1) + reply).notice, { at: Date.parse(at(1)) });
+      assert.deepStrictEqual(parseLines(typed(NOTICE, 1) + reply + turn(3, 'end_turn')).notice, { at: Date.parse(at(1)), answeredAt: Date.parse(at(3)) });
+    }
+  });
+
   test('a notice that has left the tail is still found; one never sent in a long file says how far back it looked', async () => {
     const dir = tmp('notice');
     const filler = typed('x'.repeat(2000), 10).repeat(Math.ceil((TAIL_BYTES + 1000) / 2000));
@@ -41,6 +50,21 @@ suite('the Prepare notice in a transcript', () => {
       assert.strictEqual(v.readSince, 0, 'the scan reached the start');
       fs.appendFileSync(file, typed(NOTICE, 20));
       assert.deepStrictEqual((await readTranscriptView(file, { now: Date.now(), activeMinutes: 5 })).notice, { at: Date.parse(at(20)) });
+    } finally {
+      cleanup(dir);
+    }
+  });
+});
+
+suite('an empty list in a state file', () => {
+  test('a "None." bullet is no item', async () => {
+    const dir = tmp('none');
+    try {
+      fs.mkdirSync(path.join(dir, 'board', 'state'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'board', 'state', 'tl.md'), '# TL\n\n## Work in flight\n\n- None.\n\n## Messages received and not yet handled\n\n- none\n- None of the lanes has reported.\n');
+      const s = await readStateFile(dir, 'tl');
+      assert.deepStrictEqual(s?.inFlight, []);
+      assert.deepStrictEqual(s?.received.map((x) => x.text), ['None of the lanes has reported.']);
     } finally {
       cleanup(dir);
     }
@@ -62,9 +86,17 @@ suite('the state file in git', () => {
       assert.strictEqual(await status(), 'uncommitted');
       git('add', '.');
       git('commit', '-q', '-m', 'one');
-      assert.strictEqual(await status(), 'no-upstream');
+      assert.strictEqual(await status(), 'no-remote');
+      assert.strictEqual((await stateCommit(dir, 'board/state/tl.md')).commit, git('rev-parse', 'HEAD').trim());
       execFileSync('git', ['init', '-q', '--bare', remote]);
       git('remote', 'add', 'origin', remote);
+      assert.strictEqual(await status(), 'no-upstream');
+      git('checkout', '-q', '--detach');
+      assert.strictEqual(await status(), 'detached');
+      git('checkout', '-q', 'main');
+      fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), 'board/state/own.md\n');
+      fs.writeFileSync(path.join(dir, 'board', 'state', 'own.md'), 'x\n');
+      assert.strictEqual(await status('board/state/own.md'), 'ignored');
       git('push', '-q', '-u', 'origin', 'main');
       assert.strictEqual(await status(), 'ok');
       fs.writeFileSync(file, 'b\n');

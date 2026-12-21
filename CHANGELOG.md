@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box
+  first, saying whether the role is working or quiet, what its state file holds, and its reading against its lines),
+  **2 Save before reset** and **3 Compact**. Each is open only when the one before is done, and is ticked only on a
+  record: the window's transcript or the gauge for step 1, the gauge's hand-over and the state file committed and pushed
+  for step 2. Where the transcript cannot be read, you can confirm step 1 yourself. Where the file is committed and the
+  push cannot be checked (no remote, no upstream or a detached HEAD), you can confirm the push yourself.
+- **The lock is read again at the last moment.** After your last box, and immediately before anything is copied, typed
+  or opened, the panel reads the records again. If the step may no longer go, nothing is sent and it says why. Step 3
+  is also locked while a compaction runs, or while one you sent is not recorded yet.
+- **Work still running.** Before steps 2 and 3, a notice lists the live sub-agents, or says a merge is not finished, or
+  that it cannot see sub-agents because it read no transcript; **Wait** is the default. A Team Lead's Prepare notice
+  also asks it to start no new worker or reviewer.
+- **A hand-over that has aged is said so.** A done step 2 says how long ago it was recorded. Step 3 advises saving
+  again when that is more than 30 minutes, or when the role has worked since.
+- **The free message box is gone** from the role cards and the role page. Answering a decision is unchanged, and the
+  command **ATRIO: Write to a role window** is still there; it no longer sends `/compact` or `/clear`.
+- **Compact no longer needs a setting.** `atrio.experimental.safeReset` is removed; if you have it set, the panel says
+  once that it does nothing now. Step 3 says it is not yet proven by hand.
+- **A "None." bullet in a state file is an empty list.**
+
 ## 0.4.1 (experimental)
 
 The Timeline shows ATRIO v2.7's lanes as they stand, and no machine path is left in the extension's own data.
@@ -16,18 +38,6 @@ the window, and a reload ends every Claude Code panel in it.
 - **"signed" and "accepted" are shown as written,** and such a lane stays open.
 - **No open lane is left out.** "Lanes A and B:" counts for both, and a listed lane with a note after its name, such as
   "Lane C (B)", is shown.
-
-- **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box
-  first, saying what the role is doing, what its state file holds, and its reading against its lines), **2 Save
-  before reset** and **3 Compact**. Each is open only when the one before is done, and is ticked only on a record:
-  the window's transcript or the gauge for step 1, the gauge's hand-over and the state file committed and pushed for
-  step 2. Where the transcript cannot be read, you can confirm step 1 yourself.
-- **Work still running.** Before steps 2 and 3, a notice names the live sub-agents, or an unfinished merge; **Wait**
-  is the default.
-- **The free message box is gone** from the role cards and the role page. Answering a decision is unchanged, and the
-  command **ATRIO: Write to a role window** is still there.
-- **Compact no longer needs a setting.** `atrio.experimental.safeReset` is removed; if you have it set, the panel says
-  once that it does nothing now. Step 3 says it is not yet proven by hand.
 
 - **No path from the Claude config folder in the snapshot.** Since 0.4.0 the snapshot held the full path of each
   sub-agent's own transcript, under the Claude config folder, for its "Open its transcript" button. The views never

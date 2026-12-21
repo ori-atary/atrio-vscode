@@ -67,7 +67,8 @@ export const CHECK_TIMEOUT_MS = 5000;
 
 /**
  * Whether a state file is committed as it stands and its commits are on the branch's upstream. Reads only (status,
- * ls-files, rev-parse, rev-list): no fetch, no write. What cannot be read is said, never guessed.
+ * ls-files, symbolic-ref, remote, log, rev-parse, rev-list): no fetch, no write. What cannot be read is said, never
+ * guessed.
  */
 export async function stateCommit(root: string, file: string): Promise<StateCommit> {
   const rel = path.normalize(file).split(path.sep).join('/');
@@ -81,18 +82,26 @@ export async function stateCommit(root: string, file: string): Promise<StateComm
     return said('no-git');
   }
   if (st.stdout.trim()) {
-    return said('uncommitted');
+    // '!!' is git's mark for an ignored path.
+    return said(st.stdout.startsWith('!!') ? 'ignored' : 'uncommitted');
   }
-  const [tracked, upstream, ahead] = await Promise.all([
+  const [tracked, upstream, ahead, head, remotes, newest] = await Promise.all([
     run('ls-files', '--error-unmatch', '--', rel),
     run('rev-parse', '--verify', '-q', '@{upstream}'),
     run('rev-list', '--count', '@{upstream}..HEAD', '--', rel),
+    run('symbolic-ref', '-q', 'HEAD'),
+    run('remote'),
+    run('log', '-1', '--format=%H', '--', rel),
   ]);
   if (!tracked.ok) {
     return said('missing');
   }
   if (!upstream.ok) {
-    return said('no-upstream');
+    const commit = newest.ok ? newest.stdout.trim() : '';
+    if (!commit || !remotes.ok) {
+      return said('no-git');
+    }
+    return { file: rel, status: !head.ok ? 'detached' : !remotes.stdout.trim() ? 'no-remote' : 'no-upstream', commit };
   }
   if (!ahead.ok) {
     return said('no-git');

@@ -1,8 +1,8 @@
 // The rules behind the compact-roleopt steps, kept free of VS Code so the unit tests read them directly. The texts and
 // the reasons for each refusal and warning are described in resetSteps.ts.
 
-import { whenText } from '../data/gauge';
-import { GaugeReading, RoleView, StateCommit } from '../data/types';
+import { agoText, whenText } from '../data/gauge';
+import { GaugeReading, RoleKind, RoleView, StateCommit } from '../data/types';
 
 export type StepKind = 'prepare' | 'save' | 'compact' | 'message';
 
@@ -25,16 +25,20 @@ export interface StepRecord {
  * The Prepare step's text. For a v2.7 seat it names the gauge's line and no percent: that gauge's short-step line is a
  * named token amount (board/decisions/2026-12-18-named-context-lines.md). The earlier form keeps its percent text.
  */
-export function prepareText(handOffAt: number, gauge?: Pick<GaugeReading, 'form'>): string {
+export function prepareText(handOffAt: number, gauge?: Pick<GaugeReading, 'form'>, kind?: RoleKind): string {
+  // A Team Lead is also asked to drain its sub-agents, as the gauge's own notice asks it (roleopt_gauge.py, DRAIN).
+  const drain =
+    kind === 'tl' ? ' Start no new worker or reviewer. Let the running ones finish, or ask them to wind down; never stop one from your side.' : '';
   if (gauge?.form === 'v2.7') {
     return (
       'Manual short-step notice from the CEO (the ATRIO panel in VS Code): from here, act as past your short-step line. ' +
-      'Start no long step and no big parallel reads. Finish the step in hand.'
+      'Start no long step and no big parallel reads. Finish the step in hand.' +
+      drain
     );
   }
   return (
     `Manual ${handOffAt - 5}% step from the CEO (the ATRIO panel in VS Code): start no long step and no big parallel reads ` +
-    `from here, as at your ${handOffAt - 5}% line. Finish the step in hand.`
+    `from here, as at your ${handOffAt - 5}% line. Finish the step in hand.${drain}`
   );
 }
 
@@ -49,6 +53,25 @@ export function saveText(oldtonew: string): string {
 
 export const COMPACT_TEXT = '/compact';
 
+/** A typed line that is one of Claude Code's own compaction or clearing commands. */
+export function isCompactOrClear(text: string): boolean {
+  return /^\s*\/(compact|clear)(?![\w-])/i.test(text);
+}
+
+/** How long a sent step, or a compaction on the gauge's record, is waited for before it reads "not recorded". */
+export const WATCH_MS = 20 * 60 * 1000;
+/** A transcript written within this many seconds counts as working. */
+export const WORKING_SECONDS = 90;
+/** A hand-over older than this is worth saving again before a compaction. */
+const STALE_MS = 30 * 60 * 1000;
+/** The role's own closing words after `handed-off` are not new work. */
+const CLOSING_MS = 2 * 60 * 1000;
+
+/** The one quiet rule: the role's transcript was written a moment ago. */
+export function writingNow(t: RoleView['transcript'], now: number, seconds = WORKING_SECONDS): boolean {
+  return !!(t?.found && t.lastActivity && now - t.lastActivity < seconds * 1000);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The three steps' states
 
@@ -59,12 +82,22 @@ export interface Confirmation {
   at: number;
 }
 
+export interface PushConfirmation {
+  sessionId: string;
+  /** The hand-over and the state file's commit it was given for: either changing ends it. */
+  handedOffAt: number;
+  commit: string;
+  at: number;
+}
+
 export interface StepEvidence {
   /** Whether the role's transcript was read, and if not, why. */
   transcript: 'read' | 'off' | 'untrusted' | 'missing';
   /** The one thing the panel remembers: the CEO's "it answered", where the transcript cannot say. */
   confirmed?: Confirmation;
-  /** The steps sent from this window of VS Code, newest first. They word the wait; they never make a tick. */
+  /** The CEO's "it is pushed", where the state file is committed and git cannot say whether it is pushed. */
+  pushed?: PushConfirmation;
+  /** The steps sent from this panel, newest first. They word the wait and may lock a step; they never make a tick. */
   sent?: StepRecord[];
 }
 
@@ -75,8 +108,10 @@ export interface StepState {
   /** What was done and when, or what is missing. */
   say: string;
   why?: string;
-  /** Step 1 only: the CEO may confirm that the window answered, since the panel cannot read it. */
+  /** Steps 1 and 2: the CEO may confirm what the panel cannot read (the window's answer; the push). */
   confirm?: boolean;
+  /** One more short line under the step. */
+  note?: string;
 }
 
 export interface StepStates {
@@ -107,9 +142,10 @@ function gaugeNotice(g: RoleView['gauge'], since: number): { at?: number } | und
     return undefined;
   }
   const move = (g.moves ?? []).filter((m) => (m.to === 'warned' || m.to === 'at the line') && m.at >= since)[0];
-  const state = g.cycle === 'warned' || g.cycle === 'at the line' || g.cycle === 'handed off' || g.cycle === 'compacting';
+  // Only these two states prove a notice: a window can reach 'handed off' or 'compacting' by a command someone typed.
+  const state = g.cycle === 'warned' || g.cycle === 'at the line';
   // `fired` is cleared at the session start after a compaction, in both forms of the gauge.
-  return state || g.fired.includes('soon') ? { at: move?.at } : undefined;
+  return move || state || g.fired.includes('soon') ? { at: move?.at } : undefined;
 }
 
 const UNREAD: Record<Exclude<StepEvidence['transcript'], 'read'>, string> = {
@@ -118,23 +154,34 @@ const UNREAD: Record<Exclude<StepEvidence['transcript'], 'read'>, string> = {
   missing: 'No transcript for this window is on this machine',
 };
 
-/** What the git check found about the state file, in words. */
-export function commitWords(c: StateCommit | undefined): string {
+/** Why git cannot confirm a push of a committed state file: the CEO may then confirm it himself. */
+const UNCONFIRMABLE: Partial<Record<StateCommit['status'], (f: string) => string>> = {
+  'no-remote': (f) => `${f} is committed, but this project has no remote to push to`,
+  'no-upstream': (f) => `${f} is committed, but this branch has no upstream, so the panel cannot tell whether it is pushed`,
+  detached: (f) => `${f} is committed, but no branch is checked out (a detached HEAD), so the panel cannot tell whether it is pushed`,
+};
+
+/** What the git check found about the state file, in words, with what to ask of the role. */
+export function commitWords(c: StateCommit | undefined, role: string): string {
   if (!c) {
     return 'the state file was not checked';
   }
   const f = c.file;
-  switch (c.status) {
+  const own = UNCONFIRMABLE[c.status];
+  if (own) {
+    return own(f);
+  }
+  switch (c.status as Exclude<StateCommit['status'], 'no-remote' | 'no-upstream' | 'detached'>) {
     case 'ok':
       return `${f} is committed and pushed`;
     case 'uncommitted':
-      return `${f} has changes that are not committed`;
+      return `${f} has changes that are not committed: ask the ${role} to commit and push them`;
     case 'unpushed':
-      return `${f} is committed but not pushed`;
+      return `${f} is committed but not pushed: ask the ${role} to push it`;
     case 'missing':
-      return `${f} is not in git`;
-    case 'no-upstream':
-      return `this branch has no upstream, so the panel cannot tell whether ${f} is pushed`;
+      return `${f} is not in git: ask the ${role} to commit and push it`;
+    case 'ignored':
+      return `git ignores ${f}, so it is never committed: ask the ${role} to take it off git's ignore list, then commit and push it`;
     case 'no-git':
       return `git could not be read, so the panel cannot tell whether ${f} is committed and pushed`;
     case 'untrusted':
@@ -143,6 +190,37 @@ export function commitWords(c: StateCommit | undefined): string {
       return 'the state_file in .claude/roleopt.json is not a path inside the project';
   }
 }
+
+/** Whether a compaction is running, by the gauge: begun, not yet followed by a session start, and not given up on. */
+export function compactionRunning(g: RoleView['gauge'], now: number): boolean {
+  if (!g) {
+    return false;
+  }
+  const pre = g.seen['pre-compact'];
+  const begun = g.cycle ? g.cycle === 'compacting' : !!pre && pre > (g.seen['session-start'] ?? 0);
+  const at = pre ?? g.moves?.filter((m) => m.to === 'compacting').pop()?.at;
+  return begun && (at === undefined || now - at < WATCH_MS);
+}
+
+/** Why a recorded hand-over is worth saving again before a compaction, or undefined. */
+export function staleHandOver(role: RoleView, now: number): string | undefined {
+  const g = role.gauge;
+  if (!g?.handedOff || g.handedOffAt === undefined) {
+    return undefined;
+  }
+  const last = role.transcript?.lastActivity;
+  if (last !== undefined && last > g.handedOffAt + CLOSING_MS) {
+    return `The ${role.label} has worked since its hand-over. Save again (step 2) before you compact.`;
+  }
+  if (now - g.handedOffAt > STALE_MS) {
+    return `The hand-over was recorded ${agoText(g.handedOffAt, now)}. Save again (step 2) before you compact.`;
+  }
+  return undefined;
+}
+
+const UNSEEN_NOTE = 'The panel cannot see whether workers or reviewers still run: check the window before you press.';
+const NO_REMINDER = 'The gauge gives no further reminder once a hand-over is recorded.';
+
 
 const NO_WINDOW = (label: string) => `No seat file names a window for the ${label}, so the panel cannot tell which window would take it.`;
 
@@ -169,30 +247,35 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
   const sent = (kind: StepKind) =>
     (evidence.sent ?? []).find((r) => r.seat === role.seat && r.kind === kind && r.sessionId === role.sessionId && r.outcome !== 'not sent' && r.sentAt >= cycle);
 
-  const notice = t?.notice && t.notice.at >= cycle ? t.notice : undefined;
   const mark = !!g?.handedOff && (g.handedOffAt === undefined || g.handedOffAt >= cycle);
-  // A hand-over counts only when no newer notice has started the steps again.
-  const handed = mark && !(notice && g?.handedOffAt !== undefined && g.handedOffAt < notice.at - 1000);
+  // A hand-over counts only when no newer notice has started the steps again: one the transcript shows, or one sent
+  // from this panel, which locks even where no transcript is read.
+  const asked = sent('prepare');
+  const resent = mark && !!asked && (g?.handedOffAt ?? 0) < asked.sentAt - 1000;
+  const floor = resent && asked ? Math.max(cycle, asked.sentAt - 1000) : cycle;
+  const notice = t?.notice && t.notice.at >= floor ? t.notice : undefined;
+  const newer = resent || (mark && !!notice && g?.handedOffAt !== undefined && g.handedOffAt < notice.at - 1000);
+  const handed = mark && !newer;
   const handedAt = handed && g?.handedOffAt !== undefined ? ` at ${at(g.handedOffAt)}` : '';
 
-  // Step 1
+  // Step 1: its own evidence first; a hand-over on record only makes it needless.
   const prepare: StepState = { kind: 'prepare', state: 'open', say: 'Not done.' };
-  const own = gaugeNotice(g, cycle);
+  // Once a newer notice has started the steps again, the gauge's earlier one proves nothing.
+  const own = newer ? undefined : gaugeNotice(g, cycle);
   const confirmed = evidence.confirmed && evidence.confirmed.sessionId === role.sessionId && evidence.confirmed.cycle === cycle ? evidence.confirmed : undefined;
   const done = (say: string) => Object.assign(prepare, { state: 'done' as const, say });
-  if (handed) {
-    done(`Done: the hand-over recorded${handedAt} came after it.`);
-  } else if (notice?.answeredAt !== undefined) {
+  if (notice?.answeredAt !== undefined) {
     done(`Done ${at(notice.answeredAt)}: the window took the notice and its turn ended.`);
-  } else if (own && !(notice && mark)) {
+  } else if (own) {
     done(`Done${own.at !== undefined ? ` ${at(own.at)}` : ''}: the gauge gave the window its own short-step notice.`);
   } else if (confirmed) {
     done(`Done ${at(confirmed.at)}: confirmed by you.`);
+  } else if (handed) {
+    done(`Not needed: the role already handed over${handedAt}.`);
   } else if (notice) {
     prepare.say = `Not done: the notice reached the window at ${at(notice.at)} and its turn has not ended.`;
   } else {
-    const mine = sent('prepare');
-    const sentSaid = mine ? `Sent ${at(mine.sentAt)}. ` : '';
+    const sentSaid = asked ? `Sent ${at(asked.sentAt)}. ` : '';
     // The notice can be older than what was read: say so rather than call it missing.
     const partial = !!t?.found && t.readSince !== undefined && t.readSince > cycle;
     if (evidence.transcript !== 'read' || !t?.found) {
@@ -203,7 +286,7 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
       prepare.say = `${sentSaid}The panel reads only the end of this window's transcript, and no notice is in it.`;
       prepare.confirm = true;
     } else {
-      prepare.say = mine ? `${sentSaid}The window has not shown it yet.` : 'Not done.';
+      prepare.say = asked ? `${sentSaid}The window has not shown it yet.` : 'Not done.';
     }
   }
 
@@ -219,31 +302,55 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
       : mark
         ? 'the hand-over on record is older than your newest notice'
         : 'the gauge records no hand-over';
+  const why = commit && UNCONFIRMABLE[commit.status];
+  const p = evidence.pushed;
+  const pushed = !!(why && handed && p && p.sessionId === role.sessionId && p.handedOffAt === g?.handedOffAt && p.commit === commit?.commit);
+  const committed = commit?.status === 'ok' || pushed;
+  const fileSaid = pushed && commit ? `${commit.file} is committed; the push is confirmed by you` : commitWords(commit, role.label);
   // The state file is read only once a hand-over is on record.
-  const missing = [handed ? undefined : handSaid, commit ? (commit.status === 'ok' ? undefined : commitWords(commit)) : handed ? commitWords(commit) : undefined].filter((x): x is string => !!x);
+  const missing = [handed ? undefined : handSaid, !committed && (commit || handed) ? fileSaid : undefined].filter((x): x is string => !!x);
   if (prepare.state !== 'done') {
     Object.assign(save, { state: 'locked' as const, say: 'Waits for step 1.', why: 'Step 1 first: the window has to be prepared before it saves.' });
   } else if (!missing.length) {
-    Object.assign(save, { state: 'done' as const, say: `Done: ${handSaid}; ${commitWords(commit)}.` });
+    const ago = g?.handedOffAt !== undefined ? ` (${agoText(g.handedOffAt, now)})` : '';
+    Object.assign(save, { state: 'done' as const, say: `Done: ${handSaid}${ago}; ${fileSaid}.`, note: NO_REMINDER });
   } else {
-    save.say = `${waiting}Missing: ${missing.join('; ')}.${handed ? ` In place: ${handSaid}.` : commit?.status === 'ok' ? ` In place: ${commitWords(commit)}.` : ''}`;
+    save.say = `${waiting}Missing: ${missing.join('; ')}.${handed ? ` In place: ${handSaid}.` : committed ? ` In place: ${fileSaid}.` : ''}`;
+    if (why && handed && commit?.commit && g?.handedOffAt !== undefined) {
+      save.confirm = true;
+    }
   }
 
   // Step 3: never ticked. Once it is recorded, a new cycle has begun and `last` says so.
   const compact: StepState = { kind: 'compact', state: 'open', say: 'Not done.' };
   const c = sent('compact');
-  if (save.state !== 'done') {
-    const why = prepare.state !== 'done' ? 'Steps 1 and 2 first.' : `Step 2 first: ${missing.join('; ')}.`;
-    Object.assign(compact, { state: 'locked' as const, say: 'Waits for step 2.', why });
-  } else if (g?.cycle === 'compacting') {
-    compact.say = 'Compacting now.';
+  if (compactionRunning(g, now)) {
+    Object.assign(compact, { state: 'locked' as const, say: 'Compacting now.', why: 'A compaction is running. Step 3 opens again only if it is not recorded.' });
   } else if (c?.outcome === 'waiting') {
-    compact.say = `Sent ${at(c.sentAt)}; waiting for the gauge to record the compaction and the boot.`;
-  } else if (c?.outcome === 'not recorded') {
-    compact.say = `Sent ${at(c.sentAt)}; not recorded. Look at the window.`;
+    Object.assign(compact, {
+      state: 'locked' as const,
+      say: `Sent ${at(c.sentAt)}; waiting for the gauge to record the compaction and the boot.`,
+      why: `A /compact was sent at ${at(c.sentAt)} and is not recorded yet. Step 3 opens again only if it is not recorded.`,
+    });
+  } else if (save.state !== 'done') {
+    const first = prepare.state !== 'done' ? 'Steps 1 and 2 first.' : `Step 2 first: ${missing.join('; ')}.`;
+    Object.assign(compact, { state: 'locked' as const, say: 'Waits for step 2.', why: first });
+  } else {
+    const unrecorded = c?.outcome === 'not recorded' ? `Sent ${at(c.sentAt)}; not recorded. Look at the window.` : '';
+    compact.say = [staleHandOver(role, now), unrecorded || 'Not done.'].filter(Boolean).join(' ');
+  }
+
+  // With no transcript the panel sees no sub-agents: each open step that would end the work says so.
+  if (!t?.found) {
+    for (const step of [save, compact]) {
+      if (step.state !== 'locked') {
+        step.note = step.note ? `${step.note} ${UNSEEN_NOTE}` : UNSEEN_NOTE;
+      }
+    }
   }
   return { cycle, steps: [prepare, save, compact], last };
 }
+
 
 // ---------------------------------------------------------------------------------------------------------------
 // Refusals, warnings and the boxes
@@ -293,17 +400,21 @@ export function holdNotice(kind: StepKind, role: RoleView): { message: string; d
   if (kind !== 'save' && kind !== 'compact') {
     return undefined;
   }
+  const unseen = !role.transcript?.found;
   const subs = liveSubAgents(role);
   const merge = !!role.mergeInFlight;
-  if (!subs.length && !merge) {
+  if (!unseen && !subs.length && !merge) {
     return undefined;
   }
+  const after = kind === 'save' ? 'hand-over' : 'compaction';
   const said: string[] = [];
-  if (subs.length) {
-    said.push(`The ${role.label} still has ${runningCount(role)} running. Let them finish first: their results would arrive after the ${kind === 'save' ? 'hand-over' : 'compaction'}.`);
+  if (unseen) {
+    said.push(`The panel cannot see whether the ${role.label} still has workers or reviewers running: it has read no transcript of this window. Check the window first, and let any that run finish: their results would arrive after the ${after}.`);
+  } else if (subs.length) {
+    said.push(`The ${role.label} still has ${runningCount(role)} running. Let them finish first: their results would arrive after the ${after}.`);
   }
   if (merge) {
-    said.push(subs.length ? 'A merge is also not finished.' : 'A merge is not finished in the project\'s checkout. Let it finish first.');
+    said.push(said.length ? 'A merge is also not finished.' : 'A merge is not finished in the project\'s checkout. Let it finish first.');
   }
   const detail = [
     ...subs.slice(0, 8),
@@ -314,12 +425,17 @@ export function holdNotice(kind: StepKind, role: RoleView): { message: string; d
 }
 
 /** Warnings the CEO reads and accepts before step 2 or 3 goes. Pure. */
-export function warnings(kind: StepKind, role: RoleView): string[] {
+export function warnings(kind: StepKind, role: RoleView, now: number = Date.now()): string[] {
   const out: string[] = [];
   if (kind !== 'save' && kind !== 'compact') {
     return out;
   }
-  if (role.activity === 'working') {
+  const stale = kind === 'compact' ? staleHandOver(role, now) : undefined;
+  if (stale) {
+    out.push(stale);
+  }
+  // By the transcript, not the activity word: after a hand-over or past a line the word names the gauge's state.
+  if (writingNow(role.transcript, now)) {
     out.push(`The ${role.label} window is working now. Claude Code holds a typed line until the turn in hand ends, so it runs after that.`);
   }
   if (kind === 'save' && role.gauge?.handedOff) {
@@ -346,10 +462,16 @@ function listed(title: string, items: { text: string }[]): string {
  */
 export function considerations(role: RoleView, evidence: StepEvidence, reading: string, states: StepStates, now: number): string {
   const out: string[] = [];
-  const quiet = role.activity === 'working' ? 'Working now.' : role.activity === 'idle' ? 'Quiet now.' : `Now: ${role.activity}.`;
-  out.push(role.activity === 'working' ? `${quiet} A typed line waits until the turn in hand ends.` : quiet);
+  const seen = evidence.transcript === 'read' && !!role.transcript?.found;
+  const doing = !seen
+    ? 'The panel cannot see whether it is working: no transcript was read.'
+    : writingNow(role.transcript, now)
+      ? 'Working now. A typed line waits until the turn in hand ends.'
+      : 'Quiet now.';
+  const where = ['working', 'idle'].includes(role.activity) ? '' : ` The panel reads it as: ${role.activity}.`;
+  out.push(doing + where);
   const subs = liveSubAgents(role);
-  if (evidence.transcript !== 'read' || !role.transcript?.found) {
+  if (!seen) {
     out.push('The panel cannot see its workers and reviewers: no transcript was read.');
   } else if (subs.length) {
     out.push(`Still running, ${runningCount(role)}:${subs.slice(0, 6).map((s) => `\n  ${short(s, 100)}`).join('')}${subs.length > 6 ? `\n  and ${subs.length - 6} more` : ''}`);

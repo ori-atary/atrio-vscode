@@ -131,6 +131,10 @@ export async function run(): Promise<void> {
       log(`  warned: ${m} ${d.replace(/\n/g, ' ')}`);
       return true;
     },
+    async yesNo(m: string, d: string) {
+      log(`  asked: ${m} ${d.replace(/\n/g, ' ')}`);
+      return true;
+    },
     async choose(m: string, d: string) {
       log(`  notice: ${m} ${d.replace(/\n/g, ' ')}`);
       return 'Go on anyway';

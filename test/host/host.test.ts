@@ -314,6 +314,8 @@ suite('host: activation, views and the reset buttons', () => {
 
   test('no record within 20 minutes: the save is marked not recorded, with what to look at', async () => {
     const vscode = require('vscode');
+    // The gauge's record is a second ahead: a press inside that second would read it as its own.
+    await new Promise((r) => setTimeout(r, 2100));
     host.buttonAnswers = ['Go on anyway', 'Go on'];
     host.pickAnswers = [0];
     await vscode.commands.executeCommand('atrio.saveBeforeReset', 'tl');
@@ -330,7 +332,7 @@ suite('host: activation, views and the reset buttons', () => {
     this.timeout(90_000);
     const vscode = require('vscode');
     await vscode.commands.executeCommand('atrio.safeReset', 'tl');
-    assert.match(host.prompts[0]?.message ?? '', /Step 2 first: this branch has no upstream/);
+    assert.match(host.prompts[0]?.message ?? '', /Step 2 first: .*this project has no remote to push to/);
 
     const remote = tmp('remote');
     execFileSync('git', ['init', '-q', '--bare', remote]);

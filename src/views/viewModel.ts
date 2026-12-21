@@ -5,7 +5,7 @@ import * as path from 'path';
 import { inFlight } from '../data/board';
 import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
 import { stepStates } from '../actions/stepRules';
-import type { Confirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
+import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
   barScale,
@@ -356,9 +356,9 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
 }
 
 /** What the step rules are told besides the role itself: in one place, for the views and for the steps. */
-export function evidenceFor(role: RoleView, s: Pick<Snapshot, 'trusted'>, settings: Pick<Settings, 'readTranscripts'>, sent: StepRecord[], confirmed?: Confirmation): StepEvidence {
+export function evidenceFor(role: RoleView, s: Pick<Snapshot, 'trusted'>, settings: Pick<Settings, 'readTranscripts'>, sent: StepRecord[], confirmed?: Confirmation, pushed?: PushConfirmation): StepEvidence {
   const transcript = role.transcript?.found ? 'read' : !settings.readTranscripts ? 'off' : !s.trusted ? 'untrusted' : 'missing';
-  return { transcript, sent, confirmed };
+  return { transcript, sent, confirmed, pushed };
 }
 
 /** A role's reading against its lines, in a sentence, for step 1's box. */
@@ -371,7 +371,7 @@ export function readingWords(r: RoleView): string {
   return `Context: ${now}. ${c.form === 'v2.7' ? c.lineText : `Hand-over line ${c.lineText}`}.${c.past ? ` ${c.past}.` : ''}`;
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}): ViewData {
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}): ViewData {
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {
@@ -390,7 +390,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     },
     roles: s.roles.map((r) => ({
       ...withLanes(roleCard(r, settings.heavyWorkAt), s.board ?? []),
-      compact: stepStates(r, evidenceFor(r, s, settings, steps, confirmed[r.seat]), Date.now()),
+      compact: stepStates(r, evidenceFor(r, s, settings, steps, confirmed[r.seat], pushed[r.seat]), Date.now()),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,

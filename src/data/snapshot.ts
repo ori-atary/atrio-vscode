@@ -14,6 +14,7 @@ import { readSeats, Seat } from './seats';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
+import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { GaugeReading, GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
 export interface SnapshotOptions {
@@ -214,7 +215,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
       }
       role.mergeInFlight = kind === 'tl' && merging ? true : undefined;
     }
-    const a = activityOf(role, now, opts.workingSeconds ?? 90);
+    const a = activityOf(role, now, opts.workingSeconds ?? WORKING_SECONDS);
     role.activity = a.activity;
     role.gaugeNote = a.note;
     role.status = a.status;
@@ -270,7 +271,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
     return { activity: 'no reading', status: r.status, src: r.src };
   }
   const r = fromRecord();
-  if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
+  if (writingNow(t, now, workingSeconds)) {
     return { activity: 'working', status: r.status, src: r.src };
   }
   // The window is quiet but has sub-agents not yet finished: it is waiting on its own workers, not idle.
@@ -303,7 +304,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
     const m = lastMove(to);
     return m ? ` at ${whenText(m.at, now)}` : '';
   };
-  const active = !!(t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000);
+  const active = writingNow(t, now, workingSeconds);
   const byTranscript = (note?: string): Activity => {
     const r = fromRecord();
     if (active) {

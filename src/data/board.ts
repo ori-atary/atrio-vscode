@@ -915,13 +915,15 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
       break;
     }
   }
+  // A bullet that only says "None." is how a role writes an empty list.
+  const some = (x: { text: string }) => !/^(none|nothing)( yet| now| open)?\.?$/i.test(x.text.trim());
   const inFlight = findSection(text, /^Work in flight\b/i);
   if (inFlight) {
-    out.inFlight = bullets(inFlight.body).map((b) => ({ text: plain(b.text, 2000), line: b.line }));
+    out.inFlight = bullets(inFlight.body).map((b) => ({ text: plain(b.text, 2000), line: b.line })).filter(some);
   }
   const received = findSection(text, /^Messages received\b/i);
   if (received) {
-    out.received = bullets(received.body).map((b) => ({ text: plain(b.text, 300), line: b.line }));
+    out.received = bullets(received.body).map((b) => ({ text: plain(b.text, 300), line: b.line })).filter(some);
   }
   const check = findSection(text, /^Checklist\b/i);
   if (check) {

@@ -21,6 +21,11 @@ export interface DeliveryRequest {
   text: string;
   /** What the CEO pressed, e.g. "Save before reset". */
   purpose: string;
+  /**
+   * Asked after every box and immediately before anything is written, typed or opened: why the text may no longer
+   * go, or undefined. The boxes can stand open for minutes while the records change.
+   */
+  gate?: () => Promise<string | undefined>;
 }
 
 export interface DeliveryResult {
@@ -31,6 +36,8 @@ export interface DeliveryResult {
   /** What the CEO does next, or why nothing happened. */
   note: string;
   at: number;
+  /** Why the gate stopped it, where it did. */
+  stopped?: string;
 }
 
 export interface Choice {
@@ -63,6 +70,8 @@ export interface DeliveryUi {
   info(message: string): void;
   /** A modal warning; true when the CEO pressed the button. */
   warn(message: string, detail: string, button: string): Promise<boolean>;
+  /** A modal yes-or-no question, with a "No" that closes it; true only on the yes button. */
+  yesNo(message: string, detail: string, yes: string): Promise<boolean>;
   /** A modal warning with several buttons, the first the default; the one pressed, or undefined. */
   choose(message: string, detail: string, buttons: string[]): Promise<string | undefined>;
   /** A refusal; true when the CEO pressed the optional button. */
@@ -94,6 +103,11 @@ export const realUi: DeliveryUi = {
   async warn(message, detail, button) {
     const got = await vscode.window.showWarningMessage(message, { modal: true, detail }, button);
     return got === button;
+  },
+  async yesNo(message, detail, yes) {
+    const y: vscode.MessageItem = { title: yes };
+    const no: vscode.MessageItem = { title: 'No', isCloseAffordance: true };
+    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, y, no)) === y;
   },
   async choose(message, detail, buttons) {
     return vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons);
@@ -249,6 +263,11 @@ export class Deliverer {
     }
 
     try {
+      const stop = await req.gate?.();
+      if (stop) {
+        this.log.appendLine(`[deliver] ${req.purpose} for the ${req.role.label} window stopped: ${stop}`);
+        return { delivered: false, method, stopped: stop, note: `Nothing was sent. ${stop}`, at: Date.now() };
+      }
       switch (method) {
         case 'clipboard': {
           await vscode.env.clipboard.writeText(text);

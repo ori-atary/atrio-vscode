@@ -97,6 +97,7 @@ export interface Prompt {
   message: string;
   items?: string[];
   placeholder?: string;
+  detail?: string;
 }
 
 export const host = {
@@ -224,14 +225,16 @@ export class FakeStatusItem {
   dispose(): void {}
 }
 
-function prompt(kind: Prompt['kind'], message: string, rest: unknown[]): Promise<string | undefined> {
-  const buttons = rest.filter((x): x is string => typeof x === 'string');
-  host.prompts.push({ kind, message, items: buttons });
+function prompt(kind: Prompt['kind'], message: string, rest: unknown[]): Promise<unknown> {
+  // A button is a string, or a MessageItem (the yes-or-no box); the options object is neither.
+  const titled = rest.filter((x): x is string | { title: string } => typeof x === 'string' || typeof (x as { title?: unknown })?.title === 'string');
+  const buttons = titled.map((x) => (typeof x === 'string' ? x : x.title));
+  host.prompts.push({ kind, message, items: buttons, detail: (rest[0] as { detail?: string } | undefined)?.detail });
   if (!buttons.length) {
     return Promise.resolve(undefined);
   }
   const a = host.buttonAnswers.shift();
-  return Promise.resolve(a && buttons.includes(a) ? a : undefined);
+  return Promise.resolve(a ? titled[buttons.indexOf(a)] : undefined);
 }
 
 function section(name: string) {

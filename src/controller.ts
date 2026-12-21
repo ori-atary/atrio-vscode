@@ -19,6 +19,7 @@ export type Intent =
   | { type: 'openSubAgent'; seat: string; id: string }
   | { type: 'step'; kind: StepKind; seat: string }
   | { type: 'confirmPrepare'; seat: string }
+  | { type: 'confirmPush'; seat: string }
   | { type: 'answer'; needId: string; text?: string; via?: string }
   | { type: 'grill'; needId: string }
   | { type: 'openTab'; tab: string; focus?: string }
@@ -81,6 +82,11 @@ export class Controller {
         case 'confirmPrepare':
           if (SEAT_RE.test(m.seat)) {
             await this.steps.confirmPrepare(m.seat);
+          }
+          return;
+        case 'confirmPush':
+          if (SEAT_RE.test(m.seat)) {
+            await this.steps.confirmPush(m.seat);
           }
           return;
         case 'answer':

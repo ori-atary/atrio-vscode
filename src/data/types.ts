@@ -214,7 +214,9 @@ export interface StateFileSummary {
 export interface StateCommit {
   /** The path as the project names it. */
   file: string;
-  status: 'ok' | 'uncommitted' | 'unpushed' | 'missing' | 'no-upstream' | 'no-git' | 'untrusted' | 'bad-path';
+  status: 'ok' | 'uncommitted' | 'unpushed' | 'missing' | 'ignored' | 'no-remote' | 'no-upstream' | 'detached' | 'no-git' | 'untrusted' | 'bad-path';
+  /** The file's newest commit, where the push cannot be checked: the CEO's "it is pushed" holds for this one only. */
+  commit?: string;
 }
 
 export interface RoleView {
