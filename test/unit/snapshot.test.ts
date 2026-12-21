@@ -46,11 +46,13 @@ suite('snapshot', () => {
     // and this test passed on Windows while the path was in the snapshot.
     const fs = await import('fs');
     // As given, as resolved (macOS /var is /private/var), and with forward slashes (a Windows path in a URI's form).
-    const forms = [...new Set([machine, fs.realpathSync(machine)].flatMap((m) => [m, m.replace(/\\/g, '/')]))];
+    // Windows paths compare without case (VS Code writes the drive letter in lower case).
+    const fold = (t: string) => (process.platform === 'win32' ? t.toLowerCase() : t);
+    const forms = [...new Set([machine, fs.realpathSync(machine)].flatMap((m) => [m, m.replace(/\\/g, '/')]).map(fold))];
     const leaks: string[] = [];
     const walk = (x: unknown, at: string): void => {
       if (typeof x === 'string') {
-        if (forms.some((f) => x.includes(f))) {
+        if (forms.some((f) => fold(x).includes(f))) {
           leaks.push(at);
         }
       } else if (x && typeof x === 'object') {
