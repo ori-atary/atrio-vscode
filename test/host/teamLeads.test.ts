@@ -271,7 +271,7 @@ suite('several Team Leads', function () {
   });
 
   test('a state file with none of the sections the panel reads says so on the tab', () => {
-    const said = 'The panel read nothing from it. It looks for a line that opens "Last event covered", and for list items right under Work in flight, Messages received and Checklist.';
+    const said = 'The panel read nothing from it. It looks for a line that opens "Last event covered", and for open list items right under Work in flight, Messages received and Checklist.';
     const text = (state: object) => {
       const changed = JSON.parse(JSON.stringify(data)) as { teamLeads: { seat: string; state?: object }[] };
       const lead = changed.teamLeads.find((r) => r.seat === tool.seat);
