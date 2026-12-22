@@ -3,7 +3,8 @@
 ## Unreleased
 
 - **One Team Lead's window is never shown as another's.** A role with no seat file takes the newest gauge state of its
-  command, but never a session a seat file names, as its holder or as replaced. With a named Team Lead's seat file, or
+  command, but never a
+  session a seat file names, nor one the gauge marks as another seat's, as its holder or as replaced. With a named Team Lead's seat file, or
   a seat file that cannot be read, the plain Team Lead gets no window that way, and its card says why.
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you; each
   decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain

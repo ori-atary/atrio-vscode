@@ -37,3 +37,7 @@ folder that is open, and the change above does not catch that. The gauge writes 
 
 Filed, not built: a seats folder that cannot be listed reads as empty (point 1 covers the harm); one session named in two
 seat files shows on both cards (ATRIO's guard refuses that state); a terminal is remembered by seat, not by session.
+
+Filed after the review of `9c34f2f` (passed with minors): for a seat file with a valid session id and a malformed `replaced`,
+the card says that the file "names no window", though it does; better "so the panel does not use it", with the way back:
+typing the role's command in its window repairs the file. The refusal of a pressed step should say the same.

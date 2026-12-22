@@ -166,3 +166,10 @@ What is filed is at the end of `docs/plans/2026-12-22-hand-over-steps.md`.
 | `cc2d0f4` | PASS-WITH-MINORS |
 
 What is filed is at the end of `docs/plans/2026-12-22-ceo-page-fix-round.md`.
+
+## Reviews of the named seats
+
+| Head | Verdict |
+|---|---|
+| `d57705e` | FAIL (with no named seat file in the open folder, "Team Lead" still showed a named one's window) |
+| `9c34f2f` | PASS-WITH-MINORS |
