@@ -8,6 +8,8 @@ export interface RoleSpec {
   skill: string;
   handOffAt: number;
   oldtonew: string;
+  /** The role's `state_file` key, as written. */
+  stateFile?: string;
 }
 
 export interface ProjectConfig {
@@ -84,6 +86,7 @@ export async function readProject(root: string): Promise<ProjectConfig> {
         skill,
         handOffAt: line !== undefined && line >= 10 && line <= 95 ? Math.round(line) : 60,
         oldtonew,
+        stateFile: str(s.state_file)?.trim() || undefined,
       };
     }
   } else {

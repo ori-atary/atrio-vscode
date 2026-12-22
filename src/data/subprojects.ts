@@ -6,6 +6,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { writingNow } from '../actions/stepRules';
 import { readStateFile } from './board';
 import { isRecord, listDir, readTail, readText, statOrNull, str } from './fsutil';
 import { agoText } from './gauge';
@@ -410,7 +411,7 @@ async function readContext(file: string): Promise<Context> {
 
 /** Working, supervising or idle, by what a window's transcript shows. The roles use the same rule. */
 export function transcriptActivity(t: TranscriptView | undefined, now: number, workingSeconds: number): 'working' | 'supervising' | 'idle' {
-  if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
+  if (writingNow(t, now, workingSeconds)) {
     return 'working';
   }
   // Quiet, with sub-agents not yet finished: waiting on its own workers, not idle.

@@ -223,7 +223,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   const model = new PanelModel({ root, log, projects: roots.length });
   void vscode.commands.executeCommand('setContext', 'atrio.manyProjects', roots.length > 1);
   const deliverer = new Deliverer(context.workspaceState, log);
-  const steps = new ResetSteps(model, deliverer, log);
+  const steps = new ResetSteps(model, deliverer, log, context.workspaceState);
   const controller = new Controller(model, steps, deliverer, log);
   controller.extVersion = String(context.extension?.packageJSON?.version ?? 'unknown');
   const sidebar = new SidebarProvider(context.extensionUri, model, steps, controller);
@@ -280,7 +280,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     vscode.commands.registerCommand('atrio.refresh', () => model.refresh('command')),
     vscode.commands.registerCommand('atrio.prepareReset', step('prepare', 'Prepare which window to reset?')),
     vscode.commands.registerCommand('atrio.saveBeforeReset', step('save', 'Save which window before its reset?')),
-    vscode.commands.registerCommand('atrio.safeReset', step('safeReset', 'Compact which window (experimental)?')),
+    vscode.commands.registerCommand('atrio.safeReset', step('compact', 'Compact which window (not yet proven by hand)?')),
     vscode.commands.registerCommand('atrio.messageRole', async (seat?: unknown) => {
       const s = await pickSeat('Message which window?', seat);
       if (s) {
@@ -300,6 +300,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   );
 
   await model.refresh('start');
+  void retiredSetting(context, log);
 
   api.refresh = () => model.refresh('test');
   api.snapshot = () => model.snapshot;
@@ -314,6 +315,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   };
   api.steps = () => steps;
   return api;
+}
+
+/** A setting an earlier version read: whoever still has it set is told once that it does nothing now. */
+async function retiredSetting(context: vscode.ExtensionContext, log: vscode.OutputChannel): Promise<void> {
+  const told = 'atrio.toldSafeResetRetired';
+  if (vscode.workspace.getConfiguration('atrio').get('experimental.safeReset') === undefined || context.globalState.get(told)) {
+    return;
+  }
+  const said = 'The setting atrio.experimental.safeReset no longer does anything: Compact is now step 3 of compact-roleopt, open after a recorded hand-over. You can remove the setting.';
+  log.appendLine(`[panel] ${said}`);
+  await context.globalState.update(told, true);
+  void vscode.window.showInformationMessage(said);
 }
 
 export function deactivate(): void {

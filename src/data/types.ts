@@ -177,6 +177,10 @@ export interface TranscriptView {
   recentSubAgentFiles: number;
   compactions: number;
   model?: string;
+  /** The newest Prepare notice typed into this window, and when the turn after it ended. */
+  notice?: { at: number; answeredAt?: number };
+  /** How far back the notice was looked for: 0 for the whole transcript, else the time of the first line read. */
+  readSince?: number;
 }
 
 export type RoleActivity =
@@ -203,7 +207,22 @@ export interface StateFileSummary {
   lastEvent?: { text: string; line: number };
   inFlight: { text: string; line: number }[];
   received: { text: string; line: number }[];
+  /** The section holds words and no list item, so an empty list above says nothing about it. */
+  inFlightUnread?: boolean;
+  receivedUnread?: boolean;
+  /** The section holds list items and also words that belong to none, so the list above is not all of it. */
+  inFlightOutside?: boolean;
+  receivedOutside?: boolean;
   openChecklist: { text: string; line: number }[];
+}
+
+/** What git says about a role's state file, read only; the upstream as last known here (the panel never fetches). */
+export interface StateCommit {
+  /** The path as the project names it. */
+  file: string;
+  status: 'ok' | 'uncommitted' | 'unpushed' | 'missing' | 'ignored' | 'no-remote' | 'no-upstream' | 'detached' | 'no-git' | 'untrusted' | 'bad-path';
+  /** The file's newest commit, where the push cannot be checked: the CEO's "it is pushed" holds for this one only. */
+  commit?: string;
 }
 
 export interface RoleView {
@@ -229,8 +248,14 @@ export interface RoleView {
   gaugeNote?: string;
   statusSrc?: Source;
   state?: StateFileSummary;
+  /** The state file's commit, for the Save step. */
+  stateCommit?: StateCommit;
+  /** Team Lead seats: git holds MERGE_HEAD in the project's checkout, so a merge is not finished. */
+  mergeInFlight?: boolean;
   transcript?: TranscriptView;
   seatSrc?: Source;
+  /** Why the panel takes no window for this role from the gauge's states, when it could be another role's. */
+  noWindow?: string;
 }
 
 /** The window matched to a sub-project's Team Lead, or why none is. */
@@ -293,8 +318,29 @@ export interface NeedItem {
   src: Source;
   /** Read out of a state file's prose, not a record of a decision; the view says so. */
   inferred?: boolean;
+  /** On the board's "Decisions waiting" list: only these are said to wait. */
+  listed?: boolean;
   /** The CEO's executive summary of it (feature and effect; What, So what, Now what). */
   summary?: NeedSummary;
+}
+
+/** One line of "Next for the CEO", whole. */
+export interface NextStep {
+  /** The record's line, as written. */
+  text: string;
+  src: Source;
+  /** What to do: the line up to its colon, or the whole line. */
+  step: string;
+  /** The rest of the line: what the step covers or is for. */
+  about?: string;
+  /** The line's own "So what:", in its words. */
+  soWhat?: string;
+  /** Where the line gives no "So what:": the words of the one backlog item it names. */
+  why?: { text: string; said: string; src: Source };
+  /** The line opens as done ("Done: ..."). It may still ask something, so it is shown, after the plain steps. */
+  saysDone?: boolean;
+  /** Other lines with the same text. */
+  alsoIn?: Source[];
 }
 
 export interface NeedSummary {
@@ -304,6 +350,17 @@ export interface NeedSummary {
   what: string;
   /** So what: why it matters, in the record's own words. */
   soWhat?: string;
+  /**
+   * Set when the ask itself gives no reason and `soWhat` was read elsewhere: from the brief's short version or its
+   * Definition of Done, or from the backlog item the ask is about. `said` names that record in words; the view shows it.
+   */
+  soWhatFrom?: { said: string; src: Source };
+  /** Where the brief the ask belongs to stands: accepted, or in flight with its lanes finished. */
+  stands?: string;
+  /** What the CEO has to do about it, in one plain sentence. */
+  todo?: string;
+  /** What else the ask says that is no reason and no default ("Reviews passed with minors.", "Recommendation after v2.7.1."), as written. */
+  recordAdds?: string;
   /**
    * The record asks the CEO something and gives no reason why: the view shows So what as "Not given" rather than
    * leaving the row out. False for a line read from a state file that asks nothing, which may be a status note.
@@ -330,7 +387,9 @@ export interface LaneItem {
   state: string;
   /** The date, and the time where it gives one, that the lane's latest state line opens with, as written. */
   at?: string;
-  /** An earlier line labelled with the lane that records its merge, when the latest line is a later one. */
+  /** The finish the lane's lines state and nothing newer overturns; absent, the lane is open. */
+  finish?: 'merged' | 'done' | 'folded';
+  /** An earlier line that records its merge, which still stands. */
   merged?: { at?: string; line: number };
   /** A lane labelled in a state line ("Lane Docs-Text: opened") that the lane file's list does not declare. */
   undeclared?: boolean;
@@ -361,6 +420,8 @@ export interface BriefView {
   /** "The short version": what the CEO gets and why now. */
   short?: string;
   shortSrc?: Source;
+  /** The first line of its Definition of Done, with its line. */
+  done?: { text: string; line: number };
   /** The full form's "Definitions": each word the brief uses in a fixed sense. */
   definitions?: { term: string; meaning: string; line: number }[];
   /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
@@ -528,7 +589,7 @@ export interface StepMatch {
  * A lane's state, one word read from its latest state line. "state not read" where no word fits the line: the panel
  * says so rather than guess.
  */
-export type LaneWord = 'merged' | 'part merged' | 'done' | 'folded' | 'not yet opened' | 'fix round' | 'in review' | 'built' | 'being built' | 'state not read';
+export type LaneWord = 'merged' | 'part merged' | 'done' | 'folded' | 'signed' | 'accepted' | 'not yet opened' | 'fix round' | 'in review' | 'built' | 'being built' | 'state not read';
 
 export interface QueueLane {
   name: string;
@@ -626,6 +687,8 @@ export interface Snapshot {
   /** The sub-projects of the board's table, apart from the roles. Empty or absent without such a table. */
   subprojects?: SubProject[];
   needs: NeedItem[];
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList?: boolean;
   /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
   glossary: GlossaryTerm[];
   briefs: BriefView[];
@@ -640,8 +703,11 @@ export interface Snapshot {
   timeline: TimelineView;
   guard?: GuardView;
   ceoPage?: { url?: string; file?: string; src: Source };
-  /** The CEO's page's "Next for the CEO": what comes to the CEO next, not yet asked; no answer box. */
-  ceoNext?: { text: string; src: Source }[];
+  /** The CEO's page's "Next for the CEO": what comes to the CEO next; no answer box. */
+  ceoNext?: NextStep[];
+  /** The CEO's page's "Blocked" and "Risks" lists, as written. */
+  ceoBlocked?: { text: string; src: Source }[];
+  ceoRisks?: { text: string; src: Source }[];
   worktrees: { path: string; branch: string }[];
   warnings: string[];
 }

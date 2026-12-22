@@ -22,6 +22,25 @@ export function seatsDir(root: string): string {
   return path.join(root, '.claude', 'atrio', 'seats');
 }
 
+/** The sessions a seat file names, as its holder or as replaced: a role with no seat file never takes one of them. */
+export function namedSessions(seats: Seat[]): Set<string> {
+  return new Set(seats.flatMap((s) => (s.sessionId ? [s.sessionId, ...s.replaced] : s.replaced)));
+}
+
+/**
+ * Why the plain Team Lead, with no window named for it, may not take the newest one of its command either; undefined
+ * when it may. A named Team Lead runs the same command, and a newer window could be one of its own that no file ties
+ * to it: an empty card is better than a wrong one.
+ */
+export function plainTlUnsure(seats: Seat[]): string | undefined {
+  const why = seats.some((s) => s.kind === 'tl' && s.seat !== 'tl')
+    ? "a named Team Lead's seat file here"
+    : seats.some((s) => !s.sessionId)
+      ? 'a seat file that cannot be read'
+      : undefined;
+  return why && `No seat file names this Team Lead's window, and with ${why} the panel cannot tell which other window is its own, so it shows none.`;
+}
+
 export async function readSeats(root: string): Promise<Seat[]> {
   const dir = seatsDir(root);
   const out: Seat[] = [];

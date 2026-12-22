@@ -29,14 +29,16 @@ function render() {
   }
   // Each data message redraws the view; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && act.tagName === 'TEXTAREA' && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'BUTTON') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentAnswers(data, ui, store.save);
   draw(data);
   if (keep) {
-    const again = app.querySelector('textarea[data-key="' + keep.key + '"]');
+    const again = app.querySelector('[data-key="' + keep.key + '"]');
     if (again) {
       again.focus();
-      again.setSelectionRange(keep.a, keep.b);
+      if (again.setSelectionRange) {
+        again.setSelectionRange(keep.a, keep.b);
+      }
     }
   }
   focusAnswer(app, ui, store.save);
@@ -83,15 +85,18 @@ function draw(d) {
   const c = needsCounts(d);
   const needs = h('section', {}, h('h2', {}, 'Needs you',
     c.headline ? h('button', { class: 'count link-count headline' + (c.decisions ? ' hot' : ''), title: 'Open the CEO page', 'aria-label': c.headline + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, c.headline) : null));
-  if (!c.headline) {
-    needs.appendChild(h('p', { class: 'muted small' }, NOTHING_WAITING));
+  if (c.noList) {
+    needs.appendChild(h('p', { class: 'muted small' }, c.noList + '.'));
+  } else if (!c.headline) {
+    needs.appendChild(h('p', { class: 'muted small' }, c.other ? 'No decision waits on the board\'s list.' : NOTHING_WAITING));
   }
-  if (c.decisions) {
-    needs.appendChild(groupHead('Decisions', Math.min(TOP, d.needs.length), c.decisions));
-    const top = d.needs.slice(0, TOP);
-    // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
-    const ids = top.map((n) => n.id);
-    for (const n of top) {
+  const groups = [['Decisions', c.decisions, d.needs.filter((n) => n.listed)], [NAMED_ELSEWHERE, c.other, d.needs.filter((n) => !n.listed)]]
+    .map(([title, total, all]) => ({ title, total, top: all.slice(0, TOP) }));
+  // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
+  const ids = groups.flatMap((g) => g.top.map((n) => n.id));
+  for (const g of groups.filter((x) => x.total)) {
+    needs.appendChild(groupHead(g.title, g.top.length, g.total));
+    for (const n of g.top) {
       needs.appendChild(needCard(n, d, store, { fold: true, accordion: ids }));
     }
   }
@@ -101,8 +106,8 @@ function draw(d) {
   }
   app.appendChild(needs);
 
-  // Organisation: a line per role. The reset buttons show by themselves only when a role nears its line;
-  // otherwise one link opens them. With no seat file on this machine, the roles are only read, so no buttons.
+  // Organisation: a line per role. The compact-roleopt set shows by itself when a role nears its line or a step of
+  // the set is done; otherwise one link opens it. With no seat file on this machine, the roles are only read, so no buttons.
   const org = h('section', {}, h('h2', {}, 'Organisation'));
   const seated = d.roles.some((r) => r.session);
   if (!seated) {
@@ -111,7 +116,7 @@ function draw(d) {
   for (const r of d.roles) {
     const subs = subAgentLine(r);
     const open = !!ui.open['role:' + r.seat];
-    const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt));
+    const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt) || r.compact.steps.some((s) => s.state === 'done'));
     const showBtns = near || !!ui.open['btns:' + r.seat];
     // The model goes in the hover: it is how the role runs, not what it is doing.
     org.appendChild(h('div', { class: 'role' + (seated ? '' : ' compact'), title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.gaugeNote ? '\nGauge: ' + r.gaugeNote : '') + (r.model ? '\nModel: ' + r.model : '') },
@@ -126,14 +131,16 @@ function draw(d) {
         subs && /^(supervising|draining)/.test(activityWord(r)) ? h('button', { class: 'link sub-open', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': activityWord(r) + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, activityWord(r))
           : h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
         h('span', { class: 'wrap' }, r.status || '')) : null,
+      // A role with no window has no status line, so why it has none is said on a line of its own.
+      r.noWindow ? h('div', { class: 'small muted wrap' }, r.noWindow) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
       subs ? h('div', { class: 'small subs-line' },
         h('button', { class: 'link', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': subs + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, subs),
         ' ',
         h('button', { class: 'link muted', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' the list of sub-agents here', onclick: () => toggle('role:' + r.seat) }, open ? 'hide list' : 'list')) : null,
       open ? subAgentList(r) : null,
-      !r.session ? null : showBtns ? roleButtons(r, d.settings, true) : null,
-      r.session && !near ? h('div', { class: 'small' }, h('button', { class: 'link', 'aria-expanded': String(showBtns), onclick: () => toggle('btns:' + r.seat) }, showBtns ? 'Hide reset and message' : 'Reset and message')) : null));
+      !r.session ? null : showBtns ? compactSet(r, true) : null,
+      r.session && !near ? h('div', { class: 'small' }, h('button', { class: 'link', 'data-key': 'set-' + r.seat, 'aria-expanded': String(showBtns), onclick: () => toggle('btns:' + r.seat) }, showBtns ? 'Hide compact-roleopt' : 'compact-roleopt')) : null));
   }
   app.appendChild(org);
 

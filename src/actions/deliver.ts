@@ -21,6 +21,11 @@ export interface DeliveryRequest {
   text: string;
   /** What the CEO pressed, e.g. "Save before reset". */
   purpose: string;
+  /**
+   * Asked after every box and immediately before anything is written, typed or opened: why the text may no longer
+   * go, or undefined. The boxes can stand open for minutes while the records change.
+   */
+  gate?: () => Promise<string | undefined>;
 }
 
 export interface DeliveryResult {
@@ -31,6 +36,8 @@ export interface DeliveryResult {
   /** What the CEO does next, or why nothing happened. */
   note: string;
   at: number;
+  /** Why the gate stopped it, where it did. */
+  stopped?: string;
 }
 
 export interface Choice {
@@ -63,6 +70,10 @@ export interface DeliveryUi {
   info(message: string): void;
   /** A modal warning; true when the CEO pressed the button. */
   warn(message: string, detail: string, button: string): Promise<boolean>;
+  /** A modal yes-or-no question, with a "No" that closes it; true only on the yes button. */
+  yesNo(message: string, detail: string, yes: string): Promise<boolean>;
+  /** A modal warning with several buttons, the first the default; the one pressed, or undefined. */
+  choose(message: string, detail: string, buttons: string[]): Promise<string | undefined>;
   /** A refusal; true when the CEO pressed the optional button. */
   refuse(message: string, button?: string): Promise<boolean>;
 }
@@ -93,6 +104,14 @@ export const realUi: DeliveryUi = {
     const got = await vscode.window.showWarningMessage(message, { modal: true, detail }, button);
     return got === button;
   },
+  async yesNo(message, detail, yes) {
+    const y: vscode.MessageItem = { title: yes };
+    const no: vscode.MessageItem = { title: 'No', isCloseAffordance: true };
+    return (await vscode.window.showWarningMessage(message, { modal: true, detail }, y, no)) === y;
+  },
+  async choose(message, detail, buttons) {
+    return vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons);
+  },
   async refuse(message, button) {
     const got = await vscode.window.showWarningMessage(message, ...(button ? [button] : []));
     return !!button && got === button;
@@ -106,6 +125,18 @@ interface Binding {
 
 const BINDINGS_KEY = 'atrio.terminalBindings';
 const MAX_SHOWN = 160;
+const PID_WAIT_MS = 2000;
+
+/** A terminal's process id, or undefined when unknown: VS Code settles it only once the terminal has one. */
+async function pidOf(t: vscode.Terminal): Promise<number | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((done) => (timer = setTimeout(() => done(undefined), PID_WAIT_MS)));
+  try {
+    return await Promise.race([t.processId, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class Deliverer {
   ui: DeliveryUi = realUi;
@@ -115,19 +146,27 @@ export class Deliverer {
     private readonly log: vscode.OutputChannel,
   ) {}
 
-  /** The terminal bound to a seat, if it is still open. Matched by process id first, then by name. */
+  /**
+   * The terminal bound to a seat, if it is still open. Matched by process id first, then by name. While any process id
+   * is unknown, the bound terminal may be one of those, renamed: a name match then counts only if its own id is unknown.
+   */
   async boundTerminal(seat: string): Promise<vscode.Terminal | undefined> {
     const b = this.bindings()[seat];
     if (!b) {
       return undefined;
     }
-    for (const t of vscode.window.terminals) {
-      if (b.pid !== undefined && (await t.processId) === b.pid) {
-        return t;
-      }
+    const terminals = [...vscode.window.terminals];
+    // All at once, so that several ids that never come cost one wait, not one each.
+    const pids = b.pid === undefined ? [] : await Promise.all(terminals.map(pidOf));
+    const byPid = pids.indexOf(b.pid);
+    if (byPid >= 0 && b.pid !== undefined) {
+      return terminals[byPid];
     }
-    const byName = vscode.window.terminals.filter((t) => t.name === b.name);
-    return byName.length === 1 ? byName[0] : undefined;
+    const byName = terminals.filter((t) => t.name === b.name);
+    if (byName.length !== 1 || (pids.includes(undefined) && pids[terminals.indexOf(byName[0])] !== undefined)) {
+      return undefined;
+    }
+    return byName[0];
   }
 
   async bind(seat: string, roleLabel: string): Promise<vscode.Terminal | undefined> {
@@ -141,7 +180,7 @@ export class Deliverer {
       return undefined;
     }
     const all = this.bindings();
-    all[seat] = { name: t.name, pid: await t.processId };
+    all[seat] = { name: t.name, pid: await pidOf(t) };
     await this.state.update(BINDINGS_KEY, all);
     this.log.appendLine(`[deliver] the ${roleLabel} window is bound to terminal '${t.name}'`);
     return t;
@@ -244,6 +283,11 @@ export class Deliverer {
     }
 
     try {
+      const stop = await req.gate?.();
+      if (stop) {
+        this.log.appendLine(`[deliver] ${req.purpose} for the ${req.role.label} window stopped: ${stop}`);
+        return { delivered: false, method, stopped: stop, note: `Nothing was sent. ${stop}`, at: Date.now() };
+      }
       switch (method) {
         case 'clipboard': {
           await vscode.env.clipboard.writeText(text);

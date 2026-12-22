@@ -1,9 +1,9 @@
 // The editor panel: Activity map, Timeline, CEO page and one tab per role. State kept across reloads: the open tab,
-// the open role tabs, the selected event, and a draft message per role.
+// the open role tabs and the selected event.
 'use strict';
 
 const app = document.getElementById('app');
-const ui = Object.assign({ tab: 'map', roles: [], sel: null, drafts: {} }, vscodeApi.getState() || {});
+const ui = Object.assign({ tab: 'map', roles: [], sel: null }, vscodeApi.getState() || {});
 let data = null;
 const explanations = {};
 
@@ -137,8 +137,7 @@ function render() {
   }
   // Each data message redraws the page; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
-  clearSentDrafts();
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentAnswers(data, ui, save);
   // A redraw keeps where the CEO had scrolled each Board column and the page.
   const same = drawnTab === ui.tab;
@@ -158,7 +157,9 @@ function render() {
     const again = app.querySelector('[data-key="' + keep.key + '"]');
     if (again) {
       again.focus();
-      again.setSelectionRange(keep.a, keep.b);
+      if (again.setSelectionRange) {
+        again.setSelectionRange(keep.a, keep.b);
+      }
     }
   }
   focusAnswer(app, ui, save);
@@ -169,25 +170,6 @@ function render() {
 }
 
 const asked = {};
-
-/** A draft is cleared once a record shows it went; until then Escape on the choice keeps it. */
-function clearSentDrafts() {
-  const pend = ui.pending || {};
-  for (const seat of Object.keys(pend)) {
-    const p = pend[seat];
-    const went = (data.steps || []).some((r) => r.seat === seat && r.kind === 'message' && r.text === p.text && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent');
-    if (went) {
-      if ((ui.drafts[seat] || '').trim() === p.text) {
-        ui.drafts[seat] = '';
-      }
-      delete pend[seat];
-      save();
-    } else if (Date.now() - p.at > 10 * 60 * 1000) {
-      delete pend[seat];
-      save();
-    }
-  }
-}
 
 function draw() {
   app.appendChild(tabBar());
@@ -226,7 +208,9 @@ function tabBar() {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
-  bar.appendChild(tab('ceo', 'CEO page' + ((data.needsTotal ?? data.needs.length) ? ' (' + (data.needsTotal ?? data.needs.length) + ')' : '')));
+  const c = needsCounts(data);
+  const counted = c.noList ? countOf(c.other, 'question') : c.decisions;
+  bar.appendChild(tab('ceo', 'CEO page' + (counted ? ' (' + counted + ')' : '')));
   bar.appendChild(tab('help', '?'));
   bar.lastChild.setAttribute('title', 'Help: questions, tips, a bug report');
   bar.lastChild.setAttribute('aria-label', 'Help');
@@ -251,7 +235,7 @@ function nodeState(id) {
     return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' : 'none running', live };
   }
   const c = needsCounts(data);
-  return { cls: c.decisions ? 'handed' : '', sub: c.decisions ? countOf(c.decisions, 'decision') : '' };
+  return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, 'decision') : '' };
 }
 
 function curve(a, b, offset) {
@@ -448,7 +432,7 @@ function detail(e) {
 // forecast, then the five days where a record dates something. Every row links to the line it was read from.
 const WORD_CLASS = {
   merged: 'st-ok', done: 'st-ok', folded: 'st-ok', 'part merged': 'st-run', 'in review': 'st-run', built: 'st-run',
-  'being built': 'st-run', 'fix round': 'st-warn', 'not yet opened': '', 'state not read': 'st-bad',
+  'being built': 'st-run', 'fix round': 'st-warn', signed: 'st-run', accepted: 'st-run', 'not yet opened': '', 'state not read': 'st-bad',
 };
 
 const FINISHED_WORDS = ['merged', 'done', 'folded'];
@@ -618,10 +602,9 @@ function rolePage(page, seat) {
   if (subs && r.subAgents.length) {
     page.appendChild(subs);
   }
-  page.appendChild(roleButtons(r, data.settings, false));
+  page.appendChild(compactSet(r, false));
   page.appendChild(h('div', { class: 'btns' },
-    btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
-    !data.settings.safeReset ? btn('Safe reset settings', () => post({ type: 'openSettings', key: 'atrio.experimental.safeReset' }), 'mini') : null));
+    btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery')));
 
   const steps = data.steps.filter((x) => x.seat === r.seat);
   if (steps.length) {
@@ -643,19 +626,6 @@ function rolePage(page, seat) {
     msgs.appendChild(h('div', { class: 'msg ' + m.who }, h('div', { class: 'who' }, (m.who === 'user' ? 'Typed into the window' : r.label) + (m.at ? ' \u00b7 ' + clock(m.at) : '')), h('div', { class: 'wrap' }, m.text)));
   }
   left.appendChild(msgs);
-  const ta = h('textarea', { 'data-key': 'draft-' + r.seat, placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
-  ta.value = ui.drafts[r.seat] || '';
-  // A role with no window on this machine cannot take a message: no box, one sentence saying why.
-  left.appendChild(!r.session ? h('p', { class: 'note no-compose' }, 'No seat file on this machine names a window for the ' + r.label + ', so there is nowhere to send a message from here.') : h('div', { class: 'compose' }, ta,
-    btn('Send...', () => {
-      const text = ta.value.trim();
-      if (text) {
-        post({ type: 'message', seat: r.seat, text });
-        ui.pending = ui.pending || {};
-        ui.pending[r.seat] = { text, at: Date.now() };
-        save();
-      }
-    }, 'primary', 'Shows the text and asks how to deliver it', !r.session)));
   cols.appendChild(left);
 
   const right = h('div', {});
@@ -729,48 +699,125 @@ function cycleMoves(r) {
 // ---------------------------------------------------------------------------------------------------------------
 // The CEO page
 
+/** The CEO's page: what needs him first, in plain words; then how things stand; then the reference parts, folded. */
 function ceoPage(page) {
+  page.classList.add('ceo');
   page.appendChild(h('h1', {}, 'CEO page'));
-  const p = data.ceoPage;
-  if (p && p.url) {
-    page.appendChild(h('p', {}, 'The CTO keeps your page outside the repository. ', btn('Open it in the browser', () => post({ type: 'openCeoPage' }), 'primary mini'), ' ', srcLink(p.src, 'where it is named')));
-  } else if (p && p.file) {
-    page.appendChild(h('p', {}, 'Your page is ', srcLink({ file: p.file }), '. ', btn('Open its preview', () => post({ type: 'openCeoPage' }), 'primary mini')));
-  } else {
-    page.appendChild(h('p', { class: 'muted' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
-  }
   // Needs you in two counted groups: Decisions (each with its answer box) and Your next steps (no box).
   const c = needsCounts(data);
+  page.appendChild(h('p', { class: 'lead' }, leadLine(c)));
   page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
-  if (!c.headline) {
+  if (!c.headline && !c.other) {
     page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
   }
-  if (c.decisions) {
-    page.appendChild(h('h3', {}, 'Decisions (' + c.decisions + ')'));
-    for (const n of data.needs) {
+  // The board's list waits; what a brief or a state file names comes after it, in a group of its own.
+  const group = (title, total, needs) => {
+    if (!total) {
+      return;
+    }
+    page.appendChild(h('h3', {}, title + ' (' + total + ')'));
+    for (const n of needs) {
       page.appendChild(needCard(n, data, store));
     }
-    if (c.decisions > data.needs.length) {
-      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.needs.length + ' of ' + c.decisions + ' are shown here.'));
+    if (total > needs.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + needs.length + ' of ' + total + ' are shown here; ' + (total - needs.length) + (total - needs.length === 1 ? ' is left out.' : ' are left out.')));
     }
+  };
+  group('Decisions', c.decisions, data.needs.filter((n) => n.listed));
+  group(NAMED_ELSEWHERE, c.other, data.needs.filter((n) => !n.listed));
+  if (c.decisions || c.other) {
+    page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you see your words, quoted against the question, before they go to the window that asked.'));
   }
   if (c.next) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
     page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
-    page.appendChild(nextStepsList(data.ceoNext));
+    const steps = data.ceoNext.filter((x) => !x.saysDone);
+    const check = data.ceoNext.filter((x) => x.saysDone);
+    if (steps.length) {
+      page.appendChild(nextStepsList(steps));
+    }
+    const bare = steps.filter((x) => !x.why && !x.soWhat).length;
+    if (bare) {
+      page.appendChild(h('p', { class: 'note' }, bare === steps.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
+    }
+    if (check.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The CTO wrote these as done. Some may still leave you something, so they stay in sight:'));
+      page.appendChild(nextStepsList(check, 'small'));
+    }
+    if (c.next > data.ceoNext.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
+    }
   }
-  page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you pick an option or type your own words under the question, and see them, quoted against it, before they go to the window that asked.'));
-  glossaryPart(page);
+  standing(page);
+  const p = data.ceoPage;
+  const g = (data.glossary || []).length;
+  page.appendChild(g ? folded('glossary', 'Glossary (' + g + ')', glossaryList()) : h('div', {}, h('h3', {}, 'Glossary (0)'), noGlossary()));
+  // The CTO's own page, whole, for when the short version is not enough.
+  if (p && p.url) {
+    page.appendChild(h('p', { class: 'whole' }, 'The CTO keeps your page outside the repository. ', btn('Open it in the browser', () => post({ type: 'openCeoPage' }), 'mini'), ' ', srcLink(p.src, 'where it is named')));
+  } else if (p && p.file) {
+    page.appendChild(h('p', { class: 'whole' }, 'All of this comes from the CTO\'s records. The CTO\'s own page, whole: ', srcLink({ file: p.file }), ' ', btn('Open its preview', () => post({ type: 'openCeoPage' }), 'mini')));
+  } else {
+    page.appendChild(h('p', { class: 'muted whole' }, 'No CEO page is on record: no board/BOARD.md, and no "CEO pages" line in the CTO\'s state file.'));
+  }
 }
 
-function glossaryPart(page) {
-  const g = data.glossary || [];
-  page.appendChild(h('h3', {}, 'Glossary (' + g.length + ')'));
-  if (!g.length) {
-    page.appendChild(h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.'));
+/** The page in one sentence: what waits on the CEO, counted from the records. */
+function leadLine(c) {
+  if (c.noList) {
+    return c.noList + (c.next ? '; ' + countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' on your list' : '') + '.';
+  }
+  if (!c.decisions && !c.next && !c.other) {
+    return 'Nothing needs you right now, as far as the records show.';
+  }
+  const d = c.decisions ? countOf(c.decisions, 'decision') + (c.decisions === 1 ? ' waits' : ' wait') + ' for your answer' : 'No decision waits for your answer';
+  const n = c.next ? countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' on your list' : '';
+  const o = !c.decisions && c.other ? countOf(c.other, 'question') + ' from a brief or a state file ' + (c.other === 1 ? 'is' : 'are') + ' listed apart' : '';
+  const parts = [d, o, n].filter(Boolean);
+  return (parts.length > 1 ? parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1] : parts[0]) + '.';
+}
+
+/** A part folded to its title; whether it is open is kept across redraws and reloads. */
+function folded(key, title, body) {
+  ui.ceoOpen = ui.ceoOpen || {};
+  return h('details', { class: 'fold', 'data-fold': key, open: !!ui.ceoOpen[key], ontoggle: (e) => { ui.ceoOpen[key] = e.target.open; save(); } }, h('summary', {}, h('h3', {}, title)), body);
+}
+
+/** How things stand: the briefs in flight with their lanes finished, then what is blocked and the risks, as written. */
+function standing(page) {
+  const flying = data.inFlight || [];
+  const blocked = data.ceoBlocked || [];
+  const risks = data.ceoRisks || [];
+  if (!flying.length && !blocked.length && !risks.length) {
     return;
   }
-  page.appendChild(h('dl', { class: 'glossary' }, g.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))])));
+  page.appendChild(h('h2', { class: 'needs-head' }, 'How things stand'));
+  const list = (items) => h('ul', { class: 'plain' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, quiet(x.text), ' ', srcLink(x.src, 'source'))));
+  if (flying.length) {
+    page.appendChild(h('h3', {}, 'Under way'));
+    page.appendChild(h('p', { class: 'note' }, 'The briefs in flight, as the backlog lists them.'));
+    page.appendChild(h('ul', { class: 'plain' }, flying.map((b) => h('li', {}, h('span', { title: b.id }, quiet(b.title)),
+      h('span', { class: 'muted' }, b.lanes.length ? ' \u00b7 ' + b.finished + ' of ' + b.lanes.length + ' lanes finished' : ''), ' ', srcLink(b.src, 'brief')))));
+    if (data.inFlightMore) {
+      page.appendChild(h('p', { class: 'note' }, data.inFlightMore + ' more on the Board.'));
+    }
+  }
+  if (blocked.length) {
+    page.appendChild(h('h3', {}, 'Blocked'));
+    page.appendChild(list(blocked));
+  }
+  if (risks.length) {
+    page.appendChild(h('h3', {}, 'Risks'));
+    page.appendChild(list(risks));
+  }
+}
+
+function glossaryList() {
+  return h('dl', { class: 'glossary' }, data.glossary.map((t) => [h('dt', {}, t.term), h('dd', {}, withLists(t.meaning), ' ', srcLink(t.src))]));
+}
+
+function noGlossary() {
+  return h('p', { class: 'muted' }, 'This project keeps no glossary yet. The panel reads board/GLOSSARY.md (or docs/glossary.md) and the Definitions of the briefs in flight, and never writes them: the roles keep the glossary as they work. Once it has terms, each one is underlined wherever a decision uses it, with its meaning on hover.');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -934,8 +981,8 @@ const FAQ = [
     'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
-  ['What does a * on a decision mean?',
-    'That part was cut from the record\'s own words, because ATRIO 2.6 has no labelled field for it. The record\'s full text is under Details.'],
+  ['Where does So what come from?',
+    'From the reason the decision states outright ("because ..."). When it states none, from its brief (the short version, else the first line of its Definition of Done) or from a backlog item its question names, or one a brief ties to it, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',
     'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
   ['Why does the Board show tokens and not hours?',

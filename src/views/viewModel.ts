@@ -3,8 +3,10 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
-import type { StepRecord } from '../actions/stepRules';
+import { finishedLanes } from '../data/queue';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
+import { stepStates } from '../actions/stepRules';
+import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
   barScale,
@@ -31,6 +33,7 @@ export interface RoleCard {
   activityLabel: string;
   status: string;
   statusSrc?: Source;
+  noWindow?: string;
   pct: number | null;
   soonAt: number;
   lineAt: number;
@@ -78,9 +81,6 @@ export interface RoleCard {
   gaugeHead?: string;
   /** The hand-over line in words, for the role's page: "60% (notice at 55%)", or the named line in tokens. */
   lineText: string;
-  /** v2.7: the hover of the Prepare and Save buttons, naming the lines rather than a percent. */
-  prepareHint?: string;
-  saveHint?: string;
   /** v2.7: the cycle's state and its word. */
   cycle?: string;
   cycleWord?: string;
@@ -91,6 +91,8 @@ export interface RoleCard {
 }
 
 export interface RoleDetail extends RoleCard {
+  /** The compact-roleopt steps, worked out from the records at this refresh. */
+  compact: StepStates;
   messages: { who: string; text: string; at?: number }[];
   transcriptNote?: string;
   lastActivity?: number;
@@ -109,15 +111,19 @@ export interface ViewData {
   builtAt: number;
   project: { name: string; version?: string; prefix: string; branch: string; folder: string; others: number };
   trusted: boolean;
-  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
+  settings: { claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  /** Every need on record; `needs` holds the first twelve. */
+  /** Every need on record; `needs` holds the first twelve of each group, the board's list first. */
   needsTotal: number;
+  /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
+  waitingTotal: number;
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList: boolean;
   /** alsoIn: the other records that ask the same question, folded into this card. */
-  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; listed: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
   /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
-  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
+  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; /** Its lanes the records say are finished, of `lanes`. */ finished: number; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
   inFlightMore: number;
   /** key: the item's card on the Board, which the sidebar opens; absent when the Board has no cards. */
   backlog: { num: string; level: string; title: string; size: string; src: Source; key?: string }[];
@@ -132,9 +138,12 @@ export interface ViewData {
   timeline: Snapshot['timeline'];
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
-  ceoNext: { text: string; src: Source }[];
-  /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
+  ceoNext: NextStep[];
+  /** Every "Next for the CEO" line on record; `ceoNext` holds the first forty. */
   ceoNextTotal: number;
+  /** The CEO's page's Blocked and Risks lists. */
+  ceoBlocked: { text: string; src: Source }[];
+  ceoRisks: { text: string; src: Source }[];
   steps: StepRecord[];
   warnings: string[];
 }
@@ -261,6 +270,7 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     activityLabel: activityLabel(r),
     status: cut(r.status, 400),
     statusSrc: r.statusSrc,
+    noWindow: r.noWindow,
     pct: g ? g.pct : null,
     soonAt: r.handOffAt - 5,
     lineAt: r.handOffAt,
@@ -347,8 +357,6 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
       .filter((x): x is string => !!x)
       .map((x, i) => (i === 0 ? x[0].toUpperCase() + x.slice(1) : x))
       .join('; ') + (ln.belowFloor ? '. Below the floor: the gauge keeps the lines as far as the setting allows' : '') || 'No lines yet: the gauge places them at its first reading',
-    prepareHint: `The short-step line's notice by hand: start no long step. Shows the text before it goes.`,
-    saveHint: `Sends /${r.oldtonew}: the hand-over, as at the hand-over line. Shows the text before it goes.`,
     cycle: g.cycle,
     cycleWord: g.cycle ? CYCLE_WORDS[g.cycle] : undefined,
     moves: (g.moves ?? []).map((m) => ({ at: m.at, to: m.to, word: CYCLE_WORDS[m.to] ?? m.to, event: m.event })),
@@ -357,7 +365,23 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
   };
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1): ViewData {
+/** What the step rules are told besides the role itself: in one place, for the views and for the steps. */
+export function evidenceFor(role: RoleView, s: Pick<Snapshot, 'trusted'>, settings: Pick<Settings, 'readTranscripts'>, sent: StepRecord[], confirmed?: Confirmation, pushed?: PushConfirmation): StepEvidence {
+  const transcript = role.transcript?.found ? 'read' : !settings.readTranscripts ? 'off' : !s.trusted ? 'untrusted' : 'missing';
+  return { transcript, sent, confirmed, pushed };
+}
+
+/** A role's reading against its lines, in a sentence, for step 1's box. */
+export function readingWords(r: RoleView): string {
+  const c = roleCard(r);
+  if (!r.gauge) {
+    return 'Context: the gauge has no state for this window.';
+  }
+  const now = c.form === 'v2.7' ? (c.tokens ?? c.noReadingText ?? 'no reading') : c.pct === null ? 'no reading' : `${c.pct}% of the window in use`;
+  return `Context: ${now}. ${c.form === 'v2.7' ? c.lineText : `Hand-over line ${c.lineText}`}.${c.past ? ` ${c.past}.` : ''}`;
+}
+
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}): ViewData {
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {
@@ -367,7 +391,6 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     project: { name: s.project.name, version: s.project.version, prefix: s.project.prefix, branch: s.project.integrationBranch, folder: path.basename(s.project.root), others: Math.max(0, projects - 1) },
     trusted: s.trusted,
     settings: {
-      safeReset: settings.safeReset,
       claudePanelLink: settings.claudePanelLink,
       modelSummaries: settings.modelSummaries,
       readTranscripts: settings.readTranscripts,
@@ -377,6 +400,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     },
     roles: s.roles.map((r) => ({
       ...withLanes(roleCard(r, settings.heavyWorkAt), s.board ?? []),
+      compact: stepStates(r, evidenceFor(r, s, settings, steps, confirmed[r.seat], pushed[r.seat]), Date.now()),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,
@@ -391,12 +415,15 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
         : undefined,
     })),
     needsTotal: s.needs.length,
-    needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
+    waitingTotal: s.needs.filter((n) => n.listed).length,
+    keepsList: !!s.keepsList,
+    needs: [true, false].flatMap((listed) => s.needs.filter((n) => !!n.listed === listed).slice(0, 12)).map((n: NeedWithAlso) => ({
       id: n.id,
-      question: cut(n.question, 400),
+      question: cut(n.question, 4000),
       detail: n.detail ? cut(n.detail, 1200) : undefined,
       askRole: n.askRole,
       inferred: !!n.inferred,
+      listed: !!n.listed,
       src: n.src,
       summary: n.summary,
       alsoIn: n.alsoIn?.length ? n.alsoIn.slice(0, 6) : undefined,
@@ -406,7 +433,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
       const card = (s.board ?? []).find((c) => c.brief === b.id || c.key === 'brief:' + b.id);
-      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, finished: finishedLanes(b), src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
     // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
@@ -420,8 +447,10 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
-    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ text: cut(x.text, 400), src: x.src })),
+    ceoNext: (s.ceoNext ?? []).slice(0, 40).map((x) => ({ ...x, text: cut(x.text, 1200), step: cut(x.step, 1200), about: x.about ? cut(x.about, 1200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
+    ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
+    ceoRisks: (s.ceoRisks ?? []).slice(0, 30),
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

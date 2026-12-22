@@ -133,3 +133,36 @@ by a fresh reviewer.
 | Flaky host tests | 1 | PASS-WITH-MINORS |
 
 What each minor was, and what is filed for 0.5.0, is in `docs/plans/2026-12-18-0.4.0-v2.7.md`.
+
+## Reviews of 0.4.1
+
+| Change | Rounds | Verdicts |
+|---|---|---|
+| Machine paths out of the snapshot (pull request 12) | 1 | PASS-WITH-MINORS |
+| Lanes: the latest line by its time, folding only on an explicit finish | 4 | PASS-WITH-MINORS on the order; FAIL (an open lane could fold on words after "signed"); FAIL (a listed lane with a note after its name was missing); PASS-WITH-MINORS |
+
+Filed: a few rare wordings still fold a lane ("done (build); review next.", "folded into Lane B for its text; the code
+part goes on here."), and a later "waits for" after a merge keeps a finished lane open.
+
+## Reviews of the hand-over steps (compact-roleopt)
+
+| Head | Verdict |
+|---|---|
+| `587f756` | FAIL |
+| `134bb50` | FAIL (work listed under sub-headings read as nothing in flight) |
+| `27c4c72` | FAIL (after a refusal, the window's buttons stayed locked until the notification was closed) |
+| `6c2ac72` | PASS-WITH-MINORS (a slow process id could let another terminal be matched by its name; fixed next) |
+| `75fe882` | PASS-WITH-MINORS |
+
+What is filed is at the end of `docs/plans/2026-12-22-hand-over-steps.md`.
+
+## Reviews of the CEO page (pull request 13 and its fix round)
+
+| Head | Verdict |
+|---|---|
+| `8f5edf0` | FAIL (steps could be hidden or merged, a decision's words dropped) |
+| `ee96168` | FAIL (an answered question counted as waiting; an item named in passing given as the reason) |
+| `39e8532` | FAIL (with no list of decisions on the board, the panel said that nothing waits) |
+| `cc2d0f4` | PASS-WITH-MINORS |
+
+What is filed is at the end of `docs/plans/2026-12-22-ceo-page-fix-round.md`.

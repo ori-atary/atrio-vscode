@@ -16,7 +16,6 @@ export interface Settings {
   roadmapFile: string;
   delivery: DeliveryMode;
   claudePanelLink: boolean;
-  safeReset: boolean;
   modelSummaries: boolean;
   modelSummaryBudgetUsd: number;
   claudeCommand: string;
@@ -43,7 +42,6 @@ export function readSettings(): Settings {
     roadmapFile: c.get<string>('roadmapFile', '').trim(),
     delivery: (['ask', 'clipboard', 'terminal', 'claudePanel'].includes(delivery) ? delivery : 'ask') as DeliveryMode,
     claudePanelLink: c.get<boolean>('experimental.claudePanelLink', false),
-    safeReset: c.get<boolean>('experimental.safeReset', false),
     modelSummaries: c.get<boolean>('experimental.modelSummaries', false),
     modelSummaryBudgetUsd: clamp(c.get<number>('modelSummaryBudgetUsd', 0.25), 0.01, 5, 0.25),
     claudeCommand: c.get<string>('claudeCommand', 'claude').trim() || 'claude',

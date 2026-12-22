@@ -4,9 +4,9 @@
 
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
-import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
-import { summarise } from './summary';
+import { bullets, findSection, firstSentence, frontmatter, lines, outsideBullets, plain, sections, tables, title } from './markdown';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, StateFileSummary } from './types';
+import { cap, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
 
@@ -89,10 +89,14 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       brief.decisionItems = items;
     }
   }
-  const short = labelled(text, /The short version/i);
+  const short = labelledPart(text, /The short version/i);
   if (short && !/^<.*>$/.test(short.raw.trim())) {
     brief.short = plain(short.raw, 600);
     brief.shortSrc = { file: rel(root, file), line: short.line };
+  }
+  const done = definitionOfDone(text);
+  if (done) {
+    brief.done = done;
   }
   const defs = labelled(text, /Definitions/i);
   if (defs && !/^<.*>$/.test(defs.raw.trim())) {
@@ -130,9 +134,9 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         names.set(name, line);
       }
     };
-    // A lane is named in bold ("**Lane C**", "- **S, ...**" under the plan) or by a heading ("## Lane P: plan").
+    // A lane is named in bold ("**Lane C**", or with a note after it, "**Lane C (B)**", "- **S, ...**" under the plan) or by a heading ("## Lane P: plan").
     for (const l of plan ? plan.body : lines(lanesText)) {
-      for (const m of l.text.matchAll(/\*\*Lane ([A-Za-z0-9][\w.-]*)\*\*/g)) {
+      for (const m of l.text.matchAll(/\*\*Lane ([A-Za-z0-9][\w.-]*)(?:\s*\([^)*]*\))?\*\*/g)) {
         note(m[1], l.line);
       }
       // In the plan's own list, every short bold name is a lane ("1. **G** (gauge) and **I** (installer)").
@@ -154,7 +158,7 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const states = all.filter((x) => /^Lane states?\b/i.test(x.heading));
     const state = states[states.length - 1];
     const items = state ? bullets(state.body) : [];
-    const latest = items[items.length - 1];
+    const latest = latestLine(items);
     const merged = all.some((x) => /^Merged\b/i.test(x.heading) || /^Report\b/i.test(x.heading));
     const rep = all.find((x) => /^Report\b/i.test(x.heading));
     if (rep) {
@@ -172,6 +176,16 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const declared = [...names.keys()];
     const labelMatch = (t: string) => {
       const u = stripDate(t);
+      // "Lanes A, B and C:" is a line for each of them.
+      const several = SEVERAL.exec(u);
+      if (several) {
+        const lanes = several[1].split(AND).filter((n) => !NOT_A_NAME.test(n)).map((n) => (declared.length && canonLane(n, declared)) || n);
+        return { length: several[0].length, lanes };
+      }
+      const one = oneLabel(u);
+      return one ? { length: one[0].length, lanes: [one.lane] } : undefined;
+    };
+    const oneLabel = (u: string) => {
       const m = LABEL.exec(u) ?? NAMED.exec(u);
       if (m && declared.length) {
         const c = canonLane(m[1], declared);
@@ -191,16 +205,16 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       }
       return !/^\d{3,}/.test(m[1]) && !/^\d+$/.test(m[1]) ? Object.assign(m, { lane: m[1] }) : undefined;
     };
-    const labelOf = (t: string) => labelMatch(t)?.lane;
+    const labelsOf = (t: string) => labelMatch(t)?.lanes ?? [];
     if (!declared.length) {
       for (const b of items) {
-        const lab = labelOf(b.text);
-        if (lab) {
+        for (const lab of labelsOf(b.text)) {
           note(lab, b.line);
         }
         // Lanes named in the state lines' own prose: "lane T merged", "lanes S and K", "the guard lane", "item 83's lane".
         // A lane of another brief ("Lane P of brief 2", "Lane P (brief 2)") is not one of this brief's lanes.
-        for (const m of laneMentions(stripDate(b.text).replace(/\b[Ll]anes?\s+[\w.-]+\s*(?:of\s+(?:the\s+)?brief\b|\(\s*brief\b)/g, ' '))) {
+        // "the gauge lane's brief" is a reference to work, not news of a lane: it makes none up.
+        for (const m of laneMentions(stripDate(b.text).replace(/\b[Tt]he [a-z][a-z-]+ lane['\u2019]s\b/g, ' ').replace(/\b[Ll]anes?\s+[\w.-]+\s*(?:of\s+(?:the\s+)?brief\b|\(\s*brief\b)/g, ' '))) {
           note(m, b.line);
         }
       }
@@ -209,28 +223,35 @@ export async function parseBrief(root: string, file: string, text: string): Prom
     const undeclared = new Set<string>();
     if (declared.length) {
       for (const b of items) {
-        const lab = labelOf(b.text);
-        if (lab && !names.has(lab)) {
-          note(lab, b.line);
-          undeclared.add(lab);
+        for (const lab of labelsOf(b.text)) {
+          if (!names.has(lab)) {
+            note(lab, b.line);
+            undeclared.add(lab);
+          }
         }
       }
     }
     const known = declared.length ? declared : undefined;
     for (const [name, line] of names) {
-      const rev = [...items].reverse();
-      const labelled = rev.find((b) => labelOf(b.text) === name);
-      const named = rev.find((b) => !labelOf(b.text) && laneSentence(b.text, name, known) !== undefined);
-      // The latest line wins, whether it is labelled with the lane or names it in its prose.
-      const mine = labelled && (!named || labelled.line > named.line) ? labelled : named ?? labelled;
+      // The lane's lines are those labelled with it, and the unlabelled ones that name it in their prose.
+      const segment = (b: { text: string }) => {
+        const lab = labelMatch(b.text);
+        return lab?.lanes.includes(name) ? stripDate(b.text).slice(lab.length) : laneSentence(b.text, name, known) ?? stripDate(b.text);
+      };
+      const others = [...names.keys()].filter((n) => n !== name);
+      const { line: mine, finish, mergeLine } = standing(
+        items.filter((b) => {
+          const labs = labelsOf(b.text);
+          return labs.includes(name) || (!labs.length && laneSentence(b.text, name, known) !== undefined);
+        }),
+        (b) => segment(b),
+        name,
+        others,
+      );
       const head = headed.get(name);
       const useHead = head && (!mine || head.line > mine.line);
       // The whole of the lane's part of its latest line, for its state word; its first sentence, for the view.
-      const full = mine
-        ? labelOf(mine.text) === name
-          ? stripDate(mine.text).slice((labelMatch(mine.text) as RegExpExecArray)[0].length)
-          : laneSentence(mine.text, name, known) ?? stripDate(mine.text)
-        : undefined;
+      const full = mine ? segment(mine) : undefined;
       const said = full !== undefined ? firstSentence(full, 120) : undefined;
       // The lane's own line may say which backlog item it does ("**Lane 83**: backlog item 83", or after a short run of
       // text such as its branch, "**Lane 83**: `issue/ll-5-83`, backlog item 83").
@@ -238,16 +259,8 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       const item = new RegExp('\\*\\*Lane ' + escapeRe(name) + '\\*\\*\\s*[:(]?[^.;\\n]{0,60}?\\bbacklog item\\s+#?([A-Za-z]{0,6}-?\\d{1,5}[a-z]?)\\b', 'i').exec(own)?.[1];
       // The date (and time) the lane's latest state line opens with, as written ("2026-12-18 21:56 UTC").
       const at = !useHead && mine ? lineDate(mine.text) : undefined;
-      // A line labelled with the lane that records its merge ("Lane Gates: MERGED at 2bf5064"), the latest one: a merge
-      // stays a merge when later lines tell of checks on the merged code. A part merged ("its code part MERGED") is not.
-      const mergedLine = rev.find((b) => {
-        if (labelOf(b.text) !== name) {
-          return false;
-        }
-        const s = stripDate(b.text).slice((labelMatch(b.text) as RegExpExecArray)[0].length);
-        const m = /^merged\b/i.exec(s) ?? /\bMERGED at\b/.exec(s);
-        return !!m && !/\bpart\b/i.test(s.slice(0, m.index));
-      });
+      // A heading states a finish by the same opening words; a "Merged" or "Report" heading alone finishes no lane.
+      const finished = useHead ? (statesUnfinished(head.state, name, others, false) ? undefined : finishOf(head.state, name, others)) : finish;
       brief.lanes.push({
         name,
         ...(item ? { item } : {}),
@@ -255,8 +268,9 @@ export async function parseBrief(root: string, file: string, text: string): Prom
         ...(undeclared.has(name) ? { undeclared: true } : {}),
         ...(useHead ? { fromHeading: true } : {}),
         ...(!useHead && full !== undefined ? { full: plain(full, 2000) } : {}),
-        ...(mergedLine && mergedLine !== mine ? { merged: { ...(lineDate(mergedLine.text) ? { at: lineDate(mergedLine.text) } : {}), line: mergedLine.line } } : {}),
-        state: useHead ? head.state : said ?? (merged ? 'merged' : 'no state line yet'),
+        ...(finished && finished !== 'part merged' ? { finish: finished } : {}),
+        ...(!useHead && mergeLine ? { merged: { ...(lineDate(mergeLine.text) ? { at: lineDate(mergeLine.text) } : {}), line: mergeLine.line } } : {}),
+        state: useHead ? head.state : said ?? 'no state line yet',
         src: { file: lf, line: useHead ? head.line : mine?.line ?? line },
       });
     }
@@ -405,14 +419,225 @@ export function laneSentence(text: string, name: string, declared?: string[]): s
   return undefined;
 }
 
+type Finish = 'merged' | 'part merged' | 'done' | 'folded';
+
+/** The words that state a finish where they open a lane's words, as the lane files write them. */
+const OPENING: [Finish, RegExp][] = [
+  // "MERGED at <sha>", "merged <sha>", "merged through the merge tool", "merged 2026-12-12 through ..." or "merged"
+  // alone; "merged main into the branch" is work, not the lane's merge.
+  ['merged', /^merged(?=$|\s*[.;,(\u2014]|:?\s+(?:at\s+)?[0-9a-f]{7,40}\b|\s+(?:through|by)\s+(?:the merge tool\b|tools\/merge\.py)|\s+\d{4}-\d{2}-\d{2}\b)/i],
+  ['done', /^done(?=$|\s*[.;,(:\u2014])/i],
+  ['folded', /^fold(?:s|ed)\s+into\s+lane\s+[A-Za-z0-9]/i],
+];
+
+/** A sentence without its references: what stands in brackets, and an "after ..." clause. */
+function ownWords(s: string): string {
+  let t = s;
+  for (let i = 0; i < 2; i++) {
+    t = t.replace(/\([^()]*\)/g, ' ');
+  }
+  return t.replace(/\bafter\b[^,;.:]*/gi, ' ');
+}
+
+/** Whether a sentence names a lane that is not this one. */
+function namesAnother(s: string, name: string, others: string[]): boolean {
+  const own = name.toLowerCase();
+  return (
+    [...s.matchAll(/\b[Ll]anes?\s+([A-Z0-9][\w-]*)/g)].some((m) => m[1].toLowerCase() !== own) ||
+    laneMentions(s).some((m) => m.toLowerCase() !== own) ||
+    others.some((o) => o.length > 2 && /[A-Za-z]/.test(o) && new RegExp('(?<![\\w-])' + escapeRe(o) + '(?![\\w-])').test(s))
+  );
+}
+
+/**
+ * The finish a lane's words state, or none: their own opening words are the finish, or a later sentence says
+ * opens with "MERGED at <sha>" and names no other lane. A part merged is named as such, and finishes no lane. Nothing
+ * else is read as a finish, and no words after another word are read as if they opened the line.
+ */
+export function finishOf(said: string, name = '', others: string[] = []): Finish | undefined {
+  const parts = sentencesOf(plain(said, 4000));
+  if (!parts.length) {
+    return undefined;
+  }
+  const subject = name ? new RegExp('^(?:lane\\s+' + escapeRe(name) + '|the\\s+' + escapeRe(name) + '\\s+lane)(?![\\w-])\\s*', 'i') : undefined;
+  const first = subject ? parts[0].replace(subject, '') : parts[0];
+  const opening = OPENING.find(([, re]) => re.test(first));
+  if (opening) {
+    return opening[0];
+  }
+  for (const p of parts) {
+    const words = ownWords(p);
+    const m = /\bMERGED at\b/.exec(words);
+    if (!m || namesAnother(words, name, others)) {
+      continue;
+    }
+    const before = words.slice(0, m.index);
+    if (/\bpart\b/i.test(before)) {
+      return 'part merged';
+    }
+    // It must open its sentence: "phase 1 MERGED at <sha>" or "PR 9 MERGED at <sha>" is a piece of the lane's work.
+    if (!before.trim() && /^MERGED at [0-9a-f]{7,40}\b/.test(words.slice(m.index))) {
+      return 'merged';
+    }
+  }
+  return undefined;
+}
+
+/** Words that say a lane is not finished, in the line that states its finish: what is under way, not a cost account. */
+const UNDER_WAY = [
+  /\bre-?open(?:s|ed|ing)?\b/i,
+  /\bFAIL(?:S|ED|ed)?\b/,
+  /\b(?:review|checks?|round|fold)\b[^.;]*\b(?:is running|are running|runs|running|launched|started)\b/i,
+  /\bworker (?:runs|resumed)\b/i,
+  /\b(?:round(?: \d+)?|fold) (?:is )?opened\b/i,
+  /\bfix round\b[^.;]*\b(?:opened|built)\b/i,
+  /\bbeing (?:built|fixed|reviewed|redone)\b/i,
+  /\bbuilt (?:again\b|at [0-9a-f]{7})/i,
+  /\breverted\b|\bunmerged\b|\bnot (?:yet )?merged\b/i,
+  /\bworker (?:goes on|is still|still)\b|\bwork goes on\b/i,
+  /\b(?:phase|part|step|half) (?:\d+|two|three|B)\b[^.;]*\b(?:next|opened|opens|waits)\b/i,
+  /^\W*(?:done|merged)\b[^.;]*,? (?:except|but)\b/i,
+  /\bfix (?:is )?due\b/i,
+];
+/** And, in a line of its own that states no finish: any build, round, failure, opening or worker. */
+const AT_WORK_LATER = [/\b(?:built|building|drafted|opened|launched|running|resumed|merging|rebased|worker|waits for|not finished|new branch)\b/i, /\bREFUSED\b|\b[Mm]erge\b[^.;]*\brefused\b/, /\bfix round\b|\bfold round\b/i, /(?<!\b(?:0|no) )\bfail(?:s|ed)?\b/i];
+
+/** Checks on the merged code, under way or started, are no news against the merge. */
+const CHECKS_ON_MERGED = /\bchecks?\b[^.;]*\bon (?:the )?(?:merged|main)\b/gi;
+
+/** Whether a lane's words say it is at work or open; `later` for a line that states no finish of its own. */
+export function statesUnfinished(said: string, name: string, others: string[], later: boolean): boolean {
+  const patterns = later ? [...UNDER_WAY, ...AT_WORK_LATER] : UNDER_WAY;
+  return sentencesOf(plain(said, 4000)).some((s) => {
+    const words = ownWords(s).replace(CHECKS_ON_MERGED, ' ');
+    // In the line that states the finish, news of another lane is not this lane's.
+    if (!later && namesAnother(words, name, others) && !new RegExp('\\b[Ll]ane\\s+' + escapeRe(name) + '(?![\\w-])').test(words)) {
+      return false;
+    }
+    return patterns.some((re) => re.test(words));
+  });
+}
+
+/**
+ * Whether line `u` is certainly older than line `f`: by the two times where both lines give one, by the two days where
+ * either gives a date alone, and by place where either gives no date. The same minute, or the same day with a date
+ * alone, cannot be told.
+ */
+function certainlyBefore(u: { text: string; line: number }, f: { text: string; line: number }): boolean {
+  const [a, b] = [lineDate(u.text), lineDate(f.text)];
+  if (!a || !b) {
+    return u.line < f.line;
+  }
+  if (/\d:\d\d/.test(a) && /\d:\d\d/.test(b)) {
+    return (recordTime(a) as number) < (recordTime(b) as number);
+  }
+  return a.slice(0, 10) < b.slice(0, 10);
+}
+
+/**
+ * Where a lane stands by all its lines. It is finished only where its latest line, or an earlier merge line, states
+ * the finish and every line that says otherwise is certainly older. Then `finish` is that word, and `mergeLine` the
+ * earlier line it stands on. Otherwise `line` is the latest line, or, where that one states a finish which another
+ * line overturns, the latest line that overturns it.
+ */
+function standing<T extends { text: string; line: number }>(
+  ls: T[],
+  segment: (l: T) => string,
+  name: string,
+  others: string[],
+): { line?: T; finish?: Finish; mergeLine?: T } {
+  const latest = latestLine(ls);
+  if (!latest) {
+    return {};
+  }
+  const read = ls.map((l) => {
+    const said = segment(l);
+    const finish = finishOf(said, name, others);
+    const done = finish && finish !== 'part merged';
+    return { l, finish, open: statesUnfinished(said, name, others, !done) };
+  });
+  const overturning = (f: T) => read.filter((u) => u.open && u.l !== f && !certainlyBefore(u.l, f)).map((u) => u.l);
+  const candidates = read.filter((x) => !x.open && x.finish && x.finish !== 'part merged' && (x.finish === 'merged' || x.l === latest));
+  const holds = candidates.filter((x) => !overturning(x.l).length);
+  const hit = holds.find((x) => x.l === latest) ?? holds.find((x) => x.l === latestLine(holds.map((h) => h.l)));
+  if (hit) {
+    return { line: latest, finish: hit.finish, ...(hit.l !== latest ? { mergeLine: hit.l } : {}) };
+  }
+  const last = read.find((x) => x.l === latest) as (typeof read)[number];
+  const over = last.finish && !last.open ? latestLine(overturning(latest)) : undefined;
+  return { line: over ?? latest };
+}
+
+/**
+ * The latest of a lane's state lines, in one total order: by the time each line opens with, read in the zone it states
+ * (recordTime); a line that gives a date and no time stands where its place puts it among that day's lines, at the
+ * time of the last timed line of the same date above it (or the start of that day, in UTC, when none is); the later
+ * place breaks a tie. An undated line counts as latest only when it comes after the last dated line in the file.
+ */
+export function latestLine<T extends { text: string; line: number }>(ls: T[]): T | undefined {
+  if (!ls.length) {
+    return undefined;
+  }
+  const byPlace = [...ls].sort((x, y) => x.line - y.line);
+  const dated = byPlace.map((l) => ({ l, d: lineDate(l.text) })).filter((x): x is { l: T; d: string } => x.d !== undefined);
+  if (!dated.length) {
+    return byPlace[byPlace.length - 1];
+  }
+  const lastDated = dated[dated.length - 1].l.line;
+  const after = byPlace.filter((l) => l.line > lastDated && lineDate(l.text) === undefined);
+  if (after.length) {
+    return after[after.length - 1];
+  }
+  const keyed: { l: T; t: number }[] = [];
+  const lastTimed = new Map<string, number>();
+  for (const { l, d } of dated) {
+    const day = d.slice(0, 10);
+    const timed = /\d{1,2}:\d{2}/.test(d) ? recordTime(d) : undefined;
+    if (timed !== undefined) {
+      lastTimed.set(day, timed);
+      keyed.push({ l, t: timed });
+    } else {
+      keyed.push({ l, t: lastTimed.get(day) ?? Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))) });
+    }
+  }
+  keyed.sort((x, y) => x.t - y.t || x.l.line - y.l.line);
+  return keyed[keyed.length - 1].l;
+}
+
+/**
+ * A date as a record writes it ("2026-12-18", "2026-12-18 21:56 UTC", "2026-12-19 01:27 local"), in epoch ms: a time
+ * in the zone it names, local where it names none or says local.
+ */
+export function recordTime(at: string, endOfDay = false): number | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(UTC|GMT|Z|local)?/.exec(at.trim());
+  if (!m) {
+    return undefined;
+  }
+  const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  // An impossible date or time ("2026-12-91", month 13, "25:99") is no date: it is never rolled forward.
+  const day = new Date(Date.UTC(y, mo, d));
+  if (day.getUTCMonth() !== mo || day.getUTCDate() !== d || Number(m[4] ?? 0) > 23 || Number(m[5] ?? 0) > 59 || Number(m[6] ?? 0) > 59) {
+    return undefined;
+  }
+  if (m[4] === undefined) {
+    return endOfDay ? new Date(y, mo, d, 23, 59, 59).getTime() : new Date(y, mo, d).getTime();
+  }
+  const [h, mi, sec] = [Number(m[4]), Number(m[5]), Number(m[6] ?? 0)];
+  return m[7] && m[7] !== 'local' ? Date.UTC(y, mo, d, h, mi, sec) : new Date(y, mo, d, h, mi, sec).getTime();
+}
+
 /** The date a state line opens with, and its time and zone where it gives them, as written. */
 export function lineDate(t: string): string | undefined {
   const d = /^\s*(\d{4}-\d{2}-\d{2}(?:(?:,\s*|[ T])\d{1,2}:\d{2}(?::\d{2})?)?(?:\s*(?:UTC|GMT|Z|local)\b)?)/.exec(t);
-  return d ? d[1].replace(/^(\S+),\s*/, '$1 ').trim() : undefined;
+  const at = d?.[1].replace(/^(\S+),\s*/, '$1 ').trim();
+  return at && recordTime(at) !== undefined ? at : undefined;
 }
 
 /** "Lane <name>:" at a state line's start: letters, digits and hyphens, up to 25 characters, in any case. */
 const STRICT_LABEL = /^\*{0,2}Lane\s+([A-Za-z0-9][A-Za-z0-9-]{0,24})\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+/** "Lanes A and B:", "Lanes A, B and C:" at a state line's start. */
+const SEVERAL = /^\*{0,2}Lanes\s+([A-Za-z0-9][A-Za-z0-9-]{0,24}(?:(?:\s*,\s*|,?\s+and\s+|\s*&\s*)[A-Za-z0-9][A-Za-z0-9-]{0,24})+)\*{0,2}\s*:\s*(?:\*\*\s*)?/;
+const AND = /\s*,\s*|,?\s+and\s+|\s*&\s*/;
 /** Labels that name no lane: "None: this consult opens no lane." */
 const NOT_A_NAME = /^(?:none|nothing|n\/?a|tbd|todo|all|any|note|notes|status|update|state|states|plan|summary|today|now|next|later|see|also|other|others)$/i;
 
@@ -445,6 +670,78 @@ export function labelled(text: string, label: RegExp): { raw: string; line: numb
   return undefined;
 }
 
+/** A labelled part whose label stands alone on its line, its words after a blank line: those words, else `labelled`. */
+function labelledPart(text: string, label: RegExp): { raw: string; line: number } | undefined {
+  const l = labelled(text, label);
+  if (!l || l.raw) {
+    return l;
+  }
+  const ls = lines(text);
+  let i = ls.findIndex((x) => x.line === l.line) + 1;
+  while (i < ls.length && !ls[i].text.trim()) {
+    i++;
+  }
+  const at = i;
+  const out: string[] = [];
+  while (i < ls.length && ls[i].text.trim() && !/^\*\*[^*]+\*\*/.test(ls[i].text) && !/^(#|\||---)/.test(ls[i].text)) {
+    out.push(ls[i].text.trim());
+    i++;
+  }
+  return out.length ? { raw: out.join(' '), line: ls[at].line } : l;
+}
+
+/** The first thing a brief's Definition of Done asks for: its first item, or its first sentence where it is prose. */
+export function definitionOfDone(text: string): { text: string; line: number } | undefined {
+  const RE = /^(?:Definition of Done|Done when)\b/i;
+  const ls = lines(text);
+  const sec = findSection(text, RE);
+  let from = sec ? ls.findIndex((l) => l.line === sec.line) + 1 : -1;
+  if (from < 1) {
+    const at = ls.findIndex((l) => /^\*\*(?:Definition of Done|Done when)\b[^*]*\*\*/i.test(l.text));
+    if (at < 0) {
+      return undefined;
+    }
+    const rest = ls[at].text.replace(/^\*\*[^*]+\*\*[.:]?\s*/, '').trim();
+    // Words on the label's line that only lead to a list ("Each line is met and evidenced in the report:") are not it.
+    if (rest && !/:$/.test(rest)) {
+      let body = rest;
+      for (let j = at + 1; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^\*\*|^#/.test(ls[j].text); j++) {
+        body += ' ' + ls[j].text.trim();
+      }
+      if (!/:$/.test(body)) {
+        return /^<.*>$/.test(body) ? undefined : { text: firstSentence(body, 260), line: ls[at].line };
+      }
+    }
+    from = at + 1;
+  }
+  // Prose under the heading, with no list first.
+  const first = ls.slice(from).findIndex((l) => l.text.trim());
+  if (sec && first >= 0 && !/^\s*(?:[-*+]|\d+[.)])\s|^#|^\||^<|^>|^```|^---|:\s*$/.test(ls[from + first].text)) {
+    let body = '';
+    for (let j = from + first; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^#/.test(ls[j].text); j++) {
+      body += (body ? ' ' : '') + ls[j].text.trim();
+    }
+    if (!/:$/.test(body)) {
+      return { text: firstSentence(body, 260), line: ls[from + first].line };
+    }
+  }
+  for (let i = from; i < ls.length; i++) {
+    const t = ls[i].text;
+    if (/^#/.test(t) || (/^\*\*[^*]+\*\*/.test(t) && i > from)) {
+      return undefined;
+    }
+    const m = /^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(t);
+    if (m) {
+      let body = m[1];
+      for (let j = i + 1; j < ls.length && /^\s+\S/.test(ls[j].text) && !/^\s*(?:[-*]|\d+[.)])\s/.test(ls[j].text); j++) {
+        body += ' ' + ls[j].text.trim();
+      }
+      return /^<.*>$/.test(body.trim()) ? undefined : { text: firstSentence(body, 260), line: ls[i].line };
+    }
+  }
+  return undefined;
+}
+
 /** "Decisions for the CEO" written as a list: one item per decision. */
 export function decisionItems(text: string, label: RegExp = /Decisions for the CEO/i): { text: string; line: number }[] {
   const l = labelled(text, label);
@@ -460,7 +757,7 @@ export function decisionItems(text: string, label: RegExp = /Decisions for the C
       out[out.length - 1].text += ' ' + x.text.trim();
     }
   }
-  return out.map((o) => ({ text: plain(o.text, 600), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
+  return out.map((o) => ({ text: plain(o.text, 4000), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
 }
 
 /** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
@@ -501,8 +798,9 @@ export function decisionsForCeo(text: string): { text: string; line: number } | 
     for (let j = i + 1; j < ls.length && ls[j].text.trim() !== '' && !/^\*\*[^*]+\*\*/.test(ls[j].text) && !/^#/.test(ls[j].text); j++) {
       body += ' ' + ls[j].text.trim();
     }
-    const p = plain(body, 600);
-    if (!p || /^none\b/i.test(p) || /^<.*>$/.test(body.trim())) {
+    const p = plain(body, 4000);
+    // "None open." says so as prose or as the only item of a list; a list that also asks something is kept.
+    if (!p || (/^(?:(?:[-*]|\d+[.)])\s+)?none\b/i.test(p) && !decisionItems(text).length) || /^<.*>$/.test(body.trim())) {
       return undefined;
     }
     return { text: p, line: ls[i].line };
@@ -694,13 +992,43 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
       break;
     }
   }
-  const inFlight = findSection(text, /^Work in flight\b/i);
-  if (inFlight) {
-    out.inFlight = bullets(inFlight.body).map((b) => ({ text: plain(b.text, 2000), line: b.line }));
+  // A bullet that only says "None." is how a role writes an empty list.
+  const some = (x: { text: string }) => !/^(none|nothing)( yet| now| open)?\.?$/i.test(x.text.trim());
+  // These two lists run through their sub-headings, up to the next heading of the same or a higher level. Words that
+  // belong to no list item are flagged: with no items so nobody is told the section is empty, with items so nobody
+  // takes the list for all of it.
+  const all = sections(text);
+  const listOf = (heading: RegExp, max: number): { items: { text: string; line: number }[]; unread: boolean; outside: boolean } => {
+    const at = all.findIndex((s) => heading.test(s.heading));
+    if (at < 0) {
+      return { items: [], unread: false, outside: false };
+    }
+    let end = at + 1;
+    while (end < all.length && all[end].level > all[at].level) {
+      end++;
+    }
+    // Each part on its own, so a line under a sub-heading never runs on into the item above it.
+    const parts = all.slice(at, end);
+    const found = parts.flatMap((s) => bullets(s.body));
+    const items = found.map((b) => ({ text: plain(b.text, max), line: b.line })).filter(some);
+    const words = parts.some((s) => outsideBullets(s.body).some((l) => some({ text: plain(l.text, 300) })));
+    return { items, unread: !items.length && words, outside: !!items.length && words };
+  };
+  const inFlight = listOf(/^Work in flight\b/i, 2000);
+  out.inFlight = inFlight.items;
+  if (inFlight.unread) {
+    out.inFlightUnread = true;
   }
-  const received = findSection(text, /^Messages received\b/i);
-  if (received) {
-    out.received = bullets(received.body).map((b) => ({ text: plain(b.text, 300), line: b.line }));
+  if (inFlight.outside) {
+    out.inFlightOutside = true;
+  }
+  const received = listOf(/^Messages received\b/i, 300);
+  out.received = received.items;
+  if (received.unread) {
+    out.receivedUnread = true;
+  }
+  if (received.outside) {
+    out.receivedOutside = true;
   }
   const check = findSection(text, /^Checklist\b/i);
   if (check) {
@@ -719,8 +1047,20 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
 // have come since.
 const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his (?:go|call|answer|word))|the CEO decides|needs the CEO)/i;
 
-/** The decisions waiting for the CEO, from the records that hold them, most authoritative first. */
-export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined): Promise<NeedItem[]> {
+/** How a bullet that says the list is empty opens ("None open."), as one that opens with "none" and goes on does not. */
+const NONE_OPEN = /^(?:none|nothing)(?: open| now| yet| waiting| right now)?\s*(?:$|[.;(])/i;
+
+/** Whether the board keeps a "Decisions waiting" list, empty or not: without one, no question is said to wait or not. */
+export async function keepsDecisionsList(root: string): Promise<boolean> {
+  const board = await readText(path.join(root, 'board', 'BOARD.md'));
+  return board !== null && findSection(board, /^Decisions waiting\b/i) !== undefined;
+}
+
+/**
+ * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
+ * list are `listed`, and only they are said to wait: a brief or a state file may name one early, or after its answer.
+ */
+export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined, rows: BacklogRow[] = []): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
   const add = (n: NeedItem): NeedItem | undefined => {
@@ -738,11 +1078,13 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   if (board !== null) {
     const s = findSection(board, /^Decisions waiting\b/i);
     for (const b of s ? bullets(s.body) : []) {
-      if (/^<.*>$/.test(b.text.trim())) {
+      const q = plain(b.text, 4000);
+      // "None open" or "Nothing" says the list is empty only where the rest of the line asks nothing.
+      const asks = () => /\?|\bwhether\b|\bor\b/i.test(q) || summarise(q, { briefs }).options.length > 0;
+      if (/^<.*>$/.test(b.text.trim()) || (NONE_OPEN.test(q) && !asks())) {
         continue;
       }
-      const q = plain(b.text, 600);
-      add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs }) });
+      add({ id: `board:${b.line}`, listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -761,7 +1103,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
             question: `Brief ${b.id}: ${d.text}`,
             askRole: 'cto',
             src: { file: b.src.file, line: d.line },
-            summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+            summary: summarise(d.text, { briefs, rows, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
           }),
         ),
       );
@@ -815,7 +1157,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           continue;
         }
         const q = toYou(asQuestion(clip(sentence, 280)));
-        const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
+        const summary = summarise(q, { briefs, rows, briefId: brief?.id, inferred: true });
         if (brief && match >= 0) {
           // The brief's own decision gives the options the line does not.
           const d = decisions[match];
@@ -916,20 +1258,73 @@ export function toYou(q: string): string {
   return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
+/** "So what:" after the end of a sentence, a closing quotation mark or a bracket: what follows is the step's own reason. */
+const SO_WHAT = /(?<=[.!?;)\]}"'\u201d\u2019\u00bb\u2013\u2014]\s)So what:\s*(?=\S)/i;
+
+/** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
+const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
  * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way.
+ * Every line is kept, whole. A line that opens "Done:" can still leave him something, in words no reader knows for
+ * sure, so it is never hidden: it comes after the plain steps. Two lines are one only when their text is the same.
  */
-export async function readCeoNext(root: string): Promise<{ text: string; src: { file: string; line: number } }[]> {
+export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<NextStep[]> {
+  const open: NextStep[] = [];
+  const key = (s: string) => s.replace(/\s+/g, ' ').trim();
+  for (const { text, src } of await boardList(root, /^Next for (?:the CEO|you)\b/i, 1200)) {
+    const same = open.find((o) => key(o.text) === key(text));
+    if (same) {
+      same.alsoIn = [...(same.alsoIn ?? []), src];
+      continue;
+    }
+    // The step's own "So what:" is its reason, and it is not said again in the rest of the line.
+    const said = SO_WHAT.exec(text);
+    const line = said ? text.slice(0, said.index).trim() : text;
+    const soWhat = said ? text.slice(said.index + said[0].length).trim() : undefined;
+    // Else one item named says what the step is for; several are a list, and no one of them says why.
+    const items = namedItems(text);
+    const w = !soWhat && items.length === 1 ? whyOfItem(items[0], rows) : undefined;
+    // A line that opens "Done:" is shown as written: its colon does not part a step from what it is about.
+    open.push({
+      text,
+      src,
+      ...(SETTLED.test(line) ? { step: yours(line), saysDone: true } : stepOf(line)),
+      ...(soWhat ? { soWhat } : {}),
+      why: w ? { text: `Item ${items[0]}, which it names: ${w.text}`, src: w.src, said: `backlog item ${items[0]}` } : undefined,
+    });
+  }
+  return [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)];
+}
+
+/** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */
+function yours(s: string): string {
+  return s
+    .replace(/^the CEO (open|sign|approve|decide|pick|answer|start|run|install|give|type)s\b/i, (_m, verb: string) => cap(verb))
+    .replace(/\b(?:his|the CEO's)\b/gi, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
+}
+
+/** "Install the GitHub CLI and sign in: the Releases": the step, and what the rest of the line says of it. */
+function stepOf(text: string): { step: string; about?: string } {
+  const first = sentences(text)[0] ?? text;
+  const lead = /^(?:Now|Next)\s*:\s*/i.exec(first)?.[0] ?? '';
+  const body = text.slice(lead.length);
+  const line = first.slice(lead.length);
+  const at = line.search(/:\s/);
+  const colon = at >= 12 && at <= 140 && !/\([^)]*$/.test(line.slice(0, at)) ? at : -1;
+  const end = colon >= 0 ? colon : line.length;
+  const about = body.slice(end + (colon >= 0 ? 1 : 0)).trim();
+  return { step: cap(yours(body.slice(0, end).replace(/[.\s]+$/, ''))), about: about ? cap(yours(about)) : undefined };
+}
+
+/** The CEO's page's own lists by heading, each item as written with its line; "none" and template lines left out. */
+export async function boardList(root: string, heading: RegExp, max = 600): Promise<{ text: string; src: { file: string; line: number } }[]> {
   const file = path.join(root, 'board', 'BOARD.md');
   const text = await readText(file);
-  if (text === null) {
-    return [];
-  }
-  const s = findSection(text, /^Next for (?:the CEO|you)\b/i);
+  const s = text === null ? undefined : findSection(text, heading);
   return (s ? bullets(s.body) : [])
     .filter((b) => !/^<.*>$/.test(b.text.trim()) && !/^none\b/i.test(b.text.trim()))
-    .map((b) => ({ text: plain(b.text, 600), src: { file: rel(root, file), line: b.line } }));
+    .map((b) => ({ text: plain(b.text, max), src: { file: rel(root, file), line: b.line } }));
 }
 
 /** Sentences: a stop, then a space, then a capital, a quote, a bracket or emphasis. "CLAUDE.md L6;" stays whole. */

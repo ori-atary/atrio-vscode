@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.4.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.5.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -25,18 +25,28 @@ refresh button and **?** for help.
 
 - **Needs you.** Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
   **Decisions** waiting for your answer and **Your next steps**, the "Next for the CEO" list of your page on the board
-  (`board/BOARD.md`), which come to you next and have no answer box. Decisions come most authoritative first: the
-  "Decisions waiting" list of your page on the board, then the "Decisions for the CEO" of each brief in flight, then
-  lines of the CTO's state worded as a wait on you (marked *inferred*, and worded to you inside the waiting phrase:
-  "waits for you"). A state line that asks a brief's own question is not a second card: it shows on the brief's card
+  (`board/BOARD.md`), which come to you next and have no answer box. Every line there is shown,
+  whole; one that opens "Done:" comes after the plain steps, since it can still leave you something. A step's own
+  "So what:" is shown as its reason, in its words; a step without one shows, in grey, the words of the one backlog
+  item it names. Only the "Decisions waiting" list of your page is counted as waiting, in the page's first sentence,
+  the tab, the headline and the status bar. The "Decisions for the CEO" of each brief in flight and the lines of the
+  CTO's state worded as a wait on you (marked *inferred*) come after it, under **Named in a brief or a state file:
+  may come later, or be answered already**: you can answer them, but no button is marked as the one to press.
+  "None open." gives no card. Where your board keeps no "Decisions waiting" list, the page, the sidebar and the
+  tooltip say so and give the number of questions named elsewhere; where the list is empty, they say that none waits
+  and still give that number. Each group shows its first twelve and says how many it leaves out. A state line that asks a brief's own question is not a second card: it shows on the brief's card
   under **Also in**, with a link to its line. It folds only when it names the brief and its words match the decision,
   or when it says nothing but "a question waits"; anything else stays its own item. An inferred item takes the named
-  brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary: the feature and its effect on top (the
-  brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
-  buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
-  carries a `*`; when a decision gives no reason, **So what** reads *Not given* rather than being left out. The
-  record's full text is under **Details**. Pick an option or type your own words under the
-  question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
+  brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary:
+  the feature and its effect on top (the brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
+  buttons and, on a decision from the board's list, the recommended one marked. A sentence that opens "Default:" or
+  "Recommended:" is never taken for the question. A part cut from the record's words rather than read from a labelled field
+  is named under **Details**, with the record's full text. When a decision states no reason ("because ..."), **So what** is read from its
+  brief (the short version, else the first line of the Definition of Done), from a backlog item the question's own
+  sentence names, or from one a brief ties to it in the same words, and
+  says so with a link; when those say nothing either, it reads *Not given*, with **Ask why** to start that answer. Other words of the
+  decision are quoted after *The record adds*.
+  Pick an option or type your own words under the question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
   In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
   opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
 - **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
@@ -44,11 +54,10 @@ refresh button and **?** for help.
   the CEO page. The panel reads it and never writes it.
 - **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
   line, what it is doing (working, supervising its live workers and reviewers, draining its sub-agents, idle with
-  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and its
-  buttons: **Prepare** (the gauge's notice), **Save** (`/<role>-oldtonew`) and, when you turn it on, **Safe reset**
-  (`/compact`). In the sidebar the buttons show by themselves only when a role nears its notice line or has handed
-  over; otherwise one link, **Reset and message**, opens them; the link only shows the buttons and sends nothing.
-  With no seat file on this machine the roles are one line each, with no buttons.
+  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and one set
+  of buttons, [compact-roleopt](#compact-roleopt-the-three-steps). In the sidebar the set shows by itself when a
+  role nears its notice line, has handed over or has a step done; otherwise the link **compact-roleopt** opens it,
+  and sends nothing. With no seat file on this machine the roles are one line each, with no buttons.
   The panel reads both gauges and says on the role's tab which one a seat runs:
   - **The ATRIO 2.7 gauge** names its lines as amounts of tokens, never percents: the short-step line, the
     hand-over line, the compaction point and the auto-compact setting. The bar's marks are those lines, named on
@@ -86,9 +95,11 @@ refresh button and **?** for help.
   two sentences; click a move for the record, opened at its line, or a `×N` line for its moves. An optional, opt-in
   summary by a model call is offered per event (see the settings).
 - **Timeline.** The queue of work, top to bottom, every row linked to the line it was read from. *In progress*:
-  each brief on the backlog's In flight list, then its lanes in the order its lane file lists them, each with one
+  each brief on the backlog's In flight list, then its open lanes, each with one
   state word read from its latest state line (merged, part merged, in review, built, being built, fix round, not yet
-  opened, done, folded, or "state not read" where no word fits) and the date that line carries. *Next*: the
+  opened, done, folded, signed, accepted, or "state not read" where no word fits) and the date that line carries.
+  A lane folds away as finished only where a line states it (opening with "merged", "done" or "folded into Lane X",
+  or saying "MERGED at <commit>") and nothing as new or newer says otherwise; in doubt it stays listed. *Next*: the
   backlog's ranked rows in rank, the first five not in progress, with any "after ..." condition quoted from the row.
   *The CTO's plan* (`board/roadmap/plan.json`, or the file `atrio.roadmapFile` names): its steps in order with its
   age ("as of 2026-12-17, 2 days ago"); a step reads "done per the board" only where its id or label names the same
@@ -99,7 +110,7 @@ refresh button and **?** for help.
   drawn only when a record dates something in them; otherwise one sentence says so.
   ![The Timeline as the queue on the sample project: a brief's lanes in progress with their state and date, then the backlog next in rank; the sample keeps no plan, so its forecast says none is given](docs/images/timeline-light.png)
 - **One tab per role.** Its gauge, its state file's in-flight lines and open checklist, its last messages (from its
-  transcript, on this machine only), its workers and reviewers, and the steps you sent it with their outcome.
+  transcript, on this machine only), its workers and reviewers, its compact-roleopt set, and the steps you sent it with their outcome.
 - **Board.** Three columns, **Backlog**, **In progress** and **Done**, each scrolling on its own, with a filter by
   id or words. Each column has its own order, kept when you come back: **Priority** (the sidebar's order, the
   default), **Newest created**, **Latest finished** (Done only), **Largest estimate** and **Most tokens used**. The
@@ -115,8 +126,11 @@ refresh button and **?** for help.
   `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
   in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
   that names no row is a card of its own. When the Backlog column is empty, it says why.
-- **The CEO page.** Every decision waiting on you in full, your next steps, the project's glossary, and a link to the
-  page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **The CEO page.** One sentence on what waits for you, then every decision in full (the board's list first, then
+  those a brief or a state file names) and your next steps, the lines the CTO marked done
+  after them, in sight; how things stand (the briefs in flight with their lanes finished, what is blocked,
+  the risks); the project's glossary, folded; and a link to the page the CTO keeps for you, on record in
+  `board/BOARD.md` or the CTO's state file.
 - **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this
   extension's GitHub issues. **Copy details for a report** copies the versions and the system only, never a path or
   a project's name.
@@ -133,17 +147,37 @@ does not exist.
 With more than one ATRIO project in the window (a multi-root workspace), the panel shows one, names it at the top
 of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); the choice is kept for the folder.
 
-## The reset buttons, and what is proven
+## compact-roleopt: the three steps
 
-| Button | Sends | Proven | Default |
+Each role has one set of three steps, in order. A step can be pressed only when the one before it is done, and a step
+is ticked only on a record, worked out again at every refresh, so the ticks are the same after a reload. You can start
+whenever you like. The panel sends nothing by itself: you confirm each step.
+
+| Step | Sends | Ticked when | If that cannot be read |
 |---|---|---|---|
-| Prepare to reset | The gauge's own notice (the short-step line on ATRIO 2.7) | Only text, which you send | On |
-| Save before reset | `/<role>-oldtonew` (from `.claude/roleopt.json`) | Only text, which you send; marked *recorded* when the gauge records the hand-over | On |
-| Safe reset | `/compact` | **Not proven** that a manual compaction fires the gauge's hooks as an automatic one does | Off: `atrio.experimental.safeReset` |
+| 1 Prepare to reset (after a yes-or-no box) | The gauge's own notice (the short-step line on ATRIO 2.7); a Team Lead's also asks it to start no new worker or reviewer | The window's transcript shows the notice and a turn of the role's ending after it (a usage-limit or API error line is not one), or the gauge gave its own notice. With only a hand-over on record it reads *Not needed* | With transcripts off or not found, or the notice older than what is read, the panel says so and takes your word: **It answered: confirm**. The tick reads *confirmed by you* |
+| 2 Save before reset | `/<role>-oldtonew` | The gauge records the hand-over, and git shows the role's state file committed and pushed | It says which is missing and what to ask the role. Where the file is committed and only the push cannot be checked (no remote, no upstream, a detached HEAD), you may **Confirm it yourself**; the tick reads *confirmed by you* |
+| 3 Compact (*not yet proven by hand*) | `/compact` | Never stays ticked: once the gauge records the compaction and the window's boot, the steps start again | *Not recorded* after 20 minutes, with what to look at |
 
-Safe reset is refused until the gauge shows the role's hand-over recorded, warns when the window still looks busy or
-has live sub-agents, and is marked *recorded* only when the gauge sees a pre-compact hook followed by a new session
-with the hand-over mark cleared. A resumed window starts a session too, so it is not counted.
+After your last box, and immediately before anything is copied, typed or opened, the panel reads the records again: if
+the step may no longer go, nothing is sent and it says why. Step 3 is locked while a compaction is running, or while a
+`/compact` you sent is not recorded yet. A done step 2 says how long ago the hand-over was; after 30 minutes, or once
+the role has worked since, step 3 advises saving again.
+
+Before steps 2 and 3 a notice opens, with **Wait** as the default, while a role has sub-agents running (it lists them),
+or a merge in the project's checkout is not finished, or the panel read no transcript and so cannot see whether any
+still run. The merge is read from git's own `MERGE_HEAD`, so only a merge stopped half-way in that checkout shows; a
+pull request merged elsewhere does not.
+
+The state file is the role's `state_file` in `.claude/roleopt.json`, else `board/state/<seat>.md` (a named Team Lead
+seat with its own file there uses that one). The panel only reads git: no fetch, no write, no push, so *pushed* means
+as this checkout last knew its upstream.
+
+A new cycle begins when a compaction is recorded, or when a new notice reaches the window after its hand-over. A notice
+you sent from the panel locks steps 2 and 3 again even where no transcript is read.
+
+**Not proven:** that a `/compact` you send by hand fires the gauge's hooks as the automatic one does. Watch the role
+after you send it.
 
 ## How text reaches a role window
 
@@ -169,14 +203,16 @@ until you paste it. The panel never presses Enter.
 CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has been
 run by hand on Linux against ATRIO's own board. At 0.4.0 (`12cfb2a`) that suite passes on all three. In 0.4.0 the
 unit test "no absolute path from the machine reaches the snapshot" failed on Linux and macOS: the snapshot held each
-sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed after 0.4.0 (see the
+sub-agent transcript's full path, and on Windows the test could not see it. Both are fixed in 0.4.1 (see the
 [changelog](CHANGELOG.md)); the 0.4.0 .vsix still has the path in its snapshot. No one has yet used it on a Mac
-with a signed-in Claude Code session. The Safe reset, the terminal
+with a signed-in Claude Code session. Compact (step 3), the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
-1. Get `atrio-vscode-0.4.0.vsix`. No download of it is published yet: check out the tag `v0.4.0` and run `npm ci`
-   and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's folder.
-2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.4.0.vsix`.
+1. Get `atrio-vscode-0.5.0.vsix` from the repository's
+   [GitHub releases page](https://github.com/ori-atary/atrio-vscode/releases). Or build it: check out the tag `v0.5.0`
+   and run `npm ci` and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's
+   folder.
+2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.5.0.vsix`.
    **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
    extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.
    No role is left to notice that the others stopped (ATRIO backlog item 110).
@@ -205,7 +241,6 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.heavyWorkAt` | 55 | Your line on each gauge that runs the earlier (ATRIO 2.6) gauge, in percent; a 2.7 seat uses the gauge's own named lines instead. From here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
 | `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
-| `atrio.experimental.safeReset` | off | Show Safe reset (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
 | `atrio.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |
 | `atrio.claudeCommand` | claude | The command the summary runs. On Windows, give the full path of `claude.exe`. |

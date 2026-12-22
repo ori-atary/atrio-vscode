@@ -131,6 +131,8 @@ export function makeMachine(opts: MachineOptions = {}): string {
     fs.writeFileSync(path.join(state, `${SID[k]}.json`), JSON.stringify(states[k], null, 1));
   }
 
+  // Lane E2's worker ended 15 minutes ago, or at midnight in the first minutes of a day: "Ended today" lists it at any hour.
+  const endedAgo = Math.min(15, (now - new Date(now).setHours(0, 0, 0, 0)) / 60_000);
   const proj = path.join(dir, 'projects', 'sample-project');
   fs.mkdirSync(proj, { recursive: true });
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
@@ -160,7 +162,7 @@ export function makeMachine(opts: MachineOptions = {}): string {
       line({ type: 'user', timestamp: at(27), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_old', content: 'done' }] } }) +
       line({ type: 'assistant', timestamp: at(26), isSidechain: true, message: { role: 'assistant', content: [{ type: 'text', text: 'a side line that must not show' }] } }) +
       // Lane E2's first worker ended: Claude Code's notification by its call and its own id, and its meta finished.
-      user('<task-notification> <task-id>g1</task-id> <tool-use-id>toolu_g1</tool-use-id> <status>completed</status> <summary>Agent "Lane E2 first build" finished</summary> </task-notification>', 15),
+      user('<task-notification> <task-id>g1</task-id> <tool-use-id>toolu_g1</tool-use-id> <status>completed</status> <summary>Agent "Lane E2 first build" finished</summary> </task-notification>', endedAgo),
   );
   const old = new Date(now - 10 * 60_000);
   for (const k of Object.values(SID)) {
@@ -182,9 +184,30 @@ export function makeMachine(opts: MachineOptions = {}): string {
   fs.utimesSync(path.join(subs, 'agent-r1.jsonl'), t, t);
   fs.writeFileSync(path.join(subs, 'agent-g1.jsonl'), user('Build lane E2 of brief demo-20261215-1.', 40, { isSidechain: true }));
   fs.writeFileSync(path.join(subs, 'agent-g1.meta.json'), JSON.stringify({ agentType: 'atrio-worker', description: 'Lane E2 first build', toolUseId: 'toolu_g1', requestShape: 'background', finished: true }));
-  const g = new Date(now - 15 * 60_000);
+  const g = new Date(now - endedAgo * 60_000);
   fs.utimesSync(path.join(subs, 'agent-g1.jsonl'), g, g);
   return dir;
+}
+
+/** A second Team Lead window, a made-up one: the same command as the plain Team Lead, and the newest gauge state. */
+export const OTHER = '44444444-aaaa-4bbb-8ccc-000000000004';
+
+export function secondTl(machine: string): void {
+  const dir = path.join(machine, 'roleopt-state');
+  const first = JSON.parse(fs.readFileSync(path.join(dir, `${SID.tl}.json`), 'utf8'));
+  fs.writeFileSync(path.join(dir, `${OTHER}.json`), JSON.stringify({ ...first, seat: 'tl-backend', pct: 31, fired: [] }));
+  // Older than the second window's, whatever the file system's clock made of writes so close together.
+  const before = new Date(Date.now() - 60_000);
+  for (const id of Object.values(SID)) {
+    fs.utimesSync(path.join(dir, `${id}.json`), before, before);
+  }
+}
+
+/** A seat file as the gauge writes it; a string goes in as it is, for a file that cannot be read. */
+export function seatFile(root: string, seat: string, content: object | string): void {
+  const dir = path.join(root, '.claude', 'atrio', 'seats');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${seat}.json`), typeof content === 'string' ? content : JSON.stringify(content));
 }
 
 // Removes the temporary folders. On Windows a file can stay locked for a moment after a watcher or a child

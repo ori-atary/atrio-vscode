@@ -3,18 +3,19 @@
 
 import * as path from 'path';
 import { readActivity } from './activity';
-import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
-import { isRecord, readJson, readText, str } from './fsutil';
+import { boardList, keepsDecisionsList, readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
+import { exists, isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
-import { worktrees } from './git';
+import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
-import { readSeats, Seat } from './seats';
+import { namedSessions, plainTlUnsure, readSeats, Seat } from './seats';
 import { readSubProjects, transcriptActivity } from './subprojects';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
+import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { GaugeReading, GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
 export interface SnapshotOptions {
@@ -49,11 +50,14 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now }), [], warnings, 'sub-projects');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
-  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
+  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows), [], warnings, 'needs');
+  const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
-  const ceoNext = await safe(() => readCeoNext(opts.root), [], warnings, 'next for the CEO');
+  const next = await safe(() => readCeoNext(opts.root, backlog.rows), [], warnings, 'next for the CEO');
+  const ceoBlocked = await safe(() => boardList(opts.root, /^Blocked\b/i), [], warnings, 'blocked list');
+  const ceoRisks = await safe(() => boardList(opts.root, /^Risks?\b/i), [], warnings, 'risks');
 
   let activity: Snapshot['activity'] = [];
   let activityNote: string | undefined;
@@ -132,6 +136,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     roles,
     subprojects,
     needs,
+    keepsList,
     glossary,
     briefs,
     backlog: backlog.items.slice(0, opts.backlogTop),
@@ -143,7 +148,9 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     timeline,
     guard: await readGuard(opts.root),
     ceoPage,
-    ceoNext,
+    ceoNext: next,
+    ceoBlocked,
+    ceoRisks,
     worktrees: wts,
     warnings,
   };
@@ -170,6 +177,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     }
   }
   const out: RoleView[] = [];
+  const merging = opts.trusted && (await mergeInFlight(opts.root));
   for (const { seat, kind } of order) {
     const skill = `${project.prefix}-${kind}`;
     const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
@@ -190,8 +198,10 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     };
     role.state = await readStateFile(opts.root, seat);
     let sessionId = role.sessionId;
-    if (!sessionId && !s) {
-      const g = await newestForRole(opts.machine.gaugeDir, skill);
+    // The newest window of the command, never one a seat file names; none for the plain Team Lead where it could be another's.
+    role.noWindow = seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
+    if (!sessionId && !s && !role.noWindow) {
+      const g = await newestForRole(opts.machine.gaugeDir, skill, namedSessions(seats));
       if (g) {
         sessionId = g.sessionId;
         role.sessionId = sessionId;
@@ -209,14 +219,31 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
         role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5, projectRoot: opts.root });
       }
     }
-    const a = activityOf(role, now, opts.workingSeconds ?? 90);
+    if (sessionId) {
+      // Git is asked only once a hand-over is on record: until then step 2 waits for that anyway.
+      if (role.gauge?.handedOff) {
+        role.stateCommit = await checkState(opts, spec.stateFile, seat, kind);
+      }
+      role.mergeInFlight = kind === 'tl' && merging ? true : undefined;
+    }
+    const a = activityOf(role, now, opts.workingSeconds ?? WORKING_SECONDS);
     role.activity = a.activity;
     role.gaugeNote = a.note;
-    role.status = a.status;
+    role.status = role.noWindow ?? a.status;
     role.statusSrc = a.src ?? role.statusSrc;
     out.push(role);
   }
   return out;
+}
+
+/**
+ * The seat's state file: the role's `state_file` in .claude/roleopt.json, else board/state/<seat>.md. A named Team
+ * Lead seat (tl-<name>) with a file of its own under board/state is read by that one, not by the plain seat's.
+ */
+async function checkState(opts: SnapshotOptions, named: string | undefined, seat: string, kind: RoleKind): Promise<RoleView['stateCommit']> {
+  const own = `board/state/${seat}.md`;
+  const file = named && !(seat !== kind && (await exists(path.join(opts.root, 'board', 'state', `${seat}.md`)))) ? named : own;
+  return opts.trusted ? stateCommit(opts.root, file) : { file, status: 'untrusted' };
 }
 
 export function activityOf(role: RoleView, now: number, workingSeconds: number): Activity {
@@ -281,7 +308,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
     const m = lastMove(to);
     return m ? ` at ${whenText(m.at, now)}` : '';
   };
-  const active = !!(t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000);
+  const active = writingNow(t, now, workingSeconds);
   const byTranscript = (note?: string): Activity => {
     const r = fromRecord();
     return { activity: transcriptActivity(t, now, workingSeconds), status: r.status, src: r.src, note };
