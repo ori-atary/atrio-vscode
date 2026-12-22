@@ -1057,7 +1057,7 @@ function plural(n, w) {
 // ---------------------------------------------------------------------------------------------------------------
 // Help
 
-/** As the README's Install section says it. */
+/** As the README's Known limits section says it. */
 const PLATFORM_LINE = 'CI runs the panel\'s full suite on Windows, Linux and macOS in a real VS Code, and it has been run by hand on Linux against ATRIO\'s own board. No one has yet used it on a Mac with a signed-in Claude Code session.';
 
 const FAQ = [

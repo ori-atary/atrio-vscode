@@ -1,7 +1,7 @@
 # The panel in detail
 
-Every view, step and setting of ATRIO for VS Code, and where each item is read from. For what the panel is and how to
-install it, see the [README](../README.md).
+Every view, step and setting of ATRIO for VS Code. For what the panel is and how to install it, see the
+[README](../README.md); for where each item is read from, file by file, see [the data sources](data-sources.md).
 
 ## What it shows
 
@@ -130,7 +130,8 @@ refresh button and **?** for help.
 
 ![A role's tab next to the sidebar: its gauge, its buttons, its last messages and its state file](images/role-cto-dark.png)
 
-The pictures show a sample project, not a real organisation.
+The pictures show a sample project, not a real organisation. The one of the role's tab is from an earlier version: its
+buttons are now compact-roleopt.
 
 **The status bar** shows each role's gauge and the role guard's state; click it to open the panel. With more than one
 Team Lead it also says how many are at work, and of how many that is not known (**1 of 3 TLs at work, 1 not known**); a sub-project's Team Lead has no entry of its own
@@ -241,8 +242,7 @@ into no terminal and makes no model call.
 
 ## How it is tested
 
-CI reads a
-fresh checkout of ATRIO main every day with the panel's own readers (`tools/check-atrio.js`) and fails when a format
+CI reads a fresh checkout of ATRIO main every day with the panel's own readers (`tools/check-atrio.js`) and fails when a format
 it depends on changes.
 
 The unit tests read fixtures that copy the real board formats. The host tests run the extension against a stand-in

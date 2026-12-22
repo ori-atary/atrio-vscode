@@ -6,8 +6,9 @@ Experimental, version 0.6.0. Not on the Marketplace: [install the `.vsix` by han
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
-[ATRIO](https://github.com/ori-atary/atrio) gives Claude Code a persistent CTO, Architect and Team Lead, with you as the
-CEO. This panel reads the records they keep and shows them in one place. It works with ATRIO 2.7 and 2.6.
+[ATRIO](https://github.com/ori-atary/atrio) runs Claude Code as three standing roles, a CTO, an Architect and a Team
+Lead, with you as the CEO. They keep their records in your project; this panel shows them in one place. It works with
+ATRIO 2.7 and 2.6.
 
 ## What you get
 
@@ -17,11 +18,8 @@ CEO. This panel reads the records they keep and shows them in one place. It work
 - **Tabs with the full picture:** an activity map, a timeline, a board, a CEO page and one page per role.
 - **compact-roleopt:** three guided steps to save a role's knowledge and compact its window.
 
-Every item links to the file and line it came from.
-
-![A role's tab next to the sidebar: its gauge, its buttons, its last messages and its state file](docs/images/role-cto-dark.png)
-
-The pictures show a sample project. [The guide](docs/guide.md) explains every view, step and setting.
+Items name the record they came from, and most open it at its line. The picture above shows a sample project.
+[The guide](docs/guide.md) explains every view, step and setting.
 
 ## What it never does
 
@@ -30,23 +28,28 @@ The pictures show a sample project. [The guide](docs/guide.md) explains every vi
 - **It sends nothing off your machine,** except an optional summary through your own Claude Code, off by default and
   confirmed each time.
 
-It does read outside the project folder: the gauge's state, Claude Code's transcripts on this machine, and the folders of
-sub-projects your board names. The setting `atrio.readTranscripts` turns the last two off.
+It does read outside the project folder: how full each role's context is, as ATRIO's gauge records it; the roles' Claude
+Code transcripts; and, for sub-projects your board names, the Team Lead's state file, agent definitions and transcripts.
+Turning off `atrio.readTranscripts` (on by default) stops the last two.
 
 ## Install
 
+You need VS Code 1.94 or later, and a project already set up with [ATRIO](https://github.com/ori-atary/atrio).
+
 1. Download `atrio-vscode-0.6.0.vsix` from the [releases page](https://github.com/ori-atary/atrio-vscode/releases).
 2. In VS Code, open **Extensions**, then the `...` menu, **Install from VSIX...**, and pick the file.
-3. Open your ATRIO project: the folder that holds `.claude` and `board`. Trust it if VS Code asks. Without trust the
-   panel shows the records only.
+3. Open your ATRIO project: the folder that holds `.claude` and `board`. Trust it if VS Code asks: without
+   trust the panel runs no git, reads no transcripts and types into no terminal.
+4. Click the ATRIO icon in the activity bar.
 
 > **Install from a window with no role panels open, or after the roles have saved.** Installing can reload the window,
 > and a reload ends every Claude Code panel in it.
 
 ## Known limits
 
-- CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable. No one has yet used
-  it on a Mac with a signed-in Claude Code session.
+- CI runs the full suite on Windows, Linux and macOS in a real VS Code, 1.94 and the current stable, and it has
+  been run by hand on Linux against ATRIO's own board. No one has yet used it on a Mac with a signed-in Claude Code
+  session.
 - Not yet tried against a live role: the Compact step, typing into a role's terminal, and opening a Claude Code tab.
 - It shows one project and about five days. Portfolio views and long-range planning are out of scope.
 
