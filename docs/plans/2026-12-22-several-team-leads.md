@@ -154,3 +154,11 @@ in ATRIO v2.8, not 2.8.1.
 
 **Held back:** the activity map (part C), lines to the Architect, any answer sent to a Team Lead other than through today's path,
 and the speed of `isReport`.
+
+## Filed after part B's review
+
+- A Team Lead whose command is typed by mistake in another's window, before that one's own, is listed as "the same window" and not
+  counted, though its own window is still there. Search again for it, leaving that session out.
+- A title such as "fixes after fresh review" counts as a review. No real title seen does this.
+- On the map, a Team Lead's reading and state can run past the node's box. This is older than part B.
+- The comparison for one Team Lead does not cover the 2.7 gauge, a project with no seats, or what a press sends.

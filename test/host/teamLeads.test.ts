@@ -257,4 +257,29 @@ suite('several Team Leads', function () {
     }
     host.trusted = true;
   });
+
+  test('a doubt about its window stands beside its own line, in the sidebar and on its tab', () => {
+    const changed = JSON.parse(JSON.stringify(data)) as { teamLeads: { seat: string; status: string; sub: { doubt?: string } }[] };
+    const lead = changed.teamLeads.find((r) => r.seat === tool.seat);
+    assert.ok(lead);
+    lead.status = 'Its own latest line.';
+    lead.sub.doubt = 'Another window is active in this folder.';
+    for (const [script, tab] of [['sidebar.js', undefined], ['main.js', `role:${tool.seat}`]] as const) {
+      const text = draw(script, { type: 'data', data: changed, tab }).doc.body.textContent ?? '';
+      assert.ok(text.includes(lead.status) && text.includes(lead.sub.doubt), script);
+    }
+  });
+
+  test('a state file with none of the sections the panel reads says so on the tab', () => {
+    const said = 'Nothing was read from it under Work in flight, Messages not yet handled or Open checklist.';
+    const text = (state: object) => {
+      const changed = JSON.parse(JSON.stringify(data)) as { teamLeads: { seat: string; state?: object }[] };
+      const lead = changed.teamLeads.find((r) => r.seat === tool.seat);
+      assert.ok(lead);
+      lead.state = { file: tool.state?.file, inFlight: [], received: [], openChecklist: [], ...state };
+      return draw('main.js', { type: 'data', data: changed, tab: `role:${tool.seat}` }).doc.body.textContent ?? '';
+    };
+    assert.ok(text({}).includes(said));
+    assert.ok(!text({ openChecklist: [{ text: 'one thing', line: 3 }] }).includes(said));
+  });
 });

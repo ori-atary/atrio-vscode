@@ -182,3 +182,13 @@ What is filed is at the end of `docs/plans/2026-12-22-ceo-page-fix-round.md`.
 | `082a5a4` | PASS-WITH-MINORS |
 
 What is filed is at the end of `docs/plans/2026-12-22-several-team-leads.md`.
+
+## Reviews of the screens for several Team Leads
+
+| Head | Verdict |
+|---|---|
+| `9426bf3` | FAIL, by reading (a sub-agent's definition linked to the wrong project's file; the count said that none was at work when nothing had been read) |
+| `ae11d02` | PASS-WITH-MINORS, by reading |
+| `cd453fc` | PASS-WITH-MINORS, run on Windows: 19 of 20 faults put in on purpose were caught, and the last has a test now |
+
+What is filed is at the end of `docs/plans/2026-12-22-several-team-leads.md`.

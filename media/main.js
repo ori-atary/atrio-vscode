@@ -745,6 +745,10 @@ function leadPage(page, r) {
   right.appendChild(h('div', { class: 'note' }, 'Named on the board: ', srcLink(r.sub.rowSrc)));
   if (r.state) {
     stateSection(right, r);
+    const st = r.state;
+    if (!st.lastEvent && !st.inFlight.length && !st.received.length && !st.openChecklist.length) {
+      right.appendChild(h('p', { class: 'note' }, 'Nothing was read from it under Work in flight, Messages not yet handled or Open checklist.'));
+    }
   } else if (r.sub.folder === 'found') {
     right.appendChild(h('p', { class: 'note' }, 'No state file at board/state/tl.md in its repository.'));
   }
