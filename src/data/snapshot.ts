@@ -48,7 +48,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
-  const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now }), [], warnings, 'sub-projects');
+  const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now, warnings }), [], warnings, 'sub-projects');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows), [], warnings, 'needs');
   const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');

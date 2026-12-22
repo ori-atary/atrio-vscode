@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildSnapshot } from '../../src/data/snapshot';
-import { COMMAND_HEAD_BYTES, COMMAND_TAIL_BYTES, commandsIn, contextIn, folderSlug, parseSubProjects, plainRepository, readSubProjects, searchWindows, slugMatches, windowCache, withoutPaths } from '../../src/data/subprojects';
+import { COMMAND_HEAD_BYTES, commandsIn, contextIn, folderSlug, parseSubProjects, plainRepository, readSubProjects, searchWindows, slugMatches, windowCache, withoutPaths } from '../../src/data/subprojects';
 import { NOW, SUB_SID, cleanup, commandLine, makeMachine, makeOrg, tmp, writeSession } from '../helpers';
 
 const TABLE = `# Board
@@ -118,24 +118,48 @@ suite('sub-projects: the window', () => {
     assert.strictEqual(windowCache.headReads, 3);
   });
 
-  test('a command typed after the head is found near the end of a session written lately, and kept', async () => {
-    const big = writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(folder, '/clear', 200), 'x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 50)]);
-    assert.strictEqual((await find())?.sessionId, 'aaaaaaaa-1');
-    const read = windowCache.tailBytes;
-    await find();
-    assert.strictEqual(windowCache.tailBytes, read, 'nothing new, nothing read');
-    // The command scrolls out of the end: what was seen is kept, and only the new bytes are read.
-    const more = `${'y'.repeat(COMMAND_TAIL_BYTES)}\n`;
-    fs.appendFileSync(big, more);
-    const t = new Date(NOW - 60_000);
-    fs.utimesSync(big, t, t);
-    assert.strictEqual((await find())?.sessionId, 'aaaaaaaa-1');
-    assert.strictEqual(windowCache.tailBytes, read + COMMAND_TAIL_BYTES);
-    // A session not written lately has only its start read.
-    windowCache.reset();
-    writeSession(dir, folder, 'aaaaaaaa-1', ['x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 3000)], 3000);
+  test('a command past the part read is not looked for, however lately the session was written', async () => {
+    writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(folder, '/clear', 200), 'x'.repeat(COMMAND_HEAD_BYTES), commandLine(folder, '/tool-tl', 50)]);
     assert.strictEqual(await find(), undefined);
-    assert.strictEqual(windowCache.tailBytes, 0);
+  });
+
+  test('only an active session of this very folder counts as another window at work here', async () => {
+    const twin = folder.replace(/sample-tool$/, 'sample_tool');
+    writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(twin, '/other', 5)], 5);
+    assert.strictEqual((await searchWindows(dir, folder, '/tool-tl', NOW)).otherActive, false);
+  });
+
+  test('a session last written before the best command was typed is not read', async () => {
+    writeSession(dir, folder, 'aaaaaaaa-1', [commandLine(folder, '/tool-tl', 20)], 10);
+    writeSession(dir, folder, 'bbbbbbbb-2', [commandLine(folder, '/tool-tl', 300)], 100);
+    assert.strictEqual((await find())?.sessionId, 'aaaaaaaa-1');
+    assert.strictEqual(windowCache.headReads, 1);
+  });
+
+  test('every session of the folder is searched, not only the few written last', async () => {
+    for (let i = 1; i <= 6; i++) {
+      writeSession(dir, folder, `aaaaaaaa-${i}`, [commandLine(folder, '/other', 40 + i)], 40 + i);
+    }
+    writeSession(dir, folder, 'bbbbbbbb-7', [commandLine(folder, '/tool-tl', 100)], 90);
+    assert.strictEqual((await find())?.sessionId, 'bbbbbbbb-7');
+  });
+
+  test('a first line cut in the middle is passed over', () => {
+    const whole = JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 7 } } });
+    const cut = '_tokens":900}},"usage":{"input_tokens":900}}';
+    assert.strictEqual(contextIn([cut, whole].join('\n'))?.tokens, 7);
+    assert.strictEqual(contextIn([cut, JSON.stringify({ type: 'user' })].join('\n')), undefined);
+  });
+
+  test('a folder known here is cut, whatever its root', () => {
+    assert.strictEqual(withoutPaths('see /projects/org/sample-tool/src/notes.md now', ['/projects/org/sample-tool']), 'see notes.md now');
+  });
+
+  test('a long dotted word does not slow the search for web addresses', () => {
+    const word = 'a.'.repeat(40_000);
+    const before = Date.now();
+    assert.strictEqual(withoutPaths(word, []), word);
+    assert.ok(Date.now() - before < 1000, `took ${Date.now() - before} ms`);
   });
 
   test('a path with spaces in quotes, a file address and other roots are cut; ordinary text is left', () => {
@@ -175,7 +199,7 @@ suite('sub-projects: the rows as read', () => {
 
   const board = (...rows: [string, string][]) =>
     fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `## Sub-projects\n\n| Sub-project | Repository | TL command |\n|---|---|---|\n${rows.map(([r, c]) => `| n | ${r} | ${c} |`).join('\n')}\n`);
-  const read = (now = NOW) => readSubProjects({ root, claudeDir: dir, now, trusted: true, readTranscripts: true });
+  const read = (now = NOW, more: { outside?: string[]; warnings?: string[] } = {}) => readSubProjects({ root, claudeDir: dir, now, trusted: true, readTranscripts: true, ...more });
   const sibling = (name: string) => {
     const f = path.join(parent, name);
     fs.mkdirSync(f);
@@ -254,9 +278,77 @@ suite('sub-projects: the rows as read', () => {
     board(['sample-tool', '/a-tl']);
     assert.match((await read())[0].window.why, /^No window was found\. There is no session/);
     writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/other', 300)], 300);
-    assert.match((await read())[0].window.why, /^No window was found\. Searched the first 256 KB of 1 session /);
+    assert.match((await read())[0].window.why, /^No window was found: \/a-tl was not found in the part that was read, the first 256 KB of 1 session /);
     writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/other', 5)], 5);
-    assert.match((await read())[0].status, /^A window is active in this folder, but it was not started with \/a-tl\. Searched/);
+    assert.match((await read())[0].status, /^A window is active in this folder: \/a-tl was not found in the part that was read/);
+  });
+
+  test('a quiet window with a later one beside it is not passed off as the live one', async () => {
+    const f = sibling('sample-tool');
+    board(['sample-tool', '/a-tl']);
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(180)], 180);
+    const alone = (await read())[0];
+    assert.deepStrictEqual([alone.status, alone.window.why.includes('not known whose')], ['Reviewing.', false]);
+    assert.match(alone.window.why, /in which \/a-tl was found, the one where it is latest\.$/);
+    // Another folder's session that shares the slug is not this folder's.
+    writeSession(dir, f, 'cccccccc-3', [commandLine(f.replace(/sample-tool$/, 'sample_tool'), '/other', 5)], 5);
+    assert.strictEqual((await read())[0].status, 'Reviewing.');
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/clear', 100)], 100);
+    const [written] = await read();
+    assert.strictEqual(written.status, 'Another window of this folder was written after this one, and it is not known whose.');
+    assert.ok(written.window.why.endsWith(written.status));
+    assert.strictEqual(written.statusSrc, undefined);
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/clear', 100)], 2);
+    const [active] = await read();
+    assert.strictEqual(active.status, 'Another window is active in this folder, and it is not known whose.');
+    assert.ok(active.window.why.endsWith(active.status));
+    // A window written a moment ago is not doubted for another written after it.
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(10)], 10);
+    assert.strictEqual((await read())[0].status, 'Reviewing.');
+  });
+
+  test('the window\'s messages are not kept, only its latest line', async () => {
+    const f = sibling('sample-tool');
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 50), say(30, 5, [{ type: 'text', text: 'First line.\n\nA second paragraph nobody keeps.' }])]);
+    board(['sample-tool', '/a-tl']);
+    const [p] = await read();
+    assert.deepStrictEqual([p.transcript?.found, p.transcript?.messages, p.status], [true, [], 'First line.']);
+    assert.doesNotMatch(JSON.stringify(p), /nobody keeps/);
+  });
+
+  test('one window, one row: the project\'s own folder is refused, and a repeated row says so', async () => {
+    const f = sibling('sample-tool');
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 50), say(40)]);
+    writeSession(dir, root, 'bbbbbbbb-2', [commandLine(root, '/a-tl', 50), say(40)]);
+    board(['sample-hub', '/a-tl'], ['sample-tool', '/a-tl'], ['sample-tool', '/a-tl'], ['sample-tool', '/b-tl']);
+    const [own, first, again, other] = await read();
+    assert.deepStrictEqual([own.folder, own.window.found, own.transcript], ['the project\'s own folder', false, undefined]);
+    assert.match(own.status, /own folder/);
+    assert.strictEqual(first.window.found, true);
+    assert.deepStrictEqual([again.window.found, again.context, again.transcript], [false, undefined, undefined]);
+    assert.strictEqual(again.status, 'The same window as the row "n": the same folder and command.');
+    assert.doesNotMatch(other.status, /same window/);
+  });
+
+  test('a row that cannot be read does not take the others with it', async () => {
+    for (const name of ['sample-bad', 'sample-tool']) {
+      const f = sibling(name);
+      fs.mkdirSync(path.join(f, 'board', 'state'), { recursive: true });
+      fs.writeFileSync(path.join(f, 'board', 'state', 'tl.md'), 'Last event covered: built.\n');
+    }
+    board(['sample-bad', '/a-tl'], ['sample-tool', '/a-tl']);
+    const outside: string[] = [];
+    outside.push = (file: string) => {
+      if (file.includes('sample-bad')) {
+        throw new Error(`cannot open '${file}'`);
+      }
+      return Array.prototype.push.call(outside, file);
+    };
+    const warnings: string[] = [];
+    const [bad, tool] = await read(NOW, { outside, warnings });
+    assert.deepStrictEqual([bad.folder, bad.status], ['not read', 'This row could not be read.']);
+    assert.strictEqual(tool.status, 'built.');
+    assert.deepStrictEqual(warnings, ['The sub-project "n" could not be read: cannot open \'tl.md\'']);
   });
 
   test('the context follows the file as it grows', async () => {
@@ -296,6 +388,7 @@ suite('sub-projects: the snapshot', () => {
     assert.deepStrictEqual(tool.transcript?.endedToday?.map((a) => a.title), ['Review the parser']);
     assert.strictEqual(tool.context?.tokens, 1234);
     assert.strictEqual(tool.status, 'The parser is being built in notes.md.');
+    assert.deepStrictEqual(tool.transcript?.messages, []);
     assert.strictEqual(tool.state?.file, '../sample-tool/board/state/tl.md');
     assert.deepStrictEqual([docs.folder, docs.window.found, docs.activity], ['found', false, undefined]);
     assert.match(docs.status, /No window was found/);

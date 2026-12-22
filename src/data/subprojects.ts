@@ -17,10 +17,6 @@ import { Source, SubProject, TranscriptView } from './types';
 
 /** A session that was started with a command names it within this much of the file's start. */
 export const COMMAND_HEAD_BYTES = 256 * 1024;
-/** And, typed later, within this much of its end, for the sessions written lately. */
-export const COMMAND_TAIL_BYTES = 512 * 1024;
-const TAIL_HOURS = 24;
-const TAIL_SESSIONS = 5;
 /** A session written within this is an active window; an idle one quiet longer says when it last wrote. */
 export const QUIET_MINUTES = 30;
 const MAX_ROWS = 20;
@@ -202,21 +198,16 @@ function scan(text: string): Scan {
   return { commands: commandsIn(text), cwd };
 }
 
-// A transcript only grows, so its head is read once it is whole, and again only while it is shorter than that; of its
-// end, only the bytes added since the last look.
+// A transcript only grows, so its head is read once it is whole, and again only while it is shorter than that.
 const heads = new Map<string, Scan & { size: number }>();
-const tails = new Map<string, Scan & { offset: number }>();
 
-/** For tests: forget what was read; `headReads` and `tailBytes` count the reading. */
+/** For tests: forget what was read; `headReads` counts the reading. */
 export const windowCache = {
   headReads: 0,
-  tailBytes: 0,
   reset(): void {
     heads.clear();
-    tails.clear();
     contexts.clear();
     this.headReads = 0;
-    this.tailBytes = 0;
   },
 };
 
@@ -248,54 +239,31 @@ async function headScan(file: string, size: number): Promise<Scan> {
   }
 }
 
-/** The commands near a file's end. What was seen once is kept, though it has since scrolled out of the end. */
-async function tailScan(file: string, size: number): Promise<Scan> {
-  let had = tails.get(file);
-  if (had && size < had.offset) {
-    had = undefined;
-  }
-  const start = Math.max(had?.offset ?? 0, size - COMMAND_TAIL_BYTES);
-  if (start >= size) {
-    return had ?? { commands: [] };
-  }
-  try {
-    const buf = await readRange(file, start, size - start);
-    windowCache.tailBytes += buf.length;
-    // A line still being written is left for the next look; one cut at the start is dropped.
-    const taken = buf.lastIndexOf(0x0a) + 1;
-    let text = buf.subarray(0, taken).toString('utf8');
-    if (start > 0 && start !== had?.offset) {
-      text = text.slice(text.indexOf('\n') + 1);
-    }
-    const found = scan(text);
-    const next = { commands: [...(had?.commands ?? []), ...found.commands], cwd: had?.cwd ?? found.cwd, offset: start + taken };
-    tails.set(file, next);
-    return next;
-  } catch {
-    return had ?? { commands: [] };
-  }
-}
-
 export interface SessionWindow {
   sessionId: string;
   file: string;
   /** When its command was typed. */
   startedAt: number;
+  /** When it was last written. */
+  writtenAt: number;
 }
 
 export interface Search {
   window?: SessionWindow;
-  /** How many sessions of the folder's name had their start read, and how many their end too. */
+  /** How many sessions of the folder's name had their start read. */
   starts: number;
-  ends: number;
   /** A session that ran in this folder was written lately, and it was not found to hold the command. */
   otherActive: boolean;
+  /**
+   * The window is quiet and another session that ran in this folder was written after it: 'active' when that one was
+   * written lately. Which of the two is the Team Lead's is then not known.
+   */
+  newer?: 'active' | 'written';
 }
 
 /**
  * The window of a folder's Team Lead: of the sessions that ran in exactly this folder and in which the command was
- * typed, the one where it was typed latest. The command is looked for at a session's start, and near the end of the
- * sessions written lately.
+ * found, the one where it is latest. The command is looked for at a session's start only.
  */
 export async function searchWindows(claudeDir: string, folder: string, command: string, now: number): Promise<Search> {
   const real = await fs.promises.realpath(folder).catch(() => folder);
@@ -320,31 +288,36 @@ export async function searchWindows(claudeDir: string, folder: string, command: 
       }
     }
   }
-  const out: Search = { starts: 0, ends: 0, otherActive: false };
+  const out: Search = { starts: 0, otherActive: false };
+  const here: { file: string; mtimeMs: number }[] = [];
   // Last written first: a file last written before the best so far cannot hold a later command.
-  for (const [i, f] of files.sort((a, b) => b.mtimeMs - a.mtimeMs).entries()) {
+  for (const f of files.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
     if (out.window && f.mtimeMs < out.window.startedAt) {
       break;
     }
     const head = await headScan(f.file, f.size);
     out.starts++;
-    let tail: Scan = { commands: [] };
-    if (i < TAIL_SESSIONS && f.size > COMMAND_HEAD_BYTES && now - f.mtimeMs < TAIL_HOURS * 3600_000) {
-      tail = await tailScan(f.file, f.size);
-      out.ends++;
+    const hits = head.commands.filter((c) => c.name === command && inFolder(c.cwd));
+    const ranHere = hits.length > 0 || (!!head.cwd && inFolder(head.cwd));
+    if (ranHere) {
+      here.push(f);
     }
-    const hits = [...head.commands, ...tail.commands].filter((c) => c.name === command && inFolder(c.cwd));
     if (!hits.length) {
-      const cwd = head.cwd ?? tail.cwd;
-      if (now - f.mtimeMs < QUIET_MINUTES * 60_000 && cwd && inFolder(cwd)) {
+      if (now - f.mtimeMs < QUIET_MINUTES * 60_000 && ranHere) {
         out.otherActive = true;
       }
       continue;
     }
     const startedAt = Math.max(...hits.map((c) => c.at ?? f.mtimeMs));
     if (!out.window || startedAt > out.window.startedAt) {
-      out.window = { sessionId: f.sessionId, file: f.file, startedAt };
+      out.window = { sessionId: f.sessionId, file: f.file, startedAt, writtenAt: f.mtimeMs };
     }
+  }
+  const chosen = out.window;
+  if (chosen && now - chosen.writtenAt >= QUIET_MINUTES * 60_000) {
+    // Sessions written after the chosen one are all read before the loop can stop.
+    const later = Math.max(0, ...here.filter((f) => f.file !== chosen.file && f.mtimeMs > chosen.writtenAt).map((f) => f.mtimeMs));
+    out.newer = later ? (now - later < QUIET_MINUTES * 60_000 ? 'active' : 'written') : undefined;
   }
   return out;
 }
@@ -352,11 +325,11 @@ export async function searchWindows(claudeDir: string, folder: string, command: 
 /** What to say when no window was found: what was searched, and whether another window is at work there. */
 function notFound(s: Search, command: string): string {
   const kb = (n: number) => `${n / 1024} KB`;
-  const searched = s.starts
-    ? `Searched the first ${kb(COMMAND_HEAD_BYTES)} of ${s.starts} session${s.starts === 1 ? '' : 's'} of this folder on this machine${s.ends ? `, and the last ${kb(COMMAND_TAIL_BYTES)} of ${s.ends} written in the last ${TAIL_HOURS} hours` : ''}.`
-    : 'There is no session of this folder on this machine.';
-  const first = s.otherActive ? `A window is active in this folder, but it was not started with ${command}.` : 'No window was found.';
-  return `${first} ${searched}`;
+  if (!s.starts) {
+    return 'No window was found. There is no session of this folder on this machine.';
+  }
+  const first = s.otherActive ? 'A window is active in this folder' : 'No window was found';
+  return `${first}: ${command} was not found in the part that was read, the first ${kb(COMMAND_HEAD_BYTES)} of ${s.starts} session${s.starts === 1 ? '' : 's'} of this folder on this machine.`;
 }
 
 type Context = { tokens: number; at?: number } | undefined;
@@ -423,7 +396,8 @@ export function transcriptActivity(t: TranscriptView | undefined, now: number, w
 const FILE_ADDRESS = /\bfile:\/{1,3}[^\s'"`<>)]+/gi;
 const QUOTED_PATH = /(["'`])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\/(?:tmp|home|Users|Volumes|workspace|mnt|var|private|srv|opt|etc|usr|root|data|[a-z])\/)[^"'`\n]*)\1/g;
 const MORE_ROOTS = /(?<![\w.\-/])\/(?:data|[a-z])\/[^\s'"`<>|,;)]+/g;
-const WEB_ADDRESS = /(\b(?!file:)[A-Za-z][A-Za-z0-9+.-]+:\/\/[^\s'"`<>)]+)/i;
+// The scheme's length has a limit, so a long dotted word is not searched again from each of its parts.
+const WEB_ADDRESS = /(\b(?!file:)[A-Za-z][A-Za-z0-9+.-]{1,30}:\/\/[^\s'"`<>)]+)/i;
 
 const lastPart = (p: string) => p.split(/[\\/]+/).filter(Boolean).pop() ?? '';
 /** The last part, keeping a full stop or colon that closed the sentence. */
@@ -468,6 +442,8 @@ export interface SubProjectOptions {
   subAgentActiveMinutes?: number;
   /** Filled with the files outside the folder that were read, for the model's quick look; never shown. */
   outside?: string[];
+  /** Filled with a line for each row that could not be read. */
+  warnings?: string[];
 }
 
 /** The sub-projects of the board's table, each with what this machine shows of its Team Lead. */
@@ -475,17 +451,34 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
   const text = await readText(path.join(opts.root, 'board', 'BOARD.md'));
   const rows = text === null ? [] : parseSubProjects(text);
   const out: SubProject[] = [];
+  // The folder and command of each row so far, with the name of the first row that gave them: one window, one row.
+  const seen = new Map<string, string>();
   for (const row of rows) {
-    out.push(await readOne(opts, row));
+    const key = row.repository && row.command ? `${fold(row.repository)} ${row.command}` : undefined;
+    const sameAs = key ? seen.get(key) : undefined;
+    if (key && sameAs === undefined) {
+      seen.set(key, row.name);
+    }
+    try {
+      out.push(await readOne(opts, row, sameAs));
+    } catch (e) {
+      const folders = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
+      const why = 'This row could not be read.';
+      out.push(withoutPaths({ name: row.name, repository: row.repository, command: row.command, src: row.src, folder: 'not read' as const, window: { found: false, why }, status: why }, folders));
+      opts.warnings?.push(withoutPaths(`The sub-project "${row.name}" could not be read: ${(e as Error).message}`, folders));
+    }
   }
   return out;
 }
 
-async function readOne(opts: SubProjectOptions, row: SubProjectRow): Promise<SubProject> {
+async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: string): Promise<SubProject> {
   const base = { name: row.name, repository: row.repository, command: row.command, src: row.src };
   const none = (folder: SubProject['folder'], why: string): SubProject => withoutPaths({ ...base, folder, window: { found: false, why }, status: why }, [path.resolve(opts.root)]);
   if (!row.repository) {
     return none('no repository named', row.badRepository ? 'The table\'s repository is not a plain folder name.' : 'The table names no repository.');
+  }
+  if (fold(row.repository) === fold(path.basename(path.resolve(opts.root)))) {
+    return none('the project\'s own folder', 'The row names the project\'s own folder, whose windows are the project\'s roles, so it is not read as a sub-project.');
   }
   if (!opts.trusted || !opts.readTranscripts) {
     return none('not read', !opts.trusted ? 'This folder is not trusted, so nothing outside the project is read.' : 'Reading transcripts is off, so nothing outside the project is read.');
@@ -499,6 +492,9 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow): Promise<Sub
     return (await statOrNull(path.join(opts.root, '.git')))?.isFile()
       ? none('not found beside this folder', 'Not found beside this folder, which is a worktree; it may be beside the main checkout.')
       : none('not on this machine', 'There is no folder of this name beside the project on this machine.');
+  }
+  if (sameAs !== undefined) {
+    return none('found', `The same window as the row "${sameAs}": the same folder and command.`);
   }
 
   const state = (await liesInside(folder, path.join(folder, 'board', 'state', 'tl.md'))) ? await readStateFile(folder, 'tl') : undefined;
@@ -529,6 +525,13 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow): Promise<Sub
   const latest = last ? { status: firstSentence(last.text, 140), statusSrc: { file: 'transcript (this machine)' } as Source } : fromState;
   const activity = transcriptActivity(transcript, opts.now, opts.workingSeconds ?? 90);
   const lastWrite = transcript.lastActivity;
+  // An older window is not passed off as the live one: its latest line gives way to the warning.
+  const doubt =
+    search?.newer === 'active'
+      ? 'Another window is active in this folder, and it is not known whose.'
+      : search?.newer === 'written'
+        ? 'Another window of this folder was written after this one, and it is not known whose.'
+        : undefined;
   return withoutPaths(
     {
       ...base,
@@ -536,16 +539,17 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow): Promise<Sub
       window: {
         found: true,
         inferred: true,
-        why: `Inferred: of the sessions of this folder in which ${row.command} was typed, the one where it was typed latest.`,
+        why: `Inferred: of the sessions of this folder in which ${row.command} was found, the one where it is latest.${doubt ? ` ${doubt}` : ''}`,
         sessionId: window.sessionId,
         startedAt: window.startedAt,
       },
       activity,
       activityNote: activity === 'idle' && lastWrite && opts.now - lastWrite >= QUIET_MINUTES * 60_000 ? `last seen ${agoText(lastWrite, opts.now)}` : undefined,
-      status: latest?.status ?? 'No record of its current work.',
-      statusSrc: latest?.statusSrc,
+      status: doubt ?? latest?.status ?? 'No record of its current work.',
+      statusSrc: doubt ? undefined : latest?.statusSrc,
       context: await readContext(window.file),
-      transcript,
+      // The snapshot is also the extension's API: the window's messages do not go into it.
+      transcript: { ...transcript, messages: [] },
       state,
     },
     hidden,

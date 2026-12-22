@@ -287,9 +287,10 @@ export interface SubProject {
   /**
    * 'not read': an untrusted folder, or transcripts off, so nothing outside the project was looked at. 'a link, not
    * read': the folder of that name is a link to another place. 'not found beside this folder': the open project is a
-   * worktree, so the folder may well be beside the main checkout.
+   * worktree, so the folder may well be beside the main checkout. 'the project\'s own folder': the row names the open
+   * project itself. 'not read' also stands for a row that could not be read, with a warning.
    */
-  folder: 'found' | 'not on this machine' | 'not found beside this folder' | 'a link, not read' | 'not read' | 'no repository named';
+  folder: 'found' | 'not on this machine' | 'not found beside this folder' | 'a link, not read' | 'not read' | 'no repository named' | 'the project\'s own folder';
   window: SubProjectWindow;
   /** Only with a window. */
   activity?: 'working' | 'supervising' | 'idle';
@@ -300,6 +301,7 @@ export interface SubProject {
   statusSrc?: Source;
   /** The tokens its context holds, by its own last message; absent when not known. */
   context?: { tokens: number; at?: number };
+  /** The window's sub-agents and counts; its messages are not kept. */
   transcript?: TranscriptView;
   /** Its repository's board/state/tl.md, named from the project's folder ("../<repository>/board/state/tl.md"). */
   state?: StateFileSummary;

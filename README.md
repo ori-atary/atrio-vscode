@@ -147,6 +147,11 @@ does not exist.
 With more than one ATRIO project in the window (a multi-root workspace), the panel shows one, names it at the top
 of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); the choice is kept for the folder.
 
+Where the board has a "Sub-projects" table, the panel also reads in the folder beside the project's own that a row
+names, only in a trusted folder with `atrio.readTranscripts` on: its `board/state/tl.md`, its `.claude/agents`
+definitions and Claude Code's transcripts of the sessions that ran there; it reads no other file of it, follows no link
+out of it, and keeps no more of those windows' messages than each one's latest line.
+
 ## compact-roleopt: the three steps
 
 Each role has one set of three steps, in order. A step can be pressed only when the one before it is done, and a step
