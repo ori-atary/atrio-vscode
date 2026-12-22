@@ -257,6 +257,10 @@ function pastLine(r) {
 }
 
 function pctText(r) {
+  // A sub-project's Team Lead has no gauge: its context in tokens, by its own transcript, or nothing.
+  if (r.sub) {
+    return r.readingText || '';
+  }
   if (!r.session) {
     return '';
   }
@@ -340,10 +344,41 @@ function subAgentLine(r) {
   const o = r.subAgents.length - w - v - hp;
   const parts = [];
   if (w) parts.push(w + ' worker' + (w > 1 ? 's' : ''));
-  if (v) parts.push(v + ' reviewer' + (v > 1 ? 's' : ''));
+  if (v) parts.push(v + ' reviewer' + (v > 1 ? 's' : '') + (r.subAgents.some((a) => a.kindFrom) ? ' (inferred)' : ''));
   if (hp) parts.push(hp + ' helper' + (hp > 1 ? 's' : ''));
   if (o) parts.push(o + ' other');
   return parts.join(', ') + ' running';
+}
+
+/** A role by its seat, or a sub-project's Team Lead by its id. */
+function findRole(d, seat) {
+  return d.roles.find((x) => x.seat === seat) || (d.teamLeads || []).find((x) => x.seat === seat);
+}
+
+const KIND_FROM = 'inferred: its agent type says nothing, and its title says it reviews';
+
+/** Said beside a kind that was read from the title. */
+function kindMark(a) {
+  return a.kindFrom ? h('span', { class: 'tag src', title: KIND_FROM }, 'inferred') : null;
+}
+
+const NO_GAUGE = 'no gauge in this window';
+const LEAD_LIMIT = 'A sub-project\'s Team Lead has no gauge: the panel offers it no hand-over steps and prepares no text for it, and its window is inferred.';
+
+/** Where a sub-project's status line comes from: a record that opens, or the transcript, said in words. */
+function leadSource(r) {
+  if (!r.statusSrc) {
+    return null;
+  }
+  return /^transcript/.test(r.statusSrc.file) ? h('span', { class: 'muted small' }, '(from its transcript on this machine)') : srcLink(r.statusSrc, 'source');
+}
+
+/** "no gauge in this window", with the window marked inferred; how it was matched is on hover. */
+function leadWindow(r) {
+  if (!r.sub.windowFound) {
+    return null;
+  }
+  return h('span', { title: LEAD_LIMIT }, NO_GAUGE, ' \u00b7 window ', h('span', { class: 'tag src', title: r.sub.why }, 'inferred'));
 }
 
 /** Opens a role's tab on its Sub-agents section. */
@@ -367,7 +402,7 @@ function subAgentList(r) {
     const open = a.transcript ? pressable(() => openSubTranscript(r, a), 'Open the transcript of the ' + say) : {};
     return h('li', { class: 'subrow', title: say + (a.transcript ? '\nOpens its transcript, read-only' : '') },
       h('div', Object.assign({ class: 'subrow-main' }, open),
-        h('span', { class: 'tag ' + a.kind }, a.kind), ' ',
+        h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
         a.lane ? h('b', { class: 'sublane' }, a.lane) : h('span', { class: 'ellipsis' }, a.title),
         step ? h('span', { class: 'muted ellipsis substep' }, ' \u00b7 ' + step) : null),
       a.boardKey ? h('button', { class: 'link small', title: 'Open lane ' + a.lane + ' on the Board', 'aria-label': 'Open lane ' + a.lane + ' on the Board', onclick: (e) => { e.stopPropagation(); post({ type: 'openTab', tab: 'board', focus: a.boardKey }); } }, 'board') : null);
@@ -431,7 +466,7 @@ function subAgentCard(r, a, now) {
   const say = a.kind + ': ' + a.title;
   return h('article', { class: 'card subcard', 'aria-label': say },
     h('div', { class: 'subhead' },
-      h('span', { class: 'tag ' + a.kind }, a.kind), ' ',
+      h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
       h('span', { class: 'subtitle' }, a.title),
       a.background ? h('span', { class: 'muted small' }, ' (background)') : null),
     h('div', { class: 'kv' }, rows),
@@ -498,7 +533,7 @@ function subAgentSection(r, now, store) {
       sec.appendChild(h('ul', { class: 'plain small ended' }, ended.map((a) => {
         const how = HOW_WORDS[a.how] || [a.how, ''];
         return h('li', {},
-          h('span', { class: 'tag ' + a.kind }, a.kind), ' ', a.title,
+          h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ', a.title,
           a.lane ? h('span', { class: 'muted' }, ' \u00b7 lane ' + a.lane, h('span', { class: 'tag src', title: LANE_FROM[a.laneFrom] || 'inferred' }, 'inferred')) : null,
           ' \u00b7 ', h('span', { class: 'how how-' + a.how, title: how[1] }, how[0]), a.at ? ' at ' + clock(a.at) : '',
           a.transcript ? [' ', h('button', { class: 'link small', 'aria-label': 'Open the transcript of the ' + a.kind + ' ' + a.title, onclick: () => openSubTranscript(r, a) }, 'transcript')] : null);

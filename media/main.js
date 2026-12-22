@@ -205,7 +205,7 @@ function tabBar() {
   bar.appendChild(tab('timeline', 'Timeline'));
   bar.appendChild(tab('board', 'Board'));
   for (const t of ui.roles) {
-    const r = data.roles.find((x) => 'role:' + x.seat === t);
+    const r = findRole(data, t.slice(5));
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
   const c = needsCounts(data);
@@ -577,9 +577,13 @@ function timeline(page) {
 // A role's page
 
 function rolePage(page, seat) {
-  const r = data.roles.find((x) => x.seat === seat);
+  const r = findRole(data, seat);
   if (!r) {
     page.appendChild(h('p', { class: 'muted' }, 'The panel knows no role window called ' + seat + '.'));
+    return;
+  }
+  if (r.sub) {
+    leadPage(page, r);
     return;
   }
   page.appendChild(h('div', { class: 'row' },
@@ -651,6 +655,13 @@ function rolePage(page, seat) {
   if (subs && !r.subAgents.length) {
     right.appendChild(subs);
   }
+  stateSection(right, r);
+  cols.appendChild(right);
+  page.appendChild(cols);
+}
+
+/** A role's state file, each item with a link to its line. */
+function stateSection(right, r) {
   if (r.state) {
     right.appendChild(h('h3', {}, 'State file'));
     right.appendChild(h('div', { class: 'note' }, srcLink({ file: r.state.file })));
@@ -667,6 +678,55 @@ function rolePage(page, seat) {
     list('Work in flight', r.state.inFlight);
     list('Messages not yet handled', r.state.received);
     list('Open checklist', r.state.openChecklist);
+  }
+}
+
+/**
+ * A sub-project's Team Lead's page: what the records and its transcript show. No gauge, no hand-over steps, no
+ * terminal to choose and no text to send; its messages are not kept.
+ */
+function leadPage(page, r) {
+  page.appendChild(h('div', { class: 'row' },
+    h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
+    h('h1', { class: 'grow' }, r.label),
+    pctSpan(r)));
+  page.appendChild(h('p', {}, h('span', { class: 'muted' }, activityWord(r) + ' \u00b7 '), r.status || '', ' ', leadSource(r)));
+  if (r.sub.doubt && r.sub.doubt !== r.status) {
+    page.appendChild(h('p', { class: 'note' }, r.sub.doubt));
+  }
+  if (r.sub.windowFound) {
+    const c = r.sub.context;
+    page.appendChild(h('p', {}, leadWindow(r)));
+    page.appendChild(h('p', { class: 'lead-context' }, c
+      ? 'Context: ' + grouped(c.tokens) + ' tokens, by its own last message' + (c.at ? ' at ' + clock(c.at) : '') + '.'
+      : 'Context: not known from its transcript.'));
+  }
+  page.appendChild(h('p', { class: 'note' }, r.sub.why));
+  page.appendChild(h('p', { class: 'note' }, LEAD_LIMIT));
+
+  const cols = h('div', { class: 'cols' });
+  const left = h('div', {});
+  if (r.sub.windowFound) {
+    left.appendChild(subAgentSection(r, data.builtAt, store));
+    left.appendChild(h('p', { class: 'note' }, 'The panel keeps none of this window\'s messages, only its latest line.'));
+  } else {
+    left.appendChild(h('p', { class: 'note' }, 'With no window, no sub-agent and no context is shown.'));
+  }
+  cols.appendChild(left);
+
+  const right = h('div', {});
+  right.appendChild(h('h3', {}, 'Window'));
+  right.appendChild(h('div', { class: 'kv' },
+    h('span', { class: 'k' }, 'Session'), h('span', { class: 'mono' }, r.session || 'none found'),
+    h('span', { class: 'k' }, 'Command'), h('span', { class: 'mono' }, r.sub.command || 'none named'),
+    h('span', { class: 'k' }, 'Repository'), h('span', { class: 'mono' }, r.sub.repository || 'none named'),
+    r.sub.windowFound ? h('span', { class: 'k' }, 'Compactions seen') : null, r.sub.windowFound ? h('span', {}, String(r.compactions)) : null,
+    r.model ? h('span', { class: 'k' }, 'Model') : null, r.model ? h('span', {}, r.model) : null));
+  right.appendChild(h('div', { class: 'note' }, 'Named on the board: ', srcLink(r.sub.rowSrc)));
+  if (r.state) {
+    stateSection(right, r);
+  } else if (r.sub.folder === 'found') {
+    right.appendChild(h('p', { class: 'note' }, 'No state file at board/state/tl.md in its repository.'));
   }
   cols.appendChild(right);
   page.appendChild(cols);
@@ -981,6 +1041,8 @@ const FAQ = [
     'The panel looks in each open folder, and one level below it, for .claude/roleopt.json, .claude/atrio.json or board/BACKLOG.md. Open the folder that holds .claude and board, or set atrio.projectFolder.'],
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
+  ['Does the panel read anything outside my project?',
+    'Yes: the gauge\'s state and, unless atrio.readTranscripts is off, the role windows\' transcripts. Where the board has a "Sub-projects" table, it also reads in the folder beside the project\'s own that a row names, only in a trusted folder with atrio.readTranscripts on: its board/state/tl.md, its .claude/agents definitions and Claude Code\'s transcripts of the sessions that ran there. It reads no other file of it, follows no link out of it. Of those windows\' text it keeps each one\'s latest line, and the title and latest step of each of its sub-agents. A sub-project\'s Team Lead has no gauge: the panel offers it no hand-over steps and prepares no text for it, and its window is inferred.'],
   ['Where does So what come from?',
     'From the reason the decision states outright ("because ..."). When it states none, from its brief (the short version, else the first line of its Definition of Done) or from a backlog item its question names, or one a brief ties to it, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',

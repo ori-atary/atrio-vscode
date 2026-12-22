@@ -4,7 +4,8 @@
 import * as path from 'path';
 import { inFlight } from '../data/board';
 import { finishedLanes } from '../data/queue';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
+import { teamRows } from '../data/subprojects';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source, StateFileSummary, SubProject } from '../data/types';
 import { stepStates } from '../actions/stepRules';
 import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
@@ -88,6 +89,23 @@ export interface RoleCard {
   moves?: { at: number; to: string; word: string; event: string }[];
   movesNote?: string;
   movesSrc?: Source;
+  /** Set on a sub-project's Team Lead, who has no seat file and no gauge. */
+  sub?: SubLead;
+}
+
+/** What a sub-project's Team Lead's card says besides what every card says. */
+export interface SubLead {
+  repository?: string;
+  command?: string;
+  /** The row in the board's "Sub-projects" table. */
+  rowSrc: Source;
+  folder: SubProject['folder'];
+  windowFound: boolean;
+  /** How the window was matched ("Inferred: ..."), or why there is none. */
+  why: string;
+  /** Another window of the folder may be the Team Lead's. */
+  doubt?: string;
+  context?: { tokens: number; at?: number };
 }
 
 export interface RoleDetail extends RoleCard {
@@ -105,6 +123,9 @@ export interface RoleDetail extends RoleCard {
   };
 }
 
+/** A sub-project's Team Lead as the views draw it: a role's card with no gauge, no steps and no messages. */
+export type LeadDetail = Omit<RoleDetail, 'compact'> & { sub: SubLead; compact?: undefined };
+
 export interface ViewData {
   ok: boolean;
   error?: string;
@@ -113,6 +134,10 @@ export interface ViewData {
   trusted: boolean;
   settings: { claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
+  /** The sub-projects' Team Leads, apart from the roles; absent without any. */
+  teamLeads?: LeadDetail[];
+  /** Rows of the table that are no Team Lead of their own, each with why. */
+  teamNotes?: { name: string; why: string; src: Source }[];
   /** Every need on record; `needs` holds the first twelve of each group, the board's list first. */
   needsTotal: number;
   /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
@@ -155,6 +180,8 @@ export interface ViewData {
 export interface SubAgentCard {
   id: string;
   kind: string;
+  /** 'title': the kind is inferred from the title. */
+  kindFrom?: 'title';
   title: string;
   agentType?: string;
   startedAt?: number;
@@ -179,6 +206,7 @@ export interface SubAgentCard {
 export interface EndedCard {
   id: string;
   kind: string;
+  kindFrom?: 'title';
   title: string;
   lane?: string;
   laneFrom?: 'title' | 'board';
@@ -241,7 +269,7 @@ export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): str
     parts.push(`${w} worker${w > 1 ? 's' : ''}`);
   }
   if (v) {
-    parts.push(`${v} reviewer${v > 1 ? 's' : ''}`);
+    parts.push(`${v} reviewer${v > 1 ? 's' : ''}${subs.some((x) => x.kindFrom) ? ' (inferred)' : ''}`);
   }
   if (hp) {
     parts.push(`${hp} helper${hp > 1 ? 's' : ''}`);
@@ -398,21 +426,14 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       activityHours: settings.activityHours,
       grillMe: settings.grillMe,
     },
+    ...teamView(s),
     roles: s.roles.map((r) => ({
       ...withLanes(roleCard(r, settings.heavyWorkAt), s.board ?? []),
       compact: stepStates(r, evidenceFor(r, s, settings, steps, confirmed[r.seat], pushed[r.seat]), Date.now()),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,
-      state: r.state
-        ? {
-            file: r.state.file,
-            lastEvent: r.state.lastEvent,
-            inFlight: r.state.inFlight.slice(0, 12).map((x) => ({ text: cut(x.text, 1200), line: x.line })),
-            received: r.state.received.slice(0, 12),
-            openChecklist: r.state.openChecklist.slice(0, 12),
-          }
-        : undefined,
+      state: stateView(r.state),
     })),
     needsTotal: s.needs.length,
     waitingTotal: s.needs.filter((n) => n.listed).length,
@@ -456,6 +477,80 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
   };
 }
 
+function stateView(state: StateFileSummary | undefined): RoleDetail['state'] {
+  return state
+    ? {
+        file: state.file,
+        lastEvent: state.lastEvent,
+        inFlight: state.inFlight.slice(0, 12).map((x) => ({ text: cut(x.text, 1200), line: x.line })),
+        received: state.received.slice(0, 12),
+        openChecklist: state.openChecklist.slice(0, 12),
+      }
+    : undefined;
+}
+
+function teamView(s: Snapshot): Pick<ViewData, 'teamLeads' | 'teamNotes'> {
+  const leads = teamRows(s.subprojects);
+  const other = (s.subprojects ?? []).filter((p) => !leads.includes(p));
+  return {
+    ...(leads.length ? { teamLeads: leads.map(leadCard) } : {}),
+    ...(other.length ? { teamNotes: other.map((p) => ({ name: cut(p.name, 120), why: p.status, src: p.src })) } : {}),
+  };
+}
+
+/**
+ * A sub-project's Team Lead. No lane is tied to this project's Board: its lanes are its own repository's. Nothing is
+ * offered to send, and no percent: it has no gauge.
+ */
+export function leadCard(p: SubProject): LeadDetail {
+  const activity = p.activity ?? 'no reading';
+  const found = p.window.found;
+  const label = !found
+    ? p.folder === 'found'
+      ? 'no window found'
+      : p.folder
+    : activity === 'idle' && p.activityNote
+      ? p.activityNote
+      : activityLabel({ activity, transcript: p.transcript });
+  return {
+    seat: p.id,
+    kind: 'tl',
+    label: `Team Lead \u00b7 ${cut(p.name, 120)}`,
+    activity,
+    activityLabel: label,
+    status: cut(p.status, 400),
+    statusSrc: p.statusSrc,
+    pct: null,
+    soonAt: 101,
+    lineAt: 101,
+    marks: [],
+    handedOff: false,
+    alarm: false,
+    session: p.window.sessionId?.slice(0, 8),
+    model: p.transcript?.model,
+    ...subAgentCards(p),
+    recentSubAgentFiles: p.transcript?.recentSubAgentFiles ?? 0,
+    compactions: p.transcript?.compactions ?? 0,
+    oldtonew: '',
+    readingText: p.context ? `${shortTokens(p.context.tokens)} tokens` : undefined,
+    lineText: '',
+    messages: [],
+    transcriptNote: p.transcript?.note,
+    lastActivity: p.transcript?.lastActivity,
+    state: stateView(p.state),
+    sub: {
+      repository: p.repository,
+      command: p.command,
+      rowSrc: p.src,
+      folder: p.folder,
+      windowFound: found,
+      why: p.window.why,
+      doubt: p.doubt,
+      context: p.context,
+    },
+  };
+}
+
 function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'backlog' | 'backlogTotal'> {
   if (!s.board?.length) {
     return {
@@ -471,11 +566,12 @@ function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'b
 }
 
 /** A role's live and ended sub-agents for the views: no path, no prompt; the transcript is asked for by id. */
-function subAgentCards(r: RoleView): Pick<RoleCard, 'subAgents' | 'endedToday'> {
+function subAgentCards(r: Pick<RoleView, 'transcript'>): Pick<RoleCard, 'subAgents' | 'endedToday'> {
   return {
     subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({
       id: a.id,
       kind: a.kind,
+      kindFrom: a.kindFrom,
       title: cut(a.title, 160),
       agentType: a.agentType,
       startedAt: a.startedAt,
@@ -494,6 +590,7 @@ function subAgentCards(r: RoleView): Pick<RoleCard, 'subAgents' | 'endedToday'> 
     endedToday: (r.transcript?.endedToday ?? []).slice(0, 20).map((a) => ({
       id: a.id,
       kind: a.kind,
+      kindFrom: a.kindFrom,
       title: cut(a.title, 160),
       lane: a.lane,
       laneFrom: a.lane ? 'title' : undefined,

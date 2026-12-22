@@ -2,6 +2,7 @@
 // an allow-list and the current snapshot before it does anything, because a webview's message is data, not a
 // command: a record's text is drawn in it, and no text may ever turn into an action.
 
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
@@ -10,7 +11,9 @@ import { Deliverer } from './actions/deliver';
 import { HelpWhat, runHelp } from './actions/help';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
-import { NeedItem, Source } from './data/types';
+import { liesInside } from './data/subagents';
+import { siblingFolder } from './data/subprojects';
+import { NeedItem, Source, SubProject } from './data/types';
 
 export type Intent =
   | { type: 'ready' }
@@ -35,6 +38,8 @@ const STEP_KINDS: StepKind[] = ['prepare', 'save', 'compact'];
 /** The longest answer taken from the view; the CEO sees the whole text before it goes. */
 const MAX_ANSWER = 4000;
 const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
+/** A sub-project's Team Lead, by the id the snapshot gave its row. Only its records are opened: no step takes it. */
+const SUB_RE = /^sub-[0-9a-f]{10}(-[0-9]{1,2})?$/;
 
 export class Controller {
   /** Set by the main panel so the sidebar can open its tabs. */
@@ -67,7 +72,7 @@ export class Controller {
         case 'open':
           return await this.openSource(m.src);
         case 'openSubAgent':
-          if (SEAT_RE.test(String(m.seat)) && typeof m.id === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(m.id)) {
+          if ((SEAT_RE.test(String(m.seat)) || SUB_RE.test(String(m.seat))) && typeof m.id === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(m.id)) {
             await this.openSubAgent(m.seat, m.id);
           }
           return;
@@ -148,6 +153,11 @@ export class Controller {
       return;
     }
     const file = src.file;
+    // The one record outside the project a view may open: a state file the snapshot itself names, by that very name.
+    const lead = this.model.snapshot?.subprojects?.find((p) => p.state?.file === file);
+    if (lead) {
+      return await this.openLeadState(lead, src.line);
+    }
     if (path.isAbsolute(file) || /(^|[\\/])\.\.([\\/]|$)/.test(file) || /^[A-Za-z]:/.test(file) || file.includes('\0')) {
       return;
     }
@@ -167,28 +177,55 @@ export class Controller {
   }
 
   /**
+   * A sub-project's board/state/tl.md, read-only. The folder is found again from the snapshot's row, and nothing is
+   * read once the folder is not trusted or reading transcripts is off.
+   */
+  private async openLeadState(lead: SubProject, line: unknown): Promise<void> {
+    if (!mayReadOutside() || !lead.repository) {
+      return;
+    }
+    const folder = await siblingFolder(this.model.root, lead.repository);
+    const file = folder && folder !== 'link' ? path.join(folder, 'board', 'state', 'tl.md') : undefined;
+    if (!folder || !file || !(await liesInside(folder, file)) || !(await fs.promises.stat(file)).isFile()) {
+      void vscode.window.showWarningMessage('That state file is not on this machine any more.');
+      return;
+    }
+    await this.showReadOnly(file, typeof line === 'number' && line > 0 ? Math.floor(line) - 1 : 0, 'The state file could not be opened.');
+  }
+
+  /** A record outside the project, shown to be read: the editor is made read-only for this session. */
+  private async showReadOnly(file: string, line: number | 'end', failed: string): Promise<void> {
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      const last = Math.max(0, doc.lineCount - 1);
+      const pos = new vscode.Position(line === 'end' ? last : Math.min(line, last), 0);
+      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos), preview: true, viewColumn: vscode.ViewColumn.Beside });
+      await Promise.resolve(vscode.commands.executeCommand('workbench.action.files.setActiveEditorReadonlyInSession')).catch(() => undefined);
+    } catch {
+      void vscode.window.showWarningMessage(failed);
+    }
+  }
+
+  /**
    * Opens a sub-agent's own transcript, read-only. The view names the role and the sub-agent's id, never a path: the
    * snapshot names the file, and the host finds it again in that role's session's subagents folder, and nothing else
    * is opened.
    */
   async openSubAgent(seat: string, id: string): Promise<void> {
     const role = this.model.snapshot?.roles.find((r) => r.seat === seat);
-    const t = role?.transcript;
+    const lead = SUB_RE.test(seat) ? this.model.snapshot?.subprojects?.find((p) => p.id === seat) : undefined;
+    if (lead && !mayReadOutside()) {
+      return;
+    }
+    const t = (role ?? lead)?.transcript;
+    const session = role?.sessionId ?? lead?.window.sessionId;
     const a = [...(t?.subAgents ?? []), ...(t?.endedToday ?? [])].find((x) => x.id === id);
-    const file = role?.sessionId && a?.transcriptName ? await this.model.subAgentTranscript(role.sessionId, a.transcriptName) : undefined;
+    const file = session && a?.transcriptName ? await this.model.subAgentTranscript(session, a.transcriptName) : undefined;
     if (!file) {
       void vscode.window.showInformationMessage('That sub-agent\'s transcript is not on this machine.');
       return;
     }
-    try {
-      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-      const end = new vscode.Position(Math.max(0, doc.lineCount - 1), 0);
-      await vscode.window.showTextDocument(doc, { selection: new vscode.Range(end, end), preview: true, viewColumn: vscode.ViewColumn.Beside });
-      // A record outside the project, shown to be read: the editor is made read-only for this session.
-      await Promise.resolve(vscode.commands.executeCommand('workbench.action.files.setActiveEditorReadonlyInSession')).catch(() => undefined);
-    } catch {
-      void vscode.window.showWarningMessage('The sub-agent\'s transcript could not be opened.');
-    }
+    await this.showReadOnly(file, 'end', 'The sub-agent\'s transcript could not be opened.');
   }
 
   /** The palette's "Write to a role window"; no view asks for it. */
@@ -313,6 +350,11 @@ export class Controller {
     this.summaryChild = undefined;
     this.explainChanged.dispose();
   }
+}
+
+/** Whether anything outside the project may be read now, whatever the last snapshot read. */
+function mayReadOutside(): boolean {
+  return vscode.workspace.isTrusted && readSettings().readTranscripts;
 }
 
 /** The question as the role will find it: in quotes, with the record and line it is on. */

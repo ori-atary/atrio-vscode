@@ -250,10 +250,11 @@ export function writeSession(claudeDir: string, cwd: string, sessionId: string, 
  * The sample project inside a folder of its own, with three sub-projects in its board's table: one with a repository
  * beside it and a Team Lead's window in the machine folder, one with a repository and no window, one not there.
  */
-export function makeOrg(claudeDir: string): { parent: string; root: string; sub: string } {
+export function makeOrg(claudeDir: string, now?: number): { parent: string; root: string; sub: string } {
+  const base = now ?? NOW;
   const parent = tmp('org');
   const root = path.join(parent, 'sample-hub');
-  fs.renameSync(makeProject(), root);
+  fs.renameSync(makeProject({ now }), root);
   fs.appendFileSync(
     path.join(root, 'board', 'BOARD.md'),
     '\n## Sub-projects\n\n| Sub-project | Repository | TL command |\n|---|---|---|\n| The tool | `sample-tool` | `/tool-tl` |\n| The docs | `sample-docs` | `/docs-tl` |\n| The rest | `sample-gone` | `/gone-tl` |\n',
@@ -262,9 +263,9 @@ export function makeOrg(claudeDir: string): { parent: string; root: string; sub:
   fs.mkdirSync(path.join(sub, 'board', 'state'), { recursive: true });
   fs.mkdirSync(path.join(parent, 'sample-docs'));
   fs.writeFileSync(path.join(sub, 'board', 'state', 'tl.md'), `# State\n\nLast event covered: the parser began in ${sub}.\n\n## Work in flight\n\n- The parser, in ${path.join(sub, 'src')}\n`);
-  const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString();
+  const at = (minAgo: number) => new Date(base - minAgo * 60_000).toISOString();
   const file = writeSession(claudeDir, sub, SUB_SID, [
-    commandLine(sub, '/tool-tl', 60),
+    commandLine(sub, '/tool-tl', 60, base),
     JSON.stringify({
       type: 'assistant',
       timestamp: at(12),
@@ -278,13 +279,13 @@ export function makeOrg(claudeDir: string): { parent: string; root: string; sub:
         ],
       },
     }),
-  ]);
+  ], 10, base);
   const subs = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
   fs.mkdirSync(subs, { recursive: true });
   const agent = (name: string, toolUseId: string, description: string, finished: boolean) => {
     fs.writeFileSync(path.join(subs, `agent-${name}.jsonl`), JSON.stringify({ type: 'user', isSidechain: true, timestamp: at(20), message: { role: 'user', content: 'Build it.' } }) + '\n');
     fs.writeFileSync(path.join(subs, `agent-${name}.meta.json`), JSON.stringify({ agentType: finished ? 'sample-reviewer' : 'sample-worker', description, toolUseId, requestShape: 'background', finished }));
-    const t = new Date(NOW - 60_000);
+    const t = new Date(base - 60_000);
     fs.utimesSync(path.join(subs, `agent-${name}.jsonl`), t, t);
   };
   agent('s1', 'toolu_s1', 'Build the parser', false);
