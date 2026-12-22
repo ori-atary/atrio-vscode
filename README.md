@@ -1,6 +1,6 @@
 # ATRIO for VS Code
 
-**Status: experimental, version 0.4.1.** Not on the Marketplace. Install the `.vsix` by hand (below).
+**Status: experimental, version 0.5.0.** Not on the Marketplace. Install the `.vsix` by hand (below).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -195,11 +195,11 @@ sub-agent transcript's full path, and on Windows the test could not see it. Both
 with a signed-in Claude Code session. Compact (step 3), the terminal
 typing into a live role window and the Claude Code tab link have not yet been tried against a live role.
 
-1. Get `atrio-vscode-0.4.1.vsix` from the repository's
-   [GitHub releases page](https://github.com/ori-atary/atrio-vscode/releases). Or build it: check out the tag `v0.4.1`
+1. Get `atrio-vscode-0.5.0.vsix` from the repository's
+   [GitHub releases page](https://github.com/ori-atary/atrio-vscode/releases). Or build it: check out the tag `v0.5.0`
    and run `npm ci` and `npm run package` (see [Build and test](#build-and-test)), which writes it in the repository's
    folder.
-2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.4.1.vsix`.
+2. In VS Code: **Extensions** view, the `...` menu, **Install from VSIX...**, pick `atrio-vscode-0.5.0.vsix`.
    **Do this in a window that holds no role panels, or after the roles have saved.** Installing or updating an
    extension can reload the VS Code window, and a reload ends every Claude Code panel in it, role windows included.
    No role is left to notice that the others stopped (ATRIO backlog item 110).

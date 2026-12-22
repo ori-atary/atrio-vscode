@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (experimental)
+
+The hand-over of a role window as three buttons, in order, each ticked only on a record.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
 
 - **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box
   first, saying whether the role is working or quiet, what its state file holds, and its reading against its lines),
