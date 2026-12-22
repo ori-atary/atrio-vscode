@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { decisionItems, definitionOfDone, parseBrief, plainlyDone, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
+import { decisionItems, definitionOfDone, parseBrief, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
 import { summarise } from '../../src/data/summary';
 import { BacklogRow, BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
@@ -52,7 +52,19 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(summarise('Merge it? Otherwise the release waits.', { briefs: [] }).soWhat, 'Otherwise the release waits');
     assert.strictEqual(summarise('Merge it? So what: every user gets it.', { briefs: [] }).soWhat, 'Every user gets it');
     assert.strictEqual(summarise('Merge it, not because it is late? Recommended: yes.', { briefs: [] }).soWhat, undefined);
+    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
+      assert.strictEqual(summarise(no, { briefs: [] }).soWhat, undefined, no);
+    }
     // Never the ask's other words, and they stay on the card.
+    for (const [ask, adds] of [
+      ['Merge it? Option B costs $400 a month. The recommended path is untested on macOS.', 'Option B costs $400 a month. The recommended path is untested on macOS.'],
+      ['Merge it? The default branch is unprotected.', 'The default branch is unprotected.'],
+      ['Merge it? The TL cannot start because the lab is down.', undefined],
+      ['Which one? Options: A; B; C; D; E; F; G.', 'Options: A; B; C; D; E; F; G.'],
+      ['Keep it or drop it? Tests pass. Recommended: keep it. It costs a day.', 'Tests pass. It costs a day.'],
+    ] as [string, string | undefined][]) {
+      assert.strictEqual(summarise(ask, { briefs: [] }).recordAdds, ask && adds, ask);
+    }
     assert.strictEqual(summarise('Merge it? Recommended: yes. Reviews passed, so it is ready.', { briefs: [] }).soWhat, undefined);
     assert.strictEqual(summarise('Merge it? Default: yes. Reviews passed with minors.', { briefs: [], shaped: true }).recordAdds, 'Reviews passed with minors.');
     const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
@@ -109,7 +121,7 @@ suite('the CEO summary of a decision', () => {
     const bare = summarise('Open for the CEO: the website line.', { briefs: [] });
     assert.strictEqual(bare.soWhatMissing, true, 'a line on the CEO\'s page or in a brief is an ask by where it stands');
     const given = summarise('Ship the CSV export first, because it is half the work?', { briefs: [] });
-    assert.strictEqual(given.soWhat, 'It is half the work?');
+    assert.strictEqual(given.soWhat, 'It is half the work');
     assert.strictEqual(given.soWhatMissing, false);
   });
 
@@ -341,45 +353,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
   });
 
-  test('a line folds only when it plainly says one thing is done; every other line stays in the list, whole', async () => {
-    for (const done of [
-      'Done: the names for the context lines picked (`2026-12-18-named-context-lines.md`).',
-      'Done: PR 8 merged (882976c).',
-      'Recorded: the new models (item 144, `docs/x.md`).',
-      'Done (2026-12-20): the badge added.',
-    ]) {
-      assert.strictEqual(plainlyDone(done), true, done);
-    }
-    for (const open of [
-      // The Team Lead's review of 8f5edf0.
-      'Done: x. His step: open the lab. Then sign in and type yes.',
-      'Done: x. His step: Install Node etc. and sign in.',
-      'Done: PR 8 merged and PR 7 needs his go.',
-      'Done: PR 8 merged, but the CEO still has to sign the note.',
-      'Done: the plan, except the budget, which needs his approval.',
-      'Done: x. The TL is blocked until he signs in.',
-      'Done: x. The Architect asks him which vendor.',
-      'Done: x. The CTO asks: which vendor?',
-      'Done: x. Needs approval before Friday.',
-      'Done: x. Sign the contract by Friday.',
-      // Earlier rounds, and wordings no list of words would know.
-      'Done: the draft contract (approve it by Friday).',
-      'Done: the draft contract (call the vendor).',
-      'Done: v3 built - call the vendor.',
-      'Done: v3 built \u2014 call the vendor.',
-      'Done: lane K: call the vendor.',
-      'Done: the plan drafted, call the vendor.',
-      'Done: a; the billing page, whenever convenient.',
-      'Done: a. The billing page, whenever convenient.',
-      'Done: a! Call the vendor.',
-      'Done: the trial is over: keep or delete?',
-      'Done: his go on the check.',
-      'Done:',
-      'The badge is done.',
-      'Doner kebab: order it.',
-    ]) {
-      assert.strictEqual(plainlyDone(open), false, open);
-    }
+  test('Next for the CEO: every line is kept whole, the plain steps first; only the same text is one line', async () => {
     const root = makeProject();
     try {
       const lines = [
@@ -392,9 +366,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
       ];
       fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${lines.map((l) => '- ' + l).join('\n')}\n`);
       const n = await readCeoNext(root);
-      assert.deepStrictEqual(n.closed.map((x) => x.text), ['Done: the badge added.']);
-      assert.deepStrictEqual(n.open.map((x) => x.step), ['The Linux lab sign-in', 'The Windows lab sign-in', 'The sign-in in the Linux lab before Wednesday', 'Done: x. Your step: open the lab. Then sign in and type yes.'], 'the plain steps first');
-      assert.deepStrictEqual(n.open[0].alsoIn, [{ file: 'board/BOARD.md', line: 10 }], 'only the same text is one line');
+      assert.deepStrictEqual(n.map((x) => x.step), ['The Linux lab sign-in', 'The Windows lab sign-in', 'The sign-in in the Linux lab before Wednesday', 'Done: x. Your step: open the lab. Then sign in and type yes.', 'Done: the badge added.'], 'the plain steps first');
+      assert.deepStrictEqual(n[0].alsoIn, [{ file: 'board/BOARD.md', line: 10 }], 'only the same text is one line');
     } finally {
       cleanup(root);
     }
@@ -419,11 +392,11 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     try {
       fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), '# Board\n\n## Next for the CEO\n\n- Install the GitHub CLI and sign in: the Releases (item 137).\n- Done: his choices, items 137 and 138.\n');
       const n = await readCeoNext(root, [row({})]);
-      assert.strictEqual(n.open[0].step, 'Install the GitHub CLI and sign in');
-      assert.strictEqual(n.open[0].about, 'The Releases (item 137).');
-      assert.strictEqual(n.open[0].why?.said, 'backlog item 137');
-      assert.strictEqual(n.open[1].saysDone, true);
-      assert.strictEqual(n.open[1].why, undefined, 'two items: no one of them says why');
+      assert.strictEqual(n[0].step, 'Install the GitHub CLI and sign in');
+      assert.strictEqual(n[0].about, 'The Releases (item 137).');
+      assert.strictEqual(n[0].why?.said, 'backlog item 137');
+      assert.strictEqual(n[1].saysDone, true);
+      assert.strictEqual(n[1].why, undefined, 'two items: no one of them says why');
     } finally {
       cleanup(root);
     }

@@ -26,7 +26,7 @@ function tidy(s: string): string {
   return s.replace(/\s*\*+(?=[.,;:!?…]*\s*$)/, '').trim();
 }
 
-export function cut(s: string, max: number): string {
+function cut(s: string, max: number): string {
   const t = s.trim();
   return t.length > max ? t.slice(0, max - 3).replace(/\s+\S*$/, '').replace(/[,;:]$/, '') + '...' : t;
 }
@@ -69,7 +69,7 @@ function optionsList(text: string): string[] | undefined {
 }
 
 /** "Default: A, because ..." / "Recommendation: A." / "The CTO recommends A: ...". */
-function defaultOf(text: string): { text: string; why?: string; plain?: boolean } | undefined {
+function defaultOf(text: string): { text: string; why?: string; plain?: boolean; head: string } | undefined {
   const m = /\b(?:Default|Recommendation|Recommended)\s*[:\-]\s*([^.]+?(?:\.(?=\S)[^.]*)*)(?:\.(?:\s|$)|$)([\s\S]*)/i.exec(text)
     ?? /\b(?:the\s+\w+\s+|I\s+|we\s+)?recommends?\s+([^.:]+?)(?:[:.](?:\s|$)|$)([\s\S]*)/i.exec(text);
   if (!m) {
@@ -89,7 +89,7 @@ function defaultOf(text: string): { text: string; why?: string; plain?: boolean 
   if (!why && rest) {
     why = rest.replace(/^(?:why\s*[:\-]\s*|because\s+)/i, '').trim() || undefined;
   }
-  return { text: d.replace(/[.,;:\s]+$/, ''), why, plain };
+  return { text: d.replace(/[.,;:\s]+$/, ''), why, plain, head: m[0].slice(0, m[0].length - (m[2] ?? '').length).trim() };
 }
 
 /** "(A a board branch, B a separate repository, C batched commits)": the options lettered in brackets, in order. */
@@ -151,7 +151,7 @@ const words = (s: string) => s.toLowerCase().match(/[a-z0-9][a-z0-9'.-]*[a-z0-9]
 const SMALL = new Set('the a an of to in on for and or is are it its this that with by at from as be who whom which what where when how his him he her their not no after before then than all any one'.split(' '));
 
 /** Whether two texts share a run of four words or more with two words of content: the same thing, said the same way. */
-export function samePhrase(a: string, b: string): boolean {
+function samePhrase(a: string, b: string): boolean {
   const [x, y] = [words(a), ` ${words(b).join(' ')} `];
   for (let i = 0; i + 4 <= x.length; i++) {
     const run = x.slice(i, i + 4);
@@ -210,12 +210,18 @@ function standing(b: BriefView, own: boolean): string | undefined {
   return all ? `${its} is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : `${its} is in flight, with no lane open yet.`;
 }
 
-/** The reason an ask states outright: "because ...", "otherwise ...", "Why: ...", "So what: ...". Other words give none. */
-function statedReason(parts: string[]): string | undefined {
-  for (const p of parts) {
-    const m = /^(?:so what|why)\s*:\s*(.+)$/i.exec(p) ?? /(?<!\bnot )(?<!\bjust )\bbecause\s+(?!of\b)(.+)$/i.exec(p) ?? /\b(otherwise\b.+)$/i.exec(p);
-    if (m) {
-      return m[1].replace(/[;,.\s]+$/, '');
+/**
+ * The reason an ask states outright, and the sentence that states it: "because ...", "Otherwise ...", "Why: ...",
+ * "So what: ...". Not a cause denied ("not ... because") or asked about ("is it slow because ...?"). Other words are
+ * no reason.
+ */
+function statedReason(parts: string[]): { text: string; from: string } | undefined {
+  for (const from of parts) {
+    const label = /^(?:so what|why)\s*:\s*(.+)$/i.exec(from) ?? /(?:^|[,;]\s)(otherwise\b(?!\s+(?:agreed|stated|noted)\b).+)$/i.exec(from);
+    const m = label ? undefined : /^(.*?)\bbecause\s+(?!of\b)(.+)$/i.exec(from);
+    const clause = m?.[1].split(/[;:.]/).pop() ?? '';
+    if (label || (m && !/\bnot\b|n['\u2019]t\b/i.test(clause) && (!from.endsWith('?') || /,\s*$/.test(m[1])))) {
+      return { text: (label?.[1] ?? m?.[2] ?? '').replace(/[;,.?\s]+$/, ''), from };
     }
   }
   return undefined;
@@ -315,9 +321,12 @@ export function summarise(
   }
 
   // So what: the reason the ask states outright. Its other sentences are kept as a note, never taken for the reason.
-  const others = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
-  let soWhat = def?.why && !def.plain ? tidy(def.why) || undefined : statedReason(parts);
-  const adds = [others, def?.plain && !others.includes(def.why ?? '') ? def.why : ''].filter((x) => x && !(soWhat && soWhat.includes(x.replace(/[.\s]+$/, '')))).join(' ') || undefined;
+  const stated = def?.why && !def.plain ? undefined : statedReason(parts);
+  let soWhat = stated?.text ?? (def?.why && !def.plain ? tidy(def.why) || undefined : undefined);
+  // A sentence is left out of the note only when the card shows it: the question, the options, the default, the reason.
+  const shown = (s: string) => s === stated?.from || (!!listed && /\bOptions?\s*[:\-]/i.test(s)) ||
+    (!!def && several < 2 && (def.head.includes(s) || s.includes(def.head) || (!def.plain && !!def.why?.includes(s))));
+  const adds = parts.filter((s, i) => i !== qi && !shown(s)).join(' ') || undefined;
   if (soWhat && !(opts.shaped && def?.why)) {
     derived.push('soWhat');
   }
@@ -340,7 +349,6 @@ export function summarise(
     }
   }
   const soWhatMissing = !soWhat && (!opts.inferred || asks);
-  const recommended = def ? undefined : parts.find((s, i) => i !== qi && /^(?:The CTO's\s+)?recommendation\b/i.test(s) && !/^(?:The CTO's\s+)?recommendation\s*[:\-]/i.test(s));
   const yesNo = options.length === 2 && /^yes$/i.test(options[0].label) && /^no$/i.test(options[1].label);
   const todo = yesNo ? 'Say yes or no.' : options.length ? 'Choose one.' : several > 1 ? `Answer each of its ${several} parts in your own words; the whole text is under Details.` : asks || !opts.inferred ? 'Answer in your own words.' : 'The CTO\'s state says this waits on you: answer in your own words.';
 
@@ -352,7 +360,7 @@ export function summarise(
     soWhatMissing,
     stands: brief ? standing(brief, !!opts.briefId) : undefined,
     todo,
-    recordAdds: adds || recommended ? cut([recommended, adds].filter(Boolean).join(' ').replace(/\s+/g, ' '), 600) : undefined,
+    recordAdds: adds ? cut(adds.replace(/\s+/g, ' '), 600) : undefined,
     options,
     recommendation,
     derived,

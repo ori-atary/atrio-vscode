@@ -25,8 +25,8 @@ refresh button and **?** for help.
 
 - **Needs you.** Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
   **Decisions** waiting for your answer and **Your next steps**, the "Next for the CEO" list of your page on the board
-  (`board/BOARD.md`), which come to you next and have no answer box. A line the CTO closed there ("Done: ...") is not
-  counted; a step it leaves you ("His step: ...") is. Decisions come most authoritative first: the
+  (`board/BOARD.md`), which come to you next and have no answer box. Every line there is shown,
+  whole; one that opens "Done:" comes after the plain steps, since it can still leave you something. Decisions come most authoritative first: the
   "Decisions waiting" list of your page on the board, then the "Decisions for the CEO" of each brief in flight, then
   lines of the CTO's state worded as a wait on you (marked *inferred*, and worded to you inside the waiting phrase:
   "waits for you"). A state line that asks a brief's own question is not a second card: it shows on the brief's card
@@ -35,7 +35,7 @@ refresh button and **?** for help.
   brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary:
   the feature and its effect on top (the brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
   buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
-  is named under **Details**, with the record's full text. When a decision gives no reason, **So what** is read from its
+  is named under **Details**, with the record's full text. When a decision states no reason ("because ..."), **So what** is read from its
   brief (the short version, else the first line of the Definition of Done) or from the backlog item it is about, and
   says so with a link; when those say nothing either, it reads *Not given*, with **Ask why** to start that answer. Other words of the
   decision are quoted after *The record adds*.

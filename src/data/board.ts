@@ -5,7 +5,7 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, Source, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, StateFileSummary } from './types';
 import { cap, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
@@ -757,7 +757,7 @@ export function decisionItems(text: string, label: RegExp = /Decisions for the C
       out[out.length - 1].text += ' ' + x.text.trim();
     }
   }
-  return out.map((o) => ({ text: plain(o.text, 600), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
+  return out.map((o) => ({ text: plain(o.text, 4000), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
 }
 
 /** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
@@ -798,7 +798,7 @@ export function decisionsForCeo(text: string): { text: string; line: number } | 
     for (let j = i + 1; j < ls.length && ls[j].text.trim() !== '' && !/^\*\*[^*]+\*\*/.test(ls[j].text) && !/^#/.test(ls[j].text); j++) {
       body += ' ' + ls[j].text.trim();
     }
-    const p = plain(body, 600);
+    const p = plain(body, 4000);
     if (!p || /^none\b/i.test(p) || /^<.*>$/.test(body.trim())) {
       return undefined;
     }
@@ -1038,7 +1038,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       if (/^<.*>$/.test(b.text.trim())) {
         continue;
       }
-      const q = plain(b.text, 600);
+      const q = plain(b.text, 4000);
       add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
     }
   }
@@ -1215,39 +1215,16 @@ export function toYou(q: string): string {
 
 /** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
 const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
-/** Words that may leave the CEO something: he is named, or a need, a wait, an ask or a day still to come is. */
-const MAY_ASK = /\b(?:CEO|he|him|his|you|your|yes|go|goes|needs?|needed|requires?d?|must|should|has to|have to|until|unless|waits?|waiting|pending|awaits?|awaiting|asks?|asked|decides?|decision|approvals?|approve|sign|signs|answer|please|open|opens|next|now|left|remains?|remaining|still|except|but|before|by|soon|later|today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|week|step|steps)\b|\?/i;
-
-/**
- * A line folds only when it opens as closed and is one plain clause with nothing in it that may ask: nothing after a
- * full stop, a semicolon, a comma, a colon or a dash, and no word of MAY_ASK. A bracket holds only references. Anything
- * else is shown whole in the list. A finished line the CEO reads twice costs less than a step he never sees.
- */
-export function plainlyDone(text: string): boolean {
-  const rest = text.replace(SETTLED, '').trim().replace(/[.\s]+$/, '');
-  if (!SETTLED.test(text) || !rest) {
-    return false;
-  }
-  const body = rest.replace(/\s*\(([^()]*)\)/g, (m, inner: string) =>
-    inner.split(/[,;]\s*/).every((x) => /^(?:(?:brief|item|items|PR|PRs|record|at)\s+)?[^\s]*[\d/.][^\s]*$/i.test(x.trim())) ? '' : m);
-  return !/[;,:()\u2013\u2014]|\s-\s|[.!]\s/.test(body) && !MAY_ASK.test(body);
-}
-
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
- * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way. `closed`
- * holds the lines that are plainly done; every other line is in `open`, whole. Two lines are one only when their text
- * is the same.
+ * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way.
+ * Every line is kept, whole. A line that opens "Done:" can still leave him something, in words no reader knows for
+ * sure, so it is never hidden: it comes after the plain steps. Two lines are one only when their text is the same.
  */
-export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; closed: { text: string; src: Source }[] }> {
+export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<NextStep[]> {
   const open: NextStep[] = [];
-  const closed: { text: string; src: Source }[] = [];
   const key = (s: string) => s.replace(/\s+/g, ' ').trim();
   for (const { text, src } of await boardList(root, /^Next for (?:the CEO|you)\b/i, 1200)) {
-    if (plainlyDone(text)) {
-      closed.push({ text, src });
-      continue;
-    }
     const same = open.find((o) => key(o.text) === key(text));
     if (same) {
       same.alsoIn = [...(same.alsoIn ?? []), src];
@@ -1259,8 +1236,7 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
     // A line that opens "Done:" is shown as written: its colon does not part a step from what it is about.
     open.push({ text, src, ...(SETTLED.test(text) ? { step: yours(text), saysDone: true } : stepOf(text)), why: w ? { ...w, said: `backlog item ${items[0]}` } : undefined });
   }
-  // The lines that open "Done:" and may still ask come after the plain steps.
-  return { open: [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)], closed };
+  return [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)];
 }
 
 /** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */

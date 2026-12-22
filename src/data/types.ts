@@ -250,7 +250,7 @@ export interface NeedItem {
   summary?: NeedSummary;
 }
 
-/** One line of "Next for the CEO" that is still the CEO's to take, or a step a closed line leaves him. */
+/** One line of "Next for the CEO", whole. */
 export interface NextStep {
   /** The record's line, as written. */
   text: string;
@@ -261,7 +261,7 @@ export interface NextStep {
   about?: string;
   /** Why it matters, read from the backlog item the line names. */
   why?: { text: string; said: string; src: Source };
-  /** The line opens as done, but says more than that one thing is done, so it may still ask something. */
+  /** The line opens as done ("Done: ..."). It may still ask something, so it is shown, after the plain steps. */
   saysDone?: boolean;
   /** Other lines with the same text. */
   alsoIn?: Source[];
@@ -623,10 +623,8 @@ export interface Snapshot {
   timeline: TimelineView;
   guard?: GuardView;
   ceoPage?: { url?: string; file?: string; src: Source };
-  /** The CEO's page's "Next for the CEO", less its closed lines: what comes to the CEO next; no answer box. */
+  /** The CEO's page's "Next for the CEO": what comes to the CEO next; no answer box. */
   ceoNext?: NextStep[];
-  /** The lines of that list the CTO marked done or recorded: kept, and never counted as waiting. */
-  ceoClosed?: { text: string; src: Source }[];
   /** The CEO's page's "Blocked" and "Risks" lists, as written. */
   ceoBlocked?: { text: string; src: Source }[];
   ceoRisks?: { text: string; src: Source }[];

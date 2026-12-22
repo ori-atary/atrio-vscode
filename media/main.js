@@ -763,21 +763,12 @@ function ceoPage(page) {
       page.appendChild(h('p', { class: 'note' }, bare === steps.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
     }
     if (check.length) {
-      page.appendChild(h('p', { class: 'note' }, 'These open with "Done", but say more than that, so they may leave you something:'));
+      page.appendChild(h('p', { class: 'note' }, 'The CTO wrote these as done. Some may still leave you something, so they stay in sight:'));
       page.appendChild(nextStepsList(check, 'small'));
     }
     if (c.next > data.ceoNext.length) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
     }
-  }
-  // The lines the CTO closed, folded. The note stays in sight: the panel cannot promise that it knows every wording.
-  const closed = data.ceoClosed || [];
-  if (closed.length) {
-    const total = data.ceoClosedTotal || closed.length;
-    page.appendChild(folded('closed', 'Marked done by the CTO (' + total + ')', h('div', {},
-      h('ul', { class: 'plain small closed' }, closed.map((x) => h('li', { class: 'wrap', title: x.text }, quiet(x.text), ' ', srcLink(x.src, 'source')))),
-      total > closed.length ? h('p', { class: 'note' }, 'The first ' + closed.length + ' of ' + total + ' are shown here.') : null)));
-    page.appendChild(h('p', { class: 'note' }, 'Only lines that say one thing is done, and nothing else. Every other line is in your list, whole.'));
   }
   standing(page);
   const p = data.ceoPage;

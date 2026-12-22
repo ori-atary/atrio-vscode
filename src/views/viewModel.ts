@@ -112,7 +112,7 @@ export interface ViewData {
   trusted: boolean;
   settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  /** Every need on record; `needs` holds the first twelve. */
+  /** Every need on record; `needs` holds the first forty. */
   needsTotal: number;
   /** alsoIn: the other records that ask the same question, folded into this card. */
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
@@ -134,11 +134,8 @@ export interface ViewData {
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
   ceoNext: NextStep[];
-  /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
+  /** Every "Next for the CEO" line on record; `ceoNext` holds the first forty. */
   ceoNextTotal: number;
-  /** The lines of that list the CTO marked done, folded on the CEO page; the first forty, and how many there are. */
-  ceoClosed: { text: string; src: Source }[];
-  ceoClosedTotal: number;
   /** The CEO's page's Blocked and Risks lists. */
   ceoBlocked: { text: string; src: Source }[];
   ceoRisks: { text: string; src: Source }[];
@@ -400,7 +397,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     needsTotal: s.needs.length,
     needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
       id: n.id,
-      question: cut(n.question, 400),
+      question: cut(n.question, 4000),
       detail: n.detail ? cut(n.detail, 1200) : undefined,
       askRole: n.askRole,
       inferred: !!n.inferred,
@@ -427,10 +424,8 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
-    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ ...x, text: cut(x.text, 1200), step: cut(x.step, 1200), about: x.about ? cut(x.about, 1200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
+    ceoNext: (s.ceoNext ?? []).slice(0, 40).map((x) => ({ ...x, text: cut(x.text, 1200), step: cut(x.step, 1200), about: x.about ? cut(x.about, 1200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
-    ceoClosed: (s.ceoClosed ?? []).slice(0, 40).map((x) => ({ text: cut(x.text, 1200), src: x.src })),
-    ceoClosedTotal: (s.ceoClosed ?? []).length,
     ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
     ceoRisks: (s.ceoRisks ?? []).slice(0, 30),
     steps: steps.slice(0, 10),

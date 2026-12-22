@@ -27,7 +27,9 @@ function headline(text) {
     .replace(/\s+([,;:)])/g, '$1')
     .replace(/\s+/g, ' ').trim();
   t = t.split(/(?<=[.;!?])\s/)[0].replace(/[.;:,]$/, '');
-  return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t;
+  // Whatever was left out is marked: the whole text is on hover and a click away.
+  const all = String(text || '').replace(/`/g, '').replace(/\s+/g, ' ').trim().replace(/[.;:,]$/, '');
+  return t.length > 64 ? t.slice(0, 62).replace(/[\s,;:(]+\S*$/, '') + '\u2026' : t && t !== all ? t + '\u2026' : t;
 }
 
 /**

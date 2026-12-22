@@ -573,7 +573,7 @@ suite('webview pages', () => {
     p.send({ type: 'data', data: d });
     const doc = p.dom.window.document;
     const fold = doc.querySelector('.card.exec.folded .xfold') as HTMLElement;
-    assert.ok(/^\u25b8Pick the release order for lanes E1 and E2$/.test(fold.textContent ?? ''), fold.textContent ?? '');
+    assert.ok(/^\u25b8Pick the release order for lanes E1 and E2\u2026$/.test(fold.textContent ?? ''), fold.textContent ?? '');
     assert.ok(!/BACKLOG\.md|state file/.test(fold.textContent ?? ''), 'no file name and no source note on the line');
     fold.click();
     const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
@@ -669,8 +669,6 @@ suite('webview pages', () => {
     d.needsTotal = 2;
     d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', src, alsoIn: [src] }, { text: 'Done: x; his go.', step: 'Done: x; your go.', saysDone: true, src }];
     d.ceoNextTotal = 2;
-    d.ceoClosed = [{ text: 'Done: x. The billing page.', src }, { text: 'Done: <b>his</b> go.', src }];
-    d.ceoClosedTotal = 2;
     d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
     d.ceoRisks = [{ text: 'Spend runs over.', src }];
     const p = page('main.js');
@@ -692,18 +690,8 @@ suite('webview pages', () => {
     assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
     const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
     assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also here$/, 'a command to type stays');
-    assert.match(p.text(), /may leave you something:.*Done: x; your go\./, 'in sight, after the plain steps');
-    const fold = doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement;
-    assert.strictEqual(fold.open, false);
-    assert.strictEqual(fold.querySelector('b'), null, 'record text is never markup');
-    assert.match(fold.textContent ?? '', /^Marked done by the CTO \(2\)Done: x\. The billing page\. sourceDone: <b>his<\/b> go\./);
-    fold.open = true;
-    fold.dispatchEvent(new p.dom.window.Event('toggle'));
-    p.send({ type: 'data', data: d });
-    assert.deepStrictEqual((p.state() as { ceoOpen?: object }).ceoOpen, { closed: true }, 'and across a reload');
-    assert.match(p.text(), /Every other line is in your list, whole\./);
+    assert.match(p.text(), /may still leave you something, so they stay in sight:.*Done: x; your go\./, 'in sight, after the plain steps');
     assert.match(p.text(), /The record gives no reason for these\./);
-    assert.strictEqual((doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
     assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
     assert.deepStrictEqual(p.errors, []);
   });
@@ -739,11 +727,9 @@ suite('webview pages', () => {
     snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
     const view = toView(snap, [], readSettings());
     assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
-    snap.ceoClosed = Array.from({ length: 41 }, () => ({ text: 'Done: x.', src: { file: 'board/BOARD.md', line: 9 } }));
-    const many = toView(snap, [], readSettings());
-    assert.deepStrictEqual([many.ceoClosed.length, many.ceoClosedTotal], [40, 41]);
-    snap.ceoClosed = [{ text: `Done: ${'x'.repeat(1100)} end`, src: { file: 'board/BOARD.md', line: 9 } }];
-    assert.match(toView(snap, [], readSettings()).ceoClosed[0].text, / end$/, 'a closed line reaches the page whole');
+    // A long decision: Details has its last words.
+    snap.needs[0].question = `Ship it? ${'word '.repeat(300)}end.`;
+    assert.match(toView(snap, [], readSettings()).needs[0].question, / end\.$/);
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });
     openNeed(p, view.needs[0].id);
