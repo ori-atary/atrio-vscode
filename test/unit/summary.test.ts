@@ -52,10 +52,11 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(summarise('Merge it? Otherwise the release waits.', { briefs: [] }).soWhat, 'Otherwise the release waits');
     assert.strictEqual(summarise('Merge it? So what: every user gets it.', { briefs: [] }).soWhat, 'Every user gets it');
     assert.strictEqual(summarise('Merge it, not because it is late? Recommended: yes.', { briefs: [] }).soWhat, undefined);
-    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Buy it? Nobody left because it was late.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
+    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Buy it? Nobody left because it was late.', 'Buy it? No user left because it was late.', 'Buy it? If it fails because the disk is full, we wait.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
       assert.strictEqual(summarise(no, { briefs: [] }).soWhat, undefined, no);
     }
     // Never the ask's other words, and they stay on the card.
+    assert.match(summarise(`Merge it? Default: yes. Why: it saves a week. ${'It is long and wordy. '.repeat(18)}You must sign the invoice by Friday.`, { briefs: [] }).recordAdds ?? '', /You must sign the invoice by Friday\.$/, 'a reason cut at its length hides nothing');
     for (const [ask, adds] of [
       ['Merge it? Option B costs $400 a month. The recommended path is untested on macOS.', 'Option B costs $400 a month. The recommended path is untested on macOS.'],
       ['Merge it? The default branch is unprotected.', 'The default branch is unprotected.'],
@@ -337,6 +338,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
   });
 
   test('several numbered asks in one line get no single answer; a state line that waits for his yes is a yes or no', () => {
+    assert.deepStrictEqual(summarise('Ship both? (1) one. (2) two. Recommended: yes.', { briefs: [] }).options, []);
     const s = summarise('Item 114: (1) the leaner cut (recommended: yes); (2) idle compaction stays on (recommended: on).', { briefs: [] });
     assert.deepStrictEqual(s.options, []);
     assert.strictEqual(s.recommendation, undefined);

@@ -228,7 +228,7 @@ function statedReason(parts: string[]): string | undefined {
     const label = /^(?:so what|why)\s*:\s*(.+)$/i.exec(from) ?? /(?:^|[,;]\s)(otherwise\b(?!\s+(?:agreed|stated|noted)\b).+)$/i.exec(from);
     const m = label ? undefined : /^(.*?)\bbecause\s+(?!of\b)(.+)$/i.exec(from);
     const clause = m?.[1].split(/[;:.]/).pop() ?? '';
-    if (label || (m && !/\b(?:not|never|nobody|no one|nothing|hardly|unlikely)\b|n['\u2019]t\b/i.test(clause) && (!from.endsWith('?') || /,\s*$/.test(m[1])))) {
+    if (label || (m && !/\b(?:not|no|none|never|nobody|nothing|few|neither|nor|hardly|unlikely)\b|n['\u2019]t\b|^\s*if\b/i.test(clause) && (!from.endsWith('?') || /,\s*$/.test(m[1])))) {
       return (label?.[1] ?? m?.[2] ?? '').replace(/[;,.?\s]+$/, '');
     }
   }
@@ -331,7 +331,7 @@ export function summarise(
   // So what: the reason the ask states outright. Its other sentences are kept as a note, never taken for the reason.
   let soWhat = (def?.why && !def.plain ? undefined : statedReason(parts)) ?? (def?.why && !def.plain ? tidy(def.why) || undefined : undefined);
   // A sentence is left out of the note only when every word of it, its label apart, is on the card already.
-  const onCard = new Set(tokens([what, soWhat, recommendation, ...options.map((o) => o.label)].join(' ')));
+  const onCard = new Set(tokens([what, cut(soWhat ?? '', 320), recommendation, ...options.map((o) => o.label)].join(' ')));
   const adds = parts.filter((s, i) => i !== qi && !tokens(s).every((w) => onCard.has(w) || LABEL_WORDS.has(w))).join(' ') || undefined;
   if (soWhat && !(opts.shaped && def?.why)) {
     derived.push('soWhat');
