@@ -64,3 +64,30 @@ repository, cleaned for publication: no quotes of the CEO, no machine paths, not
 - A reviewer run as a general agent counts as "other". Take its kind from its title when the type says nothing, marked
   inferred.
 - The README says that sibling folders are read, when, and what is not read.
+
+## Sizing, 2026-12-22 (after the hand-over steps merged)
+
+**Can anything be built before ATRIO 2.8.1? Yes, most of it.** 2.8.1 brings the first kind of extra Team Lead (a named
+seat). The second kind (a sub-project's own Team Lead) works today: the built reader, run on ATRIO's live records, finds
+both, with what each is doing, its context in tokens and its running sub-agent. Only named seats wait for 2.8.1.
+
+Lane 2 is split, so that each part can ship or stop by itself. Sizes are estimates in tokens, central / buffered, from what
+the hand-over steps' lanes measured (a large worker 12M, a fix round 1.4M to 8M, a review 0.4M to 2.8M).
+
+| Part | What | Size | When |
+|---|---|---|---|
+| **A. Land the reader** | Merge main in (one conflict, `src/data/snapshot.ts`); a fresh review of the fix round `4bcf055`; it reaches main with nothing on screen yet | 2.5M / 4M | first |
+| **B. Show them** | The Organisation list ("Team Leads (3)"), a tab for each, their sub-agents' transcripts opening, the status bar's count, README and CHANGELOG | 14M / 21M | after A, and after the CEO page (pull request 13), which changes the same view files |
+| **C. The map** | One node per Team Lead under the CTO, each with its workers and reviewers | 7M / 11M | after B, only if the CEO misses it there |
+| **D. Named seats** | An answer goes to the Team Lead that asked, never to plain `tl`; the name everywhere; names with hyphens or over 16 characters | 5M / 8M | built on test records any time; on main before ATRIO opens its first named seat |
+| The Team Lead's window | For A and B | 5M / 7M | |
+
+**Recommended: A and B now, about 21M / 32M; D before 2.8.1's own live proof; C held.**
+
+- **D is about safety, not looks.** Today the panel sends an answer to the plain `tl` seat (`src/controller.ts`), so with
+  two Team Leads the CEO's answer could be put in the wrong window. If only one part is built before 2.8.1, it is this one.
+- **Held: lines to the Architect.** They need consult records with the ids agreed on 2026-12-22, and there are too few yet
+  to draw from.
+- **Speed: no added cost seen.** A whole reading of ATRIO's records took 3.1 to 3.4 s with the reader and 3.2 to 4.2 s on main
+  without it (three runs each, side by side, on one busy machine). A reading of over 3 s is slow by itself; that is main's
+  own matter, for a later release.
