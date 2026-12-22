@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (experimental)
+
+The hand-over of a role window as three buttons, in order, each ticked only on a record.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
 
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you; each
   decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
