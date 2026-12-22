@@ -54,3 +54,34 @@ each refresh, not remembered from a press, so they survive a reload of the windo
 
 One lane, one worker: `src/actions/resetSteps.ts`, `stepRules.ts`, the role card in `viewModel.ts`, `media/common.js`,
 `media/sidebar.js`, the role page in `media/main.js`, `package.json`, tests. No other lane runs in those files.
+
+## Last fix round (after the third review)
+
+**The run guard, read whole.** One run per seat at a time, for all four kinds of press (the three steps and a message),
+held in memory by `ResetSteps.run`.
+
+- **It locks** when `run` starts, before anything is awaited. The two "confirmed by you" boxes do not use it.
+- **It unlocks** in one place, the `finally` in `run`: on success, on No or Esc in any box, on a refusal, on an error. A
+  window reload drops it.
+- **So it sticks exactly when something awaited inside never settles.** What is awaited: a fresh reading (settles: at most
+  two builds, and git has a time limit); the modal boxes and pick lists (settle when closed, and the CEO sees them); the
+  workspace memory and the clipboard (settle); and two that may not settle with nothing on screen:
+  1. **a refusal's notification**, which settles only when it is closed, and hides itself long before that;
+  2. **a terminal's `processId`**, which VS Code settles only when the terminal gets one. It is awaited for every open
+     terminal once a seat is bound to one.
+
+**What this round changes, and nothing else:**
+
+1. A refusal is shown and not waited for, everywhere in `ResetSteps`. A failure to show it is logged, never thrown.
+2. Reading a terminal's process id waits at most two seconds, then counts as unknown (the match by name still applies), in
+   `boundTerminal` and in `bind`. The timer is cleared.
+3. Words in "Work in flight" or "Messages received" that belong to no list item are never dropped without a word. With no
+   items, today's "has text ... did not read as a list" sentence stays, also where the only item was "None.". With items,
+   the box adds one sentence after the list, saying that the section also has text outside the list, to read there. A plain
+   "None." line, blank lines, HTML comments and an item's own continuation lines are not such words.
+4. The guard's sentence is true before the first box shows: "The last press for this window is still open or being
+   checked. If a box is open, answer it first."
+
+**Done when** each change has a test that fails without it: a `refuse` that never settles, then a second press on the same
+seat that goes through; a terminal whose `processId` never settles, then the same; a list with a paragraph above it, and
+"- None." with a paragraph under it. Typecheck, unit and host suites pass.
