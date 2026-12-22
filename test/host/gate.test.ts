@@ -14,6 +14,8 @@ import type { Choice, DeliveryUi } from '../../src/actions/deliver';
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ext = require('../../src/extension') as typeof import('../../src/extension');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { Deliverer } = require('../../src/actions/deliver') as typeof import('../../src/actions/deliver');
 const media = (f: string) => fs.readFileSync(path.join(EXT, 'media', f), 'utf8');
 const sleep = () => new Promise((r) => setTimeout(r, 20));
 const until = async (cond: () => boolean, ms = 30_000): Promise<void> => {
@@ -273,5 +275,50 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
     await within(press('message', 'second'));
     assert.deepStrictEqual(t.typed.map((x) => x.text), ['first', 'second']);
     assert.deepStrictEqual(ctx.workspaceState.get('atrio.terminalBindings'), { cto: { name: 'cto', pid: undefined } });
+  });
+
+  /** Terminals as [name, pid], an undefined pid one that never comes, with the CTO bound to 'cto', process 1. */
+  const bound = async (...list: [string, number | undefined][]): Promise<FakeTerminal[]> => {
+    host.terminals = list.map(([name, pid]) => {
+      const t = new FakeTerminal(name, pid ?? 0);
+      if (pid === undefined) {
+        t.processId = never<number | undefined>();
+      }
+      return t;
+    });
+    await ctx.workspaceState.update('atrio.terminalBindings', { cto: { name: 'cto', pid: 1 } });
+    return host.terminals;
+  };
+  const found = () => new Deliverer(ctx.workspaceState as never, { appendLine: () => undefined } as never).boundTerminal('cto');
+
+  test('a renamed terminal with no process id yet: another that took its old name is never offered or typed into', async () => {
+    const [renamed, other] = await bound(['renamed', undefined], ['cto', 2]);
+    const offered: string[] = [];
+    const u = ui(() => undefined);
+    api.setDeliveryUi({ ...u, pick: (title, placeholder, choices) => (offered.push(...choices.map((c) => c.method)), u.pick(title, placeholder, choices)) });
+    await within(press('message', 'copied'));
+    assert.ok(offered.length && !offered.includes('terminal'), offered.join());
+    // Set to type: with no terminal found, the user is asked for one.
+    api.setDeliveryUi(u);
+    await within(Promise.resolve(api.steps()?.run('message', 'cto', 'typed', 'terminal')));
+    assert.deepStrictEqual(other.typed, []);
+    assert.deepStrictEqual(renamed.typed.map((x) => x.text), ['typed']);
+  });
+
+  test('a bound terminal with no process id yet, not renamed, is still found by its name', async () => {
+    const [t] = await bound(['cto', undefined], ['other', 2]);
+    assert.strictEqual(await within(found()), t);
+  });
+
+  test('every process id known and none the bound one: the one terminal with the name is taken', async () => {
+    const [, t] = await bound(['other', 3], ['cto', 2]);
+    assert.strictEqual(await within(found()), t);
+  });
+
+  test('process ids that never come are waited for together, not one after another', async () => {
+    const [t] = await bound(['cto', undefined], ['b', undefined], ['c', undefined], ['d', undefined]);
+    const from = Date.now();
+    assert.strictEqual(await within(found()), t);
+    assert.ok(Date.now() - from < 4000, 'took ' + (Date.now() - from) + ' ms');
   });
 });

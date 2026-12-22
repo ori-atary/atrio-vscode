@@ -146,19 +146,27 @@ export class Deliverer {
     private readonly log: vscode.OutputChannel,
   ) {}
 
-  /** The terminal bound to a seat, if it is still open. Matched by process id first, then by name. */
+  /**
+   * The terminal bound to a seat, if it is still open. Matched by process id first, then by name. While any process id
+   * is unknown, the bound terminal may be one of those, renamed: a name match then counts only if its own id is unknown.
+   */
   async boundTerminal(seat: string): Promise<vscode.Terminal | undefined> {
     const b = this.bindings()[seat];
     if (!b) {
       return undefined;
     }
-    for (const t of vscode.window.terminals) {
-      if (b.pid !== undefined && (await pidOf(t)) === b.pid) {
-        return t;
-      }
+    const terminals = [...vscode.window.terminals];
+    // All at once, so that several ids that never come cost one wait, not one each.
+    const pids = b.pid === undefined ? [] : await Promise.all(terminals.map(pidOf));
+    const byPid = pids.indexOf(b.pid);
+    if (byPid >= 0 && b.pid !== undefined) {
+      return terminals[byPid];
     }
-    const byName = vscode.window.terminals.filter((t) => t.name === b.name);
-    return byName.length === 1 ? byName[0] : undefined;
+    const byName = terminals.filter((t) => t.name === b.name);
+    if (byName.length !== 1 || (pids.includes(undefined) && pids[terminals.indexOf(byName[0])] !== undefined)) {
+      return undefined;
+    }
+    return byName[0];
   }
 
   async bind(seat: string, roleLabel: string): Promise<vscode.Terminal | undefined> {
