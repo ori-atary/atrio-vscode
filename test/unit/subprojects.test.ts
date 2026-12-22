@@ -352,14 +352,22 @@ suite('sub-projects: the rows as read', () => {
     assert.deepStrictEqual(teamRows(unread).length, 1);
   });
 
-  test('two commands found in one session are one window: the first row counts', async () => {
+  test('two commands found in one session are one window: the row whose command was typed later has it', async () => {
     const f = sibling('sample-tool');
-    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 50), commandLine(f, '/b-tl', 45), say(40)]);
-    board(['sample-tool', '/a-tl'], ['sample-tool', '/b-tl']);
-    const [first, second] = await read();
-    assert.deepStrictEqual([first.window.found, second.window.found, second.sameAs, second.transcript, second.context], [true, false, 'n', undefined, undefined]);
-    assert.strictEqual(second.status, 'The same window as the row "n": both commands were found in one session.');
-    assert.deepStrictEqual(teamRows([first, second]), [first]);
+    for (const [earlier, later] of [['/a-tl', '/b-tl'], ['/b-tl', '/a-tl']]) {
+      writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, earlier, 50), commandLine(f, later, 45), say(40)]);
+      for (const table of [['/a-tl', '/b-tl'], ['/b-tl', '/a-tl']]) {
+        windowCache.reset();
+        board(...table.map((command): [string, string] => ['sample-tool', command]));
+        const rows = await read();
+        const said = `typed ${earlier} then ${later}, table ${table.join(' ')}`;
+        assert.deepStrictEqual(rows.map((p) => p.command), table, said);
+        assert.deepStrictEqual(teamRows(rows).map((p) => [p.command, p.window.found]), [[later, true]], said);
+        const other = rows.find((p) => p.command === earlier);
+        assert.deepStrictEqual([other?.window.found, other?.sameAs, other?.transcript, other?.context], [false, 'n', undefined, undefined], said);
+        assert.strictEqual(other?.status, 'The same window as the row "n": both commands were found in one session, and that row\'s was typed later.', said);
+      }
+    }
   });
 
   test('a folder named like a root keeps its state file\'s name, and each row its own file', async () => {

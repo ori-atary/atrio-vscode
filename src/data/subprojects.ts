@@ -481,19 +481,18 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
   // One Team Lead, one row: a folder and command, or a window, that an earlier row has is not counted again. Each is
   // kept with the first row that gave it.
   const seen = new Map<string, { name: string; found: boolean; folder: SubProject['folder'] }>();
-  const windows = new Map<string, string>();
   const hidden = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
   const ids = new Set<string>();
+  const repeated = (base: Pick<SubProject, 'id' | 'name' | 'repository' | 'command' | 'src'>, sameAs: string, folder: SubProject['folder'], why: string): SubProject =>
+    withoutPaths({ ...base, folder, sameAs, window: { found: false, why }, status: why }, hidden);
   for (const row of rows) {
     const id = rowId(row, ids);
     const key = row.repository && row.command ? `${fold(row.repository)} ${row.command}` : undefined;
     const base = { id, name: row.name, repository: row.repository, command: row.command, src: row.src };
-    const again = (sameAs: string, folder: SubProject['folder'], why: string): SubProject =>
-      withoutPaths({ ...base, folder, sameAs, window: { found: false, why }, status: why }, hidden);
     const first = key ? seen.get(key) : undefined;
     if (first) {
       const what = first.found ? 'window' : 'Team Lead';
-      out.push(again(first.name, first.folder, `The same ${what} as the row "${first.name}": the same folder and command.`));
+      out.push(repeated(base, first.name, first.folder, `The same ${what} as the row "${first.name}": the same folder and command.`));
       continue;
     }
     let read: SubProject;
@@ -507,16 +506,26 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
     if (key) {
       seen.set(key, { name: row.name, found: read.window.found, folder: read.folder });
     }
-    const session = read.window.sessionId;
-    const holder = session ? windows.get(session) : undefined;
-    if (holder !== undefined) {
-      read = again(holder, read.folder, `The same window as the row "${holder}": both commands were found in one session.`);
-    } else if (session) {
-      windows.set(session, row.name);
-    }
     out.push(read);
   }
-  return out;
+  // Two rows that found one session are one Team Lead. The window is the row's whose command was typed later in it: an
+  // earlier one may have been typed by mistake.
+  const holders = new Map<string, SubProject>();
+  for (const read of out) {
+    const session = read.window.sessionId;
+    const had = session ? holders.get(session) : undefined;
+    if (session && (!had || (read.window.startedAt ?? 0) > (had.window.startedAt ?? 0))) {
+      holders.set(session, read);
+    }
+  }
+  return out.map((read) => {
+    const holder = read.window.sessionId ? holders.get(read.window.sessionId) : undefined;
+    if (!holder || holder === read) {
+      return read;
+    }
+    const base = { id: read.id, name: read.name, repository: read.repository, command: read.command, src: read.src };
+    return repeated(base, holder.name, read.folder, `The same window as the row "${holder.name}": both commands were found in one session, and that row's was typed later.`);
+  });
 }
 
 /**
