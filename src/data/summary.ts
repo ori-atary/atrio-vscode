@@ -77,14 +77,15 @@ function defaultOf(text: string): { text: string; why?: string; plain?: boolean 
   }
   let d = m[1].trim();
   let why: string | undefined;
-  const because = /^(.*?)(?:,|;|:)?\s+(?:because|since|as)\s+(.+)$/i.exec(d);
+  const because = /^(.*?)(?:,|;|:)?\s+because\s+(.+)$/i.exec(d);
   if (because) {
     d = because[1].trim();
     why = because[2].trim();
   }
   const rest = m[2]?.trim();
   // Words that only follow the default ("Recommended: yes. Reviews passed.") are not said to be its reason.
-  const plain = !why && !!rest && !/^(?:why\s*[:\-]|because\b)/i.test(rest);
+  // A colon after it ("recommends the CSV first: it is half the work") does.
+  const plain = !why && !!rest && !/^(?:why\s*[:\-]|because\b)/i.test(rest) && !/:\s*$/.test(m[0].slice(0, m[0].length - (m[2] ?? '').length));
   if (!why && rest) {
     why = rest.replace(/^(?:why\s*[:\-]\s*|because\s+)/i, '').trim() || undefined;
   }
@@ -196,25 +197,28 @@ function purpose(short: string): { first: string; rest: string } {
 }
 
 /** Where the ask's brief stands, from its acceptance and its lanes. */
-function standing(b: BriefView): string | undefined {
+function standing(b: BriefView, own: boolean): string | undefined {
+  const its = own ? 'Its brief' : 'The brief it names';
   if (b.accepted) {
-    return 'Its brief is already accepted.';
+    return `${its} is already accepted.`;
   }
   if (!inFlight(b)) {
     return undefined;
   }
   const all = b.lanes.length;
   const done = finishedLanes(b);
-  return all ? `Its brief is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : 'Its brief is in flight, with no lane open yet.';
+  return all ? `${its} is in flight: ${done} of ${all} lane${all > 1 ? 's' : ''} finished.` : `${its} is in flight, with no lane open yet.`;
 }
 
-/** Words that give a reason or a consequence, and a sentence that only reports or orders. */
-const REASON = /\b(?:because|since|so|otherwise|unless|without|blocks?|blocked|waits?|if|depends?|needs?|means|costs?|risks?|cannot|can't|in order to|keeps?|stops?|affects?|protects?|prevents?|fixes|breaks?|loses?|would)\b|^(?:it|this|that) (?:is|was)\b/i;
-const REPORT = /\b(?:passed|passes|green|merged|reviewed|agrees?|approved)\b|^(?:then|please)\b|(?:^|\s)\/[a-z]/i;
-
-/** Whether a text says why: one of its sentences gives a reason and does not only report how the work stands. */
-function saysWhy(text: string): boolean {
-  return sentences(text).some((s) => REASON.test(s) && !REPORT.test(s));
+/** The reason an ask states outright: "because ...", "otherwise ...", "Why: ...", "So what: ...". Other words give none. */
+function statedReason(parts: string[]): string | undefined {
+  for (const p of parts) {
+    const m = /^(?:so what|why)\s*:\s*(.+)$/i.exec(p) ?? /(?<!\bnot )(?<!\bjust )\bbecause\s+(?!of\b)(.+)$/i.exec(p) ?? /\b(otherwise\b.+)$/i.exec(p);
+    if (m) {
+      return m[1].replace(/[;,.\s]+$/, '');
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -262,7 +266,7 @@ export function summarise(
   }
   // Letters in a state file's prose are often a finding's or a ruling's, not the CEO's options.
   const letters = opts.inferred ? undefined : lettered(text);
-  let what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 240));
+  let what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 600));
   if (qi < 0) {
     derived.push('what');
     qi = 0;
@@ -310,22 +314,10 @@ export function summarise(
     options.forEach((o) => (o.recommended = false));
   }
 
-  // So what: the reason given, else the record's other sentences when they say why. A status note or an order among them
-  // ("Reviews passed with minors.") is no reason: it is kept as a note.
-  let adds: string | undefined;
-  let soWhat = def?.why ? tidy(def.why) || undefined : undefined;
-  if (soWhat && def?.plain && !saysWhy(soWhat)) {
-    adds = soWhat;
-    soWhat = undefined;
-  }
-  if (!soWhat) {
-    const rest = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
-    if (saysWhy(rest)) {
-      soWhat = rest;
-    } else {
-      adds = rest || adds;
-    }
-  }
+  // So what: the reason the ask states outright. Its other sentences are kept as a note, never taken for the reason.
+  const others = parts.filter((s, i) => i !== qi && !/\b(Options?|Default|Recommend(?:ed|ation|s)?)\b/i.test(s)).join(' ');
+  let soWhat = def?.why && !def.plain ? tidy(def.why) || undefined : statedReason(parts);
+  const adds = [others, def?.plain && !others.includes(def.why ?? '') ? def.why : ''].filter((x) => x && !(soWhat && soWhat.includes(x.replace(/[.\s]+$/, '')))).join(' ') || undefined;
   if (soWhat && !(opts.shaped && def?.why)) {
     derived.push('soWhat');
   }
@@ -358,9 +350,9 @@ export function summarise(
     soWhat: soWhat ? cap(cut(soWhat.replace(/\s+/g, ' '), 320)) : undefined,
     soWhatFrom,
     soWhatMissing,
-    stands: brief ? standing(brief) : undefined,
+    stands: brief ? standing(brief, !!opts.briefId) : undefined,
     todo,
-    recordAdds: adds || recommended ? cut([recommended, adds].filter(Boolean).join(' ').replace(/\s+/g, ' '), 320) : undefined,
+    recordAdds: adds || recommended ? cut([recommended, adds].filter(Boolean).join(' ').replace(/\s+/g, ' '), 600) : undefined,
     options,
     recommendation,
     derived,

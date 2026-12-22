@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { decisionItems, definitionOfDone, parseBrief, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
+import { decisionItems, definitionOfDone, parseBrief, plainlyDone, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
 import { summarise } from '../../src/data/summary';
 import { BacklogRow, BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
@@ -47,14 +47,18 @@ suite('the CEO summary of a decision', () => {
       assert.strictEqual(x.soWhat, undefined, after);
       assert.strictEqual(x.recordAdds, after);
     }
-    assert.strictEqual(summarise('Merge the guard? Recommended: yes. It affects every user.', { briefs: [] }).soWhat, 'It affects every user.');
-    // A report is no reason though it holds a reason's word, nor in a decision written with "Default:".
+    // The reason stated outright, wherever it stands; "not because" and "because of" give none.
+    assert.strictEqual(summarise('One sentence in the setup text: early, because it must merge before the final runs (docs/a.md). Recommended: yes.', { briefs: [] }).soWhat, 'It must merge before the final runs (docs/a.md)');
+    assert.strictEqual(summarise('Merge it? Otherwise the release waits.', { briefs: [] }).soWhat, 'Otherwise the release waits');
+    assert.strictEqual(summarise('Merge it? So what: every user gets it.', { briefs: [] }).soWhat, 'Every user gets it');
+    assert.strictEqual(summarise('Merge it, not because it is late? Recommended: yes.', { briefs: [] }).soWhat, undefined);
+    // Never the ask's other words, and they stay on the card.
     assert.strictEqual(summarise('Merge it? Recommended: yes. Reviews passed, so it is ready.', { briefs: [] }).soWhat, undefined);
     assert.strictEqual(summarise('Merge it? Default: yes. Reviews passed with minors.', { briefs: [], shaped: true }).recordAdds, 'Reviews passed with minors.');
     const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
     assert.strictEqual(t.soWhat, undefined);
     assert.match(t.recordAdds ?? '', /then \/atrio-tl/);
-    assert.match(summarise('Merge it? The release waits on it.', { briefs: [] }).soWhat ?? '', /release waits/);
+    assert.strictEqual(summarise('New models? Asked 2026-12-22. The models themselves are decided.', { briefs: [] }).recordAdds, 'Asked 2026-12-22. The models themselves are decided.');
   });
 
   test('a brief\'s decision in the template\'s shape: options, the default marked, its reason as So what', () => {
@@ -104,8 +108,8 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(fromState.soWhatMissing, true, 'a state line that asks a question');
     const bare = summarise('Open for the CEO: the website line.', { briefs: [] });
     assert.strictEqual(bare.soWhatMissing, true, 'a line on the CEO\'s page or in a brief is an ask by where it stands');
-    const given = summarise('Ship the CSV export first? It is half the work.', { briefs: [] });
-    assert.strictEqual(given.soWhat, 'It is half the work.');
+    const given = summarise('Ship the CSV export first, because it is half the work?', { briefs: [] });
+    assert.strictEqual(given.soWhat, 'It is half the work?');
     assert.strictEqual(given.soWhatMissing, false);
   });
 
@@ -282,8 +286,8 @@ suite('So what from the brief\'s protocol and the backlog', () => {
   });
 
   test('a reason the ask gives always wins', () => {
-    const s = summarise('Ship the CSV first (item 137)? It is half the work.', { briefs: [], rows: [row({})] });
-    assert.strictEqual(s.soWhat, 'It is half the work.');
+    const s = summarise('Ship the CSV first (item 137)? Recommended: yes, because it is half the work.', { briefs: [], rows: [row({})] });
+    assert.strictEqual(s.soWhat, 'It is half the work');
     assert.strictEqual(s.soWhatFrom, undefined);
   });
 
@@ -337,85 +341,60 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
   });
 
-  test('a closed line never hides what is still his: anything past its closed words that may be a step stays open', async () => {
+  test('a line folds only when it plainly says one thing is done; every other line stays in the list, whole', async () => {
+    for (const done of [
+      'Done: the names for the context lines picked (`2026-12-18-named-context-lines.md`).',
+      'Done: PR 8 merged (882976c).',
+      'Recorded: the new models (item 144, `docs/x.md`).',
+      'Done (2026-12-20): the badge added.',
+    ]) {
+      assert.strictEqual(plainlyDone(done), true, done);
+    }
+    for (const open of [
+      // The Team Lead's review of 8f5edf0.
+      'Done: x. His step: open the lab. Then sign in and type yes.',
+      'Done: x. His step: Install Node etc. and sign in.',
+      'Done: PR 8 merged and PR 7 needs his go.',
+      'Done: PR 8 merged, but the CEO still has to sign the note.',
+      'Done: the plan, except the budget, which needs his approval.',
+      'Done: x. The TL is blocked until he signs in.',
+      'Done: x. The Architect asks him which vendor.',
+      'Done: x. The CTO asks: which vendor?',
+      'Done: x. Needs approval before Friday.',
+      'Done: x. Sign the contract by Friday.',
+      // Earlier rounds, and wordings no list of words would know.
+      'Done: the draft contract (approve it by Friday).',
+      'Done: the draft contract (call the vendor).',
+      'Done: v3 built - call the vendor.',
+      'Done: v3 built \u2014 call the vendor.',
+      'Done: lane K: call the vendor.',
+      'Done: the plan drafted, call the vendor.',
+      'Done: a; the billing page, whenever convenient.',
+      'Done: a. The billing page, whenever convenient.',
+      'Done: a! Call the vendor.',
+      'Done: the trial is over: keep or delete?',
+      'Done: his go on the check.',
+      'Done:',
+      'The badge is done.',
+      'Doner kebab: order it.',
+    ]) {
+      assert.strictEqual(plainlyDone(open), false, open);
+    }
     const root = makeProject();
-    const open = async (line: string) => {
-      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${line.split('\n').map((l) => '- ' + l).join('\n')}\n`);
-      return (await readCeoNext(root)).open.map((x) => x.step);
-    };
     try {
-      for (const [line, want] of [
-        ['Closed: the vendor call. Should we sign the contract?', ['Should we sign the contract?']],
-        ['Done: lanes A and B. Lane C: ship or hold?', ['Lane C: ship or hold?']],
-        ['Done: the plan agreed. You still need to approve the budget.', ['You still need to approve the budget']],
-        ['Recorded: his request for X. Needs his yes on the price.', ['Needs your yes on the price']],
-        ['Settled: x. Still open: the price.', ['The price']],
-        ['Done: x; his step: sign in.', ['Sign in']],
-        ['Done: x. His steps: approve the plan; approve the plan A.', ['Approve the plan', 'Approve the plan A']],
-        ['Done: x. His step: rebase PR 12 onto PR 13.\nDone: y. His step: rebase PR 13 onto PR 12.', ['Rebase PR 12 onto PR 13', 'Rebase PR 13 onto PR 12']],
-        ['Done: x. His step: use tabs instead of spaces.\nDone: y. His step: use spaces instead of tabs.', ['Use tabs instead of spaces', 'Use spaces instead of tabs']],
-        ['Done: x. His step: sign in to the lab on Monday.\nDone: y. His step: sign in to the lab on Tuesday.', ['Sign in to the lab on Monday', 'Sign in to the lab on Tuesday']],
-        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab before Wednesday.', ['Sign in to the lab before Wednesday']],
-        ['Done: x. His step: approve quote no. 12 from the vendor.', ['Approve quote no. 12 from the vendor']],
-        ['Done: x. He does not need to wait and can approve it now.', ['He does not need to wait and can approve it now']],
-        ['Done: x. His steps: approve lane K; approve lane M.', ['Approve lane K', 'Approve lane M']],
-        ['Done: x. His steps: pick option A for the badge; pick option B for the badge.', ['Pick option A for the badge', 'Pick option B for the badge']],
-        ['Done: x. His steps: sign in to the lab; sign out of the lab; turn on the check; turn off the check.', ['Sign in to the lab', 'Sign out of the lab', 'Turn on the check', 'Turn off the check']],
-        ['Done: x. His steps: sign in before the merge; sign in after the merge.', ['Sign in before the merge', 'Sign in after the merge']],
-        ['Done: x. His step: compare it vs. the old page.', ['Compare it vs. the old page']],
-        ['Done: x. No decision is needed.', []],
-        ['Done: x. He does not need to sign in.', []],
-        ['Done: x. His step is done.', []],
-        ['Done: x. Your step: open the page. Then run it.', ['Open the page', 'Then run it']],
-        ['Done: x. His next step is to sign in.', ['Sign in']],
-        ['Done: x. His step (before Wednesday): sign in to the lab.', ['Sign in to the lab']],
-        ['Done: his go on R9; the merge go follows at the head.', ['The merge go follows at the head']],
-        ['Done: the plan merged; waits for his go on the tag.', ['Waits for your go on the tag']],
-        ['Done: the plan merged and waits for his go on the tag.', ['The plan merged and waits for your go on the tag']],
-        ['Done: x. His step: none.', []],
-        ['Done: x. Next: the TL cuts the tag.', ['The TL cuts the tag']],
-        // Round 2's lines.
-        ['Done: x; the TL asks him to pick A or B.', ['The TL asks him to pick A or B']],
-        ['Done: x; TL holds the merge until he answers.', ['TL holds the merge until he answers']],
-        ['Done: x; nothing merges before his go.', ['Nothing merges before your go']],
-        ['Done: nothing yet, waits for his go.', ['Nothing yet, waits for your go']],
-        ['Done: the plan is agreed; sign in to the portal before Wednesday.', ['Sign in to the portal before Wednesday']],
-        ['Done: the plan. Approve the budget of 5M.', ['Approve the budget of 5M']],
-        ['Done: go on v2.7.1. The v2.7.2 note is ready for approval.', ['The v2.7.2 note is ready for approval']],
-        ['Done: the lab; still to do: sign in.', ['Sign in']],
-        ['Done: x; the CTO asks: keep or delete?', ['The CTO asks: keep or delete?']],
-        ['Done: the consult accepted; now `/autocompact 400000` in each role window.', ['/autocompact 400000 in each role window']],
-        ['Done: x. His step: open TL window for the merges.', ['Open TL window for the merges']],
-        ['Done: x. His step: publish the v2.7.1 note. v2.7.2\'s note waits for his go.', ['Publish the v2.7.1 note', 'v2.7.2\'s note waits for your go']],
-        ['Done: the plan merged, his step: sign in.', ['The plan merged, your step: sign in']],
-        ['Done: the plan, but he must approve the price.', ['The plan, but he must approve the price']],
-        ['Done: a. Done: b and waits for his go.', ['B and waits for your go']],
-        ['Done: x. His steps: sign in. Publish the note.', ['Sign in', 'Publish the note']],
-        ['Done: x. His step: sign in on Windows lab machine.\nDone: y. His step: sign in on Linux lab machine.', ['Sign in on Windows lab machine', 'Sign in on Linux lab machine']],
-        ['Done: x. His step: sign in to the lab.\nDone: y. His step: do not sign in to the lab.', ['Sign in to the lab', 'Do not sign in to the lab']],
-        // Round 3's lines: an ask or an order in the closed words' own tail, and two steps that only look alike.
-        ['Done: the plan drafted, approve the budget by Friday.', ['The plan drafted, approve the budget by Friday']],
-        ['Done: the draft contract (approve it by Friday).', ['The draft contract (approve it by Friday)']],
-        ['Done: v3 built - sign the release note.', ['v3 built - sign the release note']],
-        ['Done: lane K: approve the budget.', ['Lane K: approve the budget']],
-        ['Done: the portal page, please review.', ['The portal page, please review']],
-        ['Done: the trial is over: keep or delete?', ['The trial is over: keep or delete?']],
-        ['Done: the plan merged and ready for his go.', ['The plan merged and ready for your go']],
-        ['Done: lane M, his approval required.', ['Lane M, your approval required']],
-        ['Done (2026-12-20): x. His step: sign in.', ['Sign in']],
-        ['Done: lane P. No step for him.', []],
-        ['Done: x. His step: sign in to the lab.\nDone: y. His step: sign in to the lab and pay the invoice.', ['Sign in to the lab', 'Sign in to the lab and pay the invoice']],
-        ['Done: x. His step: raise the cap from 5M to 6M.\nDone: y. His step: raise the cap from 6M to 5M.', ['Raise the cap from 5M to 6M', 'Raise the cap from 6M to 5M']],
-        ['Done: x. His step: sign in. v2 builds from it; the page.', ['Sign in']],
-        ['Done: x. The CEO opens a fresh window.', ['Open a fresh window']],
-        ['Done: his go on the check. Done: his go on the badge.', []],
-        ['Done: a. His step: publish the v2.7.1 release note.\nDone: b. His step: publish the v2.7.2 release note.', ['Publish the v2.7.1 release note', 'Publish the v2.7.2 release note']],
-      ] as [string, string[]][]) {
-        assert.deepStrictEqual(await open(line), want, line);
-      }
-      // Closed lines are all kept, whole, whatever was cut from them.
-      await open('Done: x. The billing page, whenever convenient.\nDone: y.\nOpen the page: it is new.');
-      assert.deepStrictEqual((await readCeoNext(root)).closed.map((x) => x.text), ['Done: x. The billing page, whenever convenient.', 'Done: y.']);
+      const lines = [
+        'Done: x. His step: open the lab. Then sign in and type yes.',
+        'Done: the badge added.',
+        'The Linux lab sign-in.',
+        'The Windows lab sign-in.',
+        'The sign-in in the Linux lab before Wednesday.',
+        'The Linux lab sign-in.',
+      ];
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${lines.map((l) => '- ' + l).join('\n')}\n`);
+      const n = await readCeoNext(root);
+      assert.deepStrictEqual(n.closed.map((x) => x.text), ['Done: the badge added.']);
+      assert.deepStrictEqual(n.open.map((x) => x.step), ['The Linux lab sign-in', 'The Windows lab sign-in', 'The sign-in in the Linux lab before Wednesday', 'Done: x. Your step: open the lab. Then sign in and type yes.'], 'the plain steps first');
+      assert.deepStrictEqual(n.open[0].alsoIn, [{ file: 'board/BOARD.md', line: 10 }], 'only the same text is one line');
     } finally {
       cleanup(root);
     }
@@ -435,25 +414,16 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.strictEqual(b.shortSrc?.line, 5);
   });
 
-  test('Next for the CEO: closed lines are settled, and the steps they leave him stay open, once each', async () => {
+  test('Next for the CEO: a step, what it is about, and why it matters from the one backlog item it names', async () => {
     const root = makeProject();
     try {
-      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), [
-        '# Board', '', '## Next for the CEO', '',
-        '- Done: Wednesday\'s Linux run agreed. His step: the sign-in in the Linux lab before Wednesday. v2.7.2 builds from the plan.',
-        '- Done: his choices on the report. His own steps: open the TL window (`/atrio-tl`) for the merges; the Linux lab sign-in.',
-        '- Recorded: his request for a button (item 144).',
-        '- Done: his go on the check. Next: the README badge.',
-        '- Install the GitHub CLI and sign in: the Releases (item 137).', '',
-      ].join('\n'));
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), '# Board\n\n## Next for the CEO\n\n- Install the GitHub CLI and sign in: the Releases (item 137).\n- Done: his choices, items 137 and 138.\n');
       const n = await readCeoNext(root, [row({})]);
-      assert.deepStrictEqual(n.open.map((x) => x.step), ['The sign-in in the Linux lab before Wednesday', 'Open the TL window (/atrio-tl) for the merges', 'The README badge', 'Install the GitHub CLI and sign in']);
-      assert.deepStrictEqual(n.open[0].alsoIn, [{ file: 'board/BOARD.md', line: 6 }]);
-      assert.strictEqual(n.open[1].about, undefined, 'where a step comes from is not what it is for');
-      assert.strictEqual(n.open[1].from, 'your choices on the report');
-      assert.strictEqual(n.open[3].about, 'The Releases (item 137).');
-      assert.strictEqual(n.open[3].why?.said, 'backlog item 137');
-      assert.strictEqual(n.closed.length, 4, 'every closed line is kept, whole');
+      assert.strictEqual(n.open[0].step, 'Install the GitHub CLI and sign in');
+      assert.strictEqual(n.open[0].about, 'The Releases (item 137).');
+      assert.strictEqual(n.open[0].why?.said, 'backlog item 137');
+      assert.strictEqual(n.open[1].saysDone, true);
+      assert.strictEqual(n.open[1].why, undefined, 'two items: no one of them says why');
     } finally {
       cleanup(root);
     }

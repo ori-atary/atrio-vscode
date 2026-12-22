@@ -31,13 +31,28 @@ function headline(text) {
 }
 
 /**
- * A record's text for a manager's eye: inside a bracket, a part that is nothing but a reference (a record's file, a
- * message or brief id, a branch, a commit) is left out, and the bracket with it when nothing else is in it. A part
- * with any other word stays whole: "(except CLAUDE.md)" and "(before Wednesday, docs/releases.md)" keep what they say.
+ * A record's text for a manager's eye: a bracket that holds nothing but references (a record's file, a message or brief
+ * id, a branch, a commit) is set small and quiet. Nothing is ever left out: what looks like a reference can be the
+ * very thing a decision is about.
  */
 const REF_ONLY = new RegExp('^\\s*(?:(?:see|in|at|by|per|record|records|brief|branch|branches|head|commit|consult|one|two|three|four|five|six|\\d{1,2})\\s+)?(?:' +
   '[^\\s()]*(?:\\/|\\d)[^\\s()]*\\.(?:md|json|ts|js|py|html)(?::\\d+)?|(?:issue|issues|design|feature|fix|bugfix|hotfix|release|docs|chore|origin|claude|duet)\\/[\\w./*-]+|\\/(?:cto|tl|architect)\\/\\d+|' +
   '[a-z][a-z0-9-]*-\\d{8}-\\d+(?:\\/[\\w/-]+)?|(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40})\\s*$', 'i');
+function quiet(text, inline) {
+  const mark = inline || ((x) => x);
+  const out = [];
+  let at = 0;
+  const t = String(text || '');
+  for (const m of t.matchAll(/\(([^()]*)\)/g)) {
+    if (m[1].split(/[,;]|\sand\s/).every((x) => REF_ONLY.test(x))) {
+      out.push(mark(t.slice(at, m.index)), h('span', { class: 'ref' }, m[0]));
+      at = m.index + m[0].length;
+    }
+  }
+  out.push(mark(t.slice(at)));
+  return out;
+}
+
 /** Whether the recommendation says more than the button marked for it: a condition or an exception is then shown. */
 function saysMore(sm) {
   const plain = (x) => String(x || '').toLowerCase().replace(/[.\s]+$/, '');
@@ -46,18 +61,6 @@ function saysMore(sm) {
   return !marked || !(said === plain(marked.label) || said === plain(marked.label).split(': ')[0] || said === plain(marked.label).split(': ')[1]);
 }
 
-function calm(text) {
-  return String(text || '').replace(/\s*\(([^()]*)\)/g, (m, inner) => {
-    const parts = inner.split(/([,;])/);
-    const kept = [];
-    for (let i = 0; i < parts.length; i += 2) {
-      if (!parts[i].split(/\sand\s/).every((x) => REF_ONLY.test(x))) {
-        kept.push((kept.length ? parts[i - 1] || ',' : '') + parts[i]);
-      }
-    }
-    return kept.length === (parts.length + 1) / 2 ? m : kept.length ? m.slice(0, m.indexOf('(') + 1) + kept.join('').trim() + ')' : '';
-  }).replace(/\s+([.,;:?!])(?=\s|$|[)"'])/g, '$1').replace(/ {2,}/g, ' ').trim();
-}
 
 /** A brief's id without its project prefix: atrio-20261214-8 and ceo-trio-20261211-2 read 20261214-8, 20261211-2. */
 function shortId(id) {
@@ -495,11 +498,10 @@ function needsCounts(d) {
  */
 function nextStepsList(items, cls) {
   return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap', title: x.text },
-    h('span', { class: 'step' }, calm(x.step || x.text)), ' ', srcLink(x.src, 'source'),
+    h('span', { class: 'step' }, quiet(x.step || x.text)), ' ', srcLink(x.src, 'source'),
     (x.alsoIn || []).map((s) => [' \u00b7 ', srcLink(s, 'also here')]),
-    x.about ? h('div', { class: 'small muted' }, calm(x.about)) : null,
-    x.from ? h('div', { class: 'small muted' }, 'Comes with: ' + calm(x.from)) : null,
-    x.why ? h('div', { class: 'small muted' }, calm(x.why.text), ' ', srcLink(x.why.src, x.why.said)) : null)));
+    x.about ? h('div', { class: 'small muted' }, quiet(x.about)) : null,
+    x.why ? h('div', { class: 'small muted' }, quiet(x.why.text), ' ', srcLink(x.why.src, x.why.said)) : null)));
 }
 
 /** "Also in": the other records that ask the same question, folded into this card; each opens its record. */
@@ -782,14 +784,14 @@ function needCard(n, d, store, opts) {
   const row = (label, body) => h('div', { class: 'xrow' }, h('div', { class: 'xlabel' }, label), h('div', { class: 'xbody wrap' }, body));
 
   // With no feature the question heads the card; What is left out when that headline already says all of it.
-  const what = calm(sm.what);
+  const what = sm.what;
   const short = what.replace(/[.;:,]$/, '');
-  const whole = !sm.feature && !n.inferred && short.length <= 120 ? short : '';
+  const whole = !sm.feature && !n.inferred && short.length <= 320 ? short : '';
   const head = sm.feature
     ? h('div', { class: 'xhead' },
-      h('div', { class: 'xfeature' }, withTerms(calm(sm.feature.name), g), derived('feature') ? h('span', { class: 'tag src', title: 'The line only names this brief, or was read from the CTO\'s state file: the panel tied them' }, 'inferred') : null),
-      sm.feature.impact ? h('div', { class: 'ximpact' }, withTerms(calm(sm.feature.impact), g)) : null)
-    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, withTerms(whole || headline(what) || 'A decision', g),
+      h('div', { class: 'xfeature' }, quiet(sm.feature.name, (x) => withTerms(x, g)), derived('feature') ? h('span', { class: 'tag src', title: 'The line only names this brief, or was read from the CTO\'s state file: the panel tied them' }, 'inferred') : null),
+      sm.feature.impact ? h('div', { class: 'ximpact' }, quiet(sm.feature.impact, (x) => withTerms(x, g))) : null)
+    : h('div', { class: 'xhead' }, h('div', { class: 'xfeature' }, quiet(whole || headline(what) || 'A decision', (x) => withTerms(x, g)),
       n.inferred ? h('span', { class: 'tag src', title: 'Read from the CTO\'s state file; no feature is named' }, 'inferred') : null));
 
   const options = (sm.options || []).map((o) =>
@@ -797,7 +799,7 @@ function needCard(n, d, store, opts) {
   const nowWhat = h('div', {},
     sm.todo && !answering ? h('div', { class: 'todo' }, sm.todo) : null,
     sm.recordAdds ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recordAdds + '\u201d') : null,
-    sm.recommendation && saysMore(sm) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), withTerms(calm(sm.recommendation), g)) : null,
+    sm.recommendation && saysMore(sm) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), quiet(sm.recommendation, (x) => withTerms(x, g))) : null,
     answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
       options,
       btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
@@ -810,20 +812,20 @@ function needCard(n, d, store, opts) {
       h('button', { class: 'xfold', 'aria-expanded': 'false', title: line, onclick: () => openOnly(n.id, opts && opts.accordion, store) },
         h('span', { class: 'chev' }, '\u25b8'),
         h('span', { class: 'grow ellipsis' },
-          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(calm(sm.what)) || sm.what),
+          sm.feature ? h('span', { class: 'xfeature' }, sm.feature.name) : h('span', {}, headline(sm.what) || sm.what),
           sm.feature && sm.feature.impact ? h('span', { class: 'muted' }, ' \u00b7 ' + sm.feature.impact) : null)));
   }
   return h('div', { class: 'card ask exec', 'data-need': n.id },
     fold ? h('button', { class: 'xfold', 'aria-expanded': 'true', title: 'Fold to one line', onclick: () => { if (ui.answering === n.id) { ui.answering = null; } setFold([n.id], false, store); } },
       h('span', { class: 'chev' }, '\u25be'), h('span', { class: 'grow' }, head)) : head,
-    whole ? null : row('What', withLists(what, (x) => withTerms(x, g))),
-    sm.soWhat ? row('So what', [withLists(calm(sm.soWhat), (x) => withTerms(x, g)),
+    whole ? null : row('What', withLists(what, (x) => quiet(x, (y) => withTerms(y, g)))),
+    sm.soWhat ? row('So what', [withLists(sm.soWhat, (x) => quiet(x, (y) => withTerms(y, g))),
       sm.soWhatFrom ? h('div', { class: 'small muted from' }, 'The ask gives no reason of its own. Read from ', srcLink(sm.soWhatFrom.src, sm.soWhatFrom.said), '.') : null,
-      !sm.soWhatFrom && derived('soWhat') ? h('div', { class: 'small muted from' }, 'The rest of the ask, in its own words.') : null,
+      !sm.soWhatFrom && derived('soWhat') ? h('div', { class: 'small muted from' }, 'In the ask\'s own words.') : null,
       sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
       : sm.soWhatMissing ? row('So what', [h('span', { class: 'missing', title: 'The record asks you this without saying why it reached you or what it affects. You can ask the ' + roleName(n.askRole) + ' for the reason before you answer.' }, 'Not given'), ' ',
         answering ? null : h('button', { class: 'link small', title: 'Starts your answer with the question; you see the whole text before it goes', onclick: () => startAnswer('Why does this need me, and what happens if I leave it? ') }, 'Ask why'),
-        cited ? h('div', { class: 'small muted' }, 'It names the brief \u201c' + calm(cited.name) + '\u201d.') : null,
+        cited ? h('div', { class: 'small muted' }, 'It names the brief \u201c' + cited.name + '\u201d.') : null,
         sm.stands ? h('div', { class: 'small muted' }, sm.stands) : null])
       : null,
     row('Now what', nowWhat),

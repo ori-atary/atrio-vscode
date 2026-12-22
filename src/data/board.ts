@@ -6,7 +6,7 @@ import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
 import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, Source, StateFileSummary } from './types';
-import { cap, cut, namedItems, sentences, summarise, whyOfItem } from './summary';
+import { cap, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
 
@@ -1213,123 +1213,54 @@ export function toYou(q: string): string {
   return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
-/** A line of the CEO's page the CTO closed: "Done: ...", "Recorded: ...". */
+/** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
 const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
-/** Words that leave the CEO a step: "His step: ...", "His own steps (before Wednesday): ...", "His next step is to ...". */
-const OWN_STEPS = /^(?:His|Your|The CEO's)\s+(?:own\s+|next\s+)*steps?\s*(?:\([^()]*\)\s*)?(?::|(?:is|are)(?:\s+to)?\b)\s*/i;
-/** Words that open something again. */
-const STILL_OPEN = /^(?:(?:Next|(?:Still )?open|Waiting|Remaining|Left|(?:Still )?to ?do|Pending|Decide)\s*:|Now\b:?)\s*/i;
-/** The part speaks of the CEO: on this list "he" and "his" are the CEO's. */
-const OF_CEO = /\b(?:the CEO|his|him|he|you|your)\b/i;
-/** Another role is the part's subject. */
-const OTHER_ACTOR = /^(?:the\s+)?(?:TL|Team Lead|CTO|Architect|workers?|reviewers?)\b(?!'s)/i;
-/** The closed words themselves name what he has to do ("the plan, but he must approve the price"). */
-const CLOSED_BUT_HIS = /\b(?:he|you|the CEO) (?:must|needs? to|has to|have to)\b|\b(?:his|your) (?:own |next )*steps?\s*:|\b(?:ready|up|waiting) for (?:his|your)\b|\b(?:his|your) [\w-]+ (?:is |are )?(?:required|needed|remains?)\b/i;
-/** An order opens the part ("approve the budget", "sign in to the portal"): on this list it is the CEO who is told. */
-const ORDER = /^(?:please\s+)?(?:approve|sign|open|type|run|install|pick|choose|review|merge|publish|confirm|answer|decide|send|read|check|test|create|delete|give|start|restart|turn|set|reply)\s+(?:the|a|an|your|his|this|these|in|on|off|into|up|out|to|one|it|them|v?\d|\/)/i;
-
-/** The part says there is no step: "no decision is needed", "he does not need to sign in", "his step is done". */
-const NO_STEP = /^(?:(?:and|but|so)\s+)?(?:no [\w ]{1,30} (?:is |are )?(?:needed|required)|(?:he|you|the CEO) (?:does|do) not (?:need|have) to [^,;:?]*|(?:his|your|the CEO's) [\w ]{1,30} (?:is|are) (?:done|finished|in))[.\s]*$/i;
-
-/** Closed words with an ask or an order in their tail: "the draft contract (approve it by Friday)", "A or B?". */
-function closedButAsks(part: string): boolean {
-  return CEO_WAIT.test(part) || CLOSED_BUT_HIS.test(part) || /\?[)"'\s]*$/.test(part) ||
-    part.replace(SETTLED, '').split(/[,:(]\s*|\s[-\u2013\u2014]\s/).slice(1).some((x) => ORDER.test(x.replace(/^(?:now|then|and|next)\s+/i, '')) || /^please\b/i.test(x));
-}
-
-/** Whether a part of a closed line, past its closed words, reads as a step of the CEO's. */
-function leavesAStep(part: string): boolean {
-  if (OTHER_ACTOR.test(part) && !OF_CEO.test(part) && !/\?\s*$/.test(part)) {
-    return false;
-  }
-  if (NO_STEP.test(part) && !/\b(?:and|but|before|until|than|then|yet)\b/i.test(part.replace(/^(?:and|but)\s/i, ''))) {
-    return false;
-  }
-  return /\?\s*$/.test(part) || STILL_OPEN.test(part) || CEO_WAIT.test(part) || OF_CEO.test(part) || ORDER.test(part.replace(/^(?:then|and|next)\s+/i, '')) ||
-    /\b(?:go|yes|answer|decision|approval) (?:follows|is needed|comes)\b|\b(?:needs?|await(?:s|ing)|pending|ready for)\b.*\b(?:approval|sign-?in|go)\b/i.test(part);
-}
-
-/** A deadline that closes a step: "before Wednesday", "by 24 December". */
-const DEADLINE = /\s*\(?\b(?:before|by|on) (?:\w+day|today|tomorrow|\d{4}-\d\d-\d\d|\d{1,2} [A-Z][a-z]+)\)?[.\s]*$/;
+/** Words that may leave the CEO something: he is named, or a need, a wait, an ask or a day still to come is. */
+const MAY_ASK = /\b(?:CEO|he|him|his|you|your|yes|go|goes|needs?|needed|requires?d?|must|should|has to|have to|until|unless|waits?|waiting|pending|awaits?|awaiting|asks?|asked|decides?|decision|approvals?|approve|sign|signs|answer|please|open|opens|next|now|left|remains?|remaining|still|except|but|before|by|soon|later|today|tonight|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|week|step|steps)\b|\?/i;
 
 /**
- * Two steps are one only when they say the same words in the same order, articles aside, with one turn allowed ("the
- * Linux lab sign-in", "the sign-in in the Linux lab") and a deadline that only one of them adds. A duplicate the CEO can
- * see costs less than a step he cannot.
+ * A line folds only when it opens as closed and is one plain clause with nothing in it that may ask: nothing after a
+ * full stop, a semicolon, a comma, a colon or a dash, and no word of MAY_ASK. A bracket holds only references. Anything
+ * else is shown whole in the list. A finished line the CEO reads twice costs less than a step he never sees.
  */
-export function sameStep(a: string, b: string): boolean {
-  const bare = [a.replace(DEADLINE, ''), b.replace(DEADLINE, '')];
-  const [x, y] = bare[0] !== a && bare[1] !== b ? [a, b] : bare;
-  const flat = (s: string) => s.split(/\s+/).filter((w, i) => !/^(?:the|an?)$/.test(i ? w : w.toLowerCase())).join(' ').toLowerCase().replace(/[.!\s]+$/, '')
-    .replace(/^(\S+-\S+) in (\S+(?: \S+){0,2})$/, '$2 $1');
-  return flat(x) === flat(y) && flat(x) !== '';
+export function plainlyDone(text: string): boolean {
+  const rest = text.replace(SETTLED, '').trim().replace(/[.\s]+$/, '');
+  if (!SETTLED.test(text) || !rest) {
+    return false;
+  }
+  const body = rest.replace(/\s*\(([^()]*)\)/g, (m, inner: string) =>
+    inner.split(/[,;]\s*/).every((x) => /^(?:(?:brief|item|items|PR|PRs|record|at)\s+)?[^\s]*[\d/.][^\s]*$/i.test(x.trim())) ? '' : m);
+  return !/[;,:()\u2013\u2014]|\s-\s|[.!]\s/.test(body) && !MAY_ASK.test(body);
 }
 
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
- * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way. A CTO keeps
- * the lines it finished there ("Done: ..."), so those are told apart: `open` holds the lines not closed, and each step a
- * closed line leaves him ("His own steps: ..."); `closed` holds the closed lines, whole. No reader knows every wording,
- * so the view calls them what they are, marked done by the CTO, and says that a step it did not know would be there.
+ * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way. `closed`
+ * holds the lines that are plainly done; every other line is in `open`, whole. Two lines are one only when their text
+ * is the same.
  */
 export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<{ open: NextStep[]; closed: { text: string; src: Source }[] }> {
   const open: NextStep[] = [];
   const closed: { text: string; src: Source }[] = [];
-  const why = (text: string): NextStep['why'] => {
+  const key = (s: string) => s.replace(/\s+/g, ' ').trim();
+  for (const { text, src } of await boardList(root, /^Next for (?:the CEO|you)\b/i, 1200)) {
+    if (plainlyDone(text)) {
+      closed.push({ text, src });
+      continue;
+    }
+    const same = open.find((o) => key(o.text) === key(text));
+    if (same) {
+      same.alsoIn = [...(same.alsoIn ?? []), src];
+      continue;
+    }
     // One item named is what the step is for; several are a list, and no one of them says why.
     const items = namedItems(text);
     const w = items.length === 1 ? whyOfItem(items[0], rows) : undefined;
-    return w ? { ...w, said: `backlog item ${items[0]}` } : undefined;
-  };
-  for (const { text, src } of await boardList(root, /^Next for (?:the CEO|you)\b/i, 1200)) {
-    const parts = sentences(text);
-    if (!SETTLED.test(text)) {
-      const { step, about } = stepOf(text);
-      open.push({ text, src, step, about, why: why(text) });
-      continue;
-    }
-    const from = cut(yours((clauses(parts[0])[0] ?? '').replace(SETTLED, '')).replace(/[.;\s]+$/, ''), 120);
-    closed.push({ text, src });
-    const add = (said: string) => {
-      const step = cap(yours(said.replace(SETTLED, '').replace(OWN_STEPS, '').replace(STILL_OPEN, '').replace(/[.;,\s]+$/, '')));
-      if (!step || /^(?:none|nothing)(?: (?:now|yet|more|left|else))?$|^no steps?\b|^(?:done|finished)$/i.test(step)) {
-        return;
-      }
-      // The same step left by two lines is one step, in the fuller wording: the first line keeps it and names the other.
-      const same = open.find((o) => sameStep(o.step, step));
-      if (same) {
-        same.alsoIn = [...(same.alsoIn ?? []), src];
-        same.step = step.length > same.step.length && DEADLINE.test(step) ? step : same.step;
-      } else {
-        open.push({ text, src, step, from, why: why(said) ?? why(text) });
-      }
-    };
-    for (const sentence of parts) {
-      // "His own steps: a; b; c" goes on over its semicolons, to the end of its sentence.
-      let own = false;
-      for (const part of clauses(sentence)) {
-        own = own || OWN_STEPS.test(part);
-        if (own) {
-          // A step ends at its own full stop, also where a version number and not a capital opens the next words.
-          const [one, ...rest] = part.split(/(?<=\w{2}\.|\)\.)(?<!\b(?:vs|cf|etc|approx|dr|mr|ms)\.)(?<!\bno\.(?=\s+\d))\s+/i);
-          add(one);
-          for (const x of rest) {
-            if (leavesAStep(x)) {
-              add(x);
-            }
-          }
-          own = !rest.length;
-        } else if (SETTLED.test(part)) {
-          if (closedButAsks(part)) {
-            add(part);
-          }
-        } else if (leavesAStep(part)) {
-          add(part);
-        }
-      }
-    }
+    // A line that opens "Done:" is shown as written: its colon does not part a step from what it is about.
+    open.push({ text, src, ...(SETTLED.test(text) ? { step: yours(text), saysDone: true } : stepOf(text)), why: w ? { ...w, said: `backlog item ${items[0]}` } : undefined });
   }
-  return { open, closed };
+  // The lines that open "Done:" and may still ask come after the plain steps.
+  return { open: [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)], closed };
 }
 
 /** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */
@@ -1349,7 +1280,7 @@ function stepOf(text: string): { step: string; about?: string } {
   const colon = at >= 12 && at <= 140 && !/\([^)]*$/.test(line.slice(0, at)) ? at : -1;
   const end = colon >= 0 ? colon : line.length;
   const about = body.slice(end + (colon >= 0 ? 1 : 0)).trim();
-  return { step: cap(yours(body.slice(0, end).replace(/[.\s]+$/, ''))), about: about ? cap(about) : undefined };
+  return { step: cap(yours(body.slice(0, end).replace(/[.\s]+$/, ''))), about: about ? cap(yours(about)) : undefined };
 }
 
 /** The CEO's page's own lists by heading, each item as written with its line; "none" and template lines left out. */

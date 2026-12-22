@@ -349,3 +349,4 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .card.exec .from { margin-top: 2px; }
 .card.exec .todo { margin-bottom: 1px; }
 @media (max-width: 520px) { .page.ceo { padding: 14px 12px 30px; } .page.ceo .card.exec .xrow { grid-template-columns: 1fr; gap: 0; } }
+.ref { color: var(--muted); font-size: 0.85em; font-weight: 400; overflow-wrap: anywhere; }

@@ -4,17 +4,17 @@
 
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you; each
   decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
-  type; the lines the CTO already closed ("Done: ...", "Recorded: ...") fold under **Marked done by the CTO**, and a
-  step such a line leaves you ("His step: ...", a question, an order, words that speak of you) stays in your list.
-  **How things stand** shows the briefs in flight with their lanes finished, and the page's own Blocked and Risks. A
-  bracket's references (files, ids, branches, commits) are left out of the text, never its other words; the record
-  stays whole under **Details**, on hover and behind its link. The count of next steps, in the sidebar and the status
-  bar's tooltip too, is now of the steps still open.
-- **So what is read from the brief when the ask gives no reason**, and says from where: the brief's short version, else
-  the first line of its Definition of Done; the backlog item the ask names, or one a brief ties to it in the same
-  words. When those say nothing, it still reads *Not given*, with **Ask why** to start that answer. A status
-  note or an order in the ask is no reason: it is quoted after *The record adds*. Nothing new is asked
-  of the CTO's records.
+  type. A line of "Next for the CEO" folds under **Marked done by the CTO** only when it opens "Done:" or "Recorded:"
+  and says nothing more than that one thing is done; every other line stays in your list, whole, the plain steps first, and two lines are one
+  only when their text is the same. **How things stand** shows the briefs in flight with their lanes finished, and the
+  page's own Blocked and Risks. A bracket that holds only references (files, ids, branches, commits) is set small and
+  quiet; no word of a record is left out. The count of next steps, in the sidebar and the status bar's tooltip too, is
+  of the lines not folded.
+- **So what is a reason or it is *Not given*.** It is the reason the ask states outright ("because ..."). When it states
+  none, it is read from the brief's short version, else the first line of its Definition of Done; then from the backlog
+  item the ask names, or one a brief ties to it in the same words, and the card says which. The ask's other words are
+  quoted after *The record adds*. When nothing gives a reason, **Ask why** starts that answer. Nothing new is asked of
+  the CTO's records.
 - **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
   and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.
 

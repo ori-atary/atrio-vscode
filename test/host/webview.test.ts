@@ -667,8 +667,8 @@ suite('webview pages', () => {
       { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, feature: { name: 'The demo', briefId: 'a-20261219-2', src }, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: ['feature'] } },
     ];
     d.needsTotal = 2;
-    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', from: 'the run agreed (2026-12-21-focus.md)', src, alsoIn: [src] }];
-    d.ceoNextTotal = 1;
+    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', src, alsoIn: [src] }, { text: 'Done: x; his go.', step: 'Done: x; your go.', saysDone: true, src }];
+    d.ceoNextTotal = 2;
     d.ceoClosed = [{ text: 'Done: x. The billing page.', src }, { text: 'Done: <b>his</b> go.', src }];
     d.ceoClosedTotal = 2;
     d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
@@ -677,11 +677,12 @@ suite('webview pages', () => {
     p.send({ type: 'data', data: d, tab: 'ceo' });
     assert.deepStrictEqual(p.errors, []);
     const doc = p.dom.window.document;
-    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 1 step is on your list.');
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 2 steps are on your list.');
     const card = doc.querySelector('[data-need="board:8"]') as HTMLElement;
-    assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The old branches: keep or delete', 'the question heads the card; its references are left out');
+    assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete', 'the question heads the card, whole');
+    assert.deepStrictEqual([...card.querySelectorAll('.xfeature .ref')].map((x) => x.textContent), ['(issue/a-20261214-11-x, 9d3a87d)'], 'its references are set quiet');
     assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['So what', 'Now what']);
-    assert.match(card.textContent ?? '', /Part of "Fit for colleagues": records off main\..*Read from backlog item 137, which it names\..*2 of 5 lanes finished/);
+    assert.match(card.textContent ?? '', /Part of "Fit for colleagues" \(2026-12-19-request\.md\): records off main\..*Read from backlog item 137, which it names\..*2 of 5 lanes finished/);
     (([...card.querySelectorAll('button')].find((b) => b.textContent === 'Details')) as HTMLElement).click();
     assert.ok(doc.querySelector('[data-need="board:8"] .xdetails')?.textContent?.includes('issue/a-20261214-11-x, 9d3a87d'), 'Details keeps the record whole');
     assert.match(doc.querySelector('[data-need="board:9"]')?.textContent ?? '', /So whatNot given Ask whyIt names the brief \u201cThe demo\u201d\./);
@@ -690,7 +691,8 @@ suite('webview pages', () => {
     assert.deepStrictEqual(p.posted, [], 'only starts the answer');
     assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
     const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
-    assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also hereComes with: the run agreed$/, 'a command to type stays');
+    assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also here$/, 'a command to type stays');
+    assert.match(p.text(), /may leave you something:.*Done: x; your go\./, 'in sight, after the plain steps');
     const fold = doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement;
     assert.strictEqual(fold.open, false);
     assert.strictEqual(fold.querySelector('b'), null, 'record text is never markup');
@@ -699,37 +701,35 @@ suite('webview pages', () => {
     fold.dispatchEvent(new p.dom.window.Event('toggle'));
     p.send({ type: 'data', data: d });
     assert.deepStrictEqual((p.state() as { ceoOpen?: object }).ceoOpen, { closed: true }, 'and across a reload');
-    assert.match(p.text(), /One worded in a way the panel does not know would only be here\./);
+    assert.match(p.text(), /Every other line is in your list, whole\./);
     assert.match(p.text(), /The record gives no reason for these\./);
     assert.strictEqual((doc.querySelector('details[data-fold="closed"]') as HTMLDetailsElement).open, true, 'an opened fold stays open across a refresh');
     assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
     assert.deepStrictEqual(p.errors, []);
   });
 
-  test('calm text drops only references inside brackets, never a condition, an amount or an option', () => {
+  test('a bracket of references is set quiet, and no word of a record is ever left out', () => {
     const p = page('main.js');
-    const calm = (t: string) => {
+    const show = (t: string) => {
       const src = { file: 'board/BOARD.md', line: 9 };
       p.send({ type: 'data', data: { ...(mainData as object), ceoNext: [{ text: t, step: t, src }], ceoNextTotal: 1 }, tab: 'ceo' });
-      return p.dom.window.document.querySelector('.next-ceo .step')?.textContent;
+      const el = p.dom.window.document.querySelector('.next-ceo .step');
+      return [el?.textContent, [...(el?.querySelectorAll('.ref') ?? [])].map((x) => x.textContent)];
     };
-    for (const [from, to] of [
-      ['The branches (four design/*, issue/atrio-20261214-11-standard) kept locally (their remotes deleted, atrio-20261219-1/cto/3): keep or delete.', 'The branches kept locally (their remotes deleted): keep or delete.'],
-      ['Reliable (the CEO\'s request, 2026-12-19-request-public.md): records off main.', 'Reliable (the CEO\'s request): records off main.'],
-      ['His go (2026-12-20-go.md, brief atrio-20261220-1) at (c08b12a).', 'His go at.'],
-      ['Sign the note (before Wednesday, docs/releases.md step 3)', 'Sign the note (before Wednesday, docs/releases.md step 3)'],
-      ['The go (the start-load check and the approval page; atrio-20261216-2/cto/50).', 'The go (the start-load check and the approval page).'],
-      ['Go (docs/a1.md and docs/b2.md; the plan; the note).', 'Go (the plan; the note).'],
-      ['Records (A a branch, B docs/x.md)', 'Records (A a branch, B docs/x.md)'],
-    ]) {
-      assert.strictEqual(calm(from), to);
-    }
-    for (const same of ['Go (docs/a1.md and the price)', 'The next .vsix, and .claude/x', 'Delete all old files (except CLAUDE.md)?', 'Delete every branch (not design/v3-x)', 'Raise the budget (from 400M/550M to 600M/700M)?', 'Send it (costs $400 a month, see plan.md)?', 'Upgrade the runtime (Node.js 22 required)?', 'Open the window (/atrio-tl)', 'Ship it (yes/no)?', 'v2.7 (v2.7/v2.8)', 'The page (Linux/Windows)', 'Run (from ubuntu/22.04 to ubuntu/24.04)', 'Merge (by Wednesday/2026-12-23)', 'Pick (weekly/2-day)']) {
-      assert.strictEqual(calm(same), same);
+    for (const [text, refs] of [
+      ['His go (2026-12-20-go.md, brief atrio-20261220-1) at (c08b12a).', ['(2026-12-20-go.md, brief atrio-20261220-1)', '(c08b12a)']],
+      ['The text (STANDARD \u00a71, docs/vision.md, the version in the check)', []],
+      ['Delete the branch (design/v3-draft)?', ['(design/v3-draft)']],
+      ['Rename (from old/v1 to new/v2)?', []],
+      ['Pay it (non-refundable, invoice-20261201-4)', []],
+      ['Sign the note (before Wednesday, docs/releases.md)', []],
+      ['An open bracket (docs/a1.md', []],
+    ] as [string, string[]][]) {
+      assert.deepStrictEqual(show(text), [text, refs]);
     }
     // A long run of joined references ends at once: no backtracking.
     const at = Date.now();
-    calm('Go (' + 'a1/b.md and '.repeat(80) + 'x)');
+    show('Go (' + 'a1/b.md and '.repeat(80) + 'x)');
     assert.ok(Date.now() - at < 2000);
   });
 

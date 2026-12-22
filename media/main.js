@@ -753,10 +753,18 @@ function ceoPage(page) {
   if (c.next) {
     // The CEO page's "Next for the CEO": what heads your way, not asked yet, so there is no answer box.
     page.appendChild(h('h3', {}, 'Your next steps (' + c.next + ')'));
-    page.appendChild(nextStepsList(data.ceoNext));
-    const bare = data.ceoNext.filter((x) => !x.why && !x.about).length;
+    const steps = data.ceoNext.filter((x) => !x.saysDone);
+    const check = data.ceoNext.filter((x) => x.saysDone);
+    if (steps.length) {
+      page.appendChild(nextStepsList(steps));
+    }
+    const bare = steps.filter((x) => !x.why && !x.about).length;
     if (bare) {
-      page.appendChild(h('p', { class: 'note' }, bare === data.ceoNext.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
+      page.appendChild(h('p', { class: 'note' }, bare === steps.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
+    }
+    if (check.length) {
+      page.appendChild(h('p', { class: 'note' }, 'These open with "Done", but say more than that, so they may leave you something:'));
+      page.appendChild(nextStepsList(check, 'small'));
     }
     if (c.next > data.ceoNext.length) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + data.ceoNext.length + ' of ' + c.next + ' are shown here.'));
@@ -767,9 +775,9 @@ function ceoPage(page) {
   if (closed.length) {
     const total = data.ceoClosedTotal || closed.length;
     page.appendChild(folded('closed', 'Marked done by the CTO (' + total + ')', h('div', {},
-      h('ul', { class: 'plain small closed' }, closed.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source')))),
+      h('ul', { class: 'plain small closed' }, closed.map((x) => h('li', { class: 'wrap', title: x.text }, quiet(x.text), ' ', srcLink(x.src, 'source')))),
       total > closed.length ? h('p', { class: 'note' }, 'The first ' + closed.length + ' of ' + total + ' are shown here.') : null)));
-    page.appendChild(h('p', { class: 'note' }, 'The steps they leave you are in your list. One worded in a way the panel does not know would only be here.'));
+    page.appendChild(h('p', { class: 'note' }, 'Only lines that say one thing is done, and nothing else. Every other line is in your list, whole.'));
   }
   standing(page);
   const p = data.ceoPage;
@@ -807,11 +815,11 @@ function standing(page) {
     return;
   }
   page.appendChild(h('h2', { class: 'needs-head' }, 'How things stand'));
-  const list = (items) => h('ul', { class: 'plain' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, calm(x.text), ' ', srcLink(x.src, 'source'))));
+  const list = (items) => h('ul', { class: 'plain' }, items.map((x) => h('li', { class: 'wrap', title: x.text }, quiet(x.text), ' ', srcLink(x.src, 'source'))));
   if (flying.length) {
     page.appendChild(h('h3', {}, 'Under way'));
     page.appendChild(h('p', { class: 'note' }, 'The briefs in flight, as the backlog lists them.'));
-    page.appendChild(h('ul', { class: 'plain' }, flying.map((b) => h('li', {}, h('span', { title: b.id }, calm(b.title)),
+    page.appendChild(h('ul', { class: 'plain' }, flying.map((b) => h('li', {}, h('span', { title: b.id }, quiet(b.title)),
       h('span', { class: 'muted' }, b.lanes.length ? ' \u00b7 ' + b.finished + ' of ' + b.lanes.length + ' lanes finished' : ''), ' ', srcLink(b.src, 'brief')))));
     if (data.inFlightMore) {
       page.appendChild(h('p', { class: 'note' }, data.inFlightMore + ' more on the Board.'));
@@ -997,7 +1005,7 @@ const FAQ = [
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
   ['Where does So what come from?',
-    'From the reason the decision itself gives. When it gives none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
+    'From the reason the decision states outright ("because ..."). When it states none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',
     'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
   ['Why does the Board show tokens and not hours?',

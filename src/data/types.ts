@@ -255,15 +255,15 @@ export interface NextStep {
   /** The record's line, as written. */
   text: string;
   src: Source;
-  /** What to do: the line up to its colon, or the step itself. */
+  /** What to do: the line up to its colon, or the whole line. */
   step: string;
   /** The rest of the line: what the step covers or is for. */
   about?: string;
-  /** For a step a closed line leaves: that line's own first words. Where it comes from, not why it matters. */
-  from?: string;
   /** Why it matters, read from the backlog item the line names. */
   why?: { text: string; said: string; src: Source };
-  /** Other lines that name the same step. */
+  /** The line opens as done, but says more than that one thing is done, so it may still ask something. */
+  saysDone?: boolean;
+  /** Other lines with the same text. */
   alsoIn?: Source[];
 }
 
