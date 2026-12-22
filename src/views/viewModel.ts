@@ -33,6 +33,7 @@ export interface RoleCard {
   activityLabel: string;
   status: string;
   statusSrc?: Source;
+  noWindow?: string;
   pct: number | null;
   soonAt: number;
   lineAt: number;
@@ -269,6 +270,7 @@ export function roleCard(r: RoleView, heavyWorkAt = 55): RoleCard {
     activityLabel: activityLabel(r),
     status: cut(r.status, 400),
     statusSrc: r.statusSrc,
+    noWindow: r.noWindow,
     pct: g ? g.pct : null,
     soonAt: r.handOffAt - 5,
     lineAt: r.handOffAt,

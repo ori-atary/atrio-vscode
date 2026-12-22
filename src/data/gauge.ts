@@ -241,9 +241,9 @@ export interface GaugeFile {
   mtimeMs: number;
 }
 
-/** The newest gauge state files for a role skill, for a role with no seat file. */
-export async function newestForRole(gaugeDir: string, skill: string, limit = 50): Promise<GaugeFile | undefined> {
-  const names = (await listDir(gaugeDir)).filter((n) => /^[A-Za-z0-9-]{8,80}\.json$/.test(n));
+/** The newest gauge state for a role skill, for a role with no seat file; never one of the `taken` sessions. */
+export async function newestForRole(gaugeDir: string, skill: string, taken: ReadonlySet<string> = new Set(), limit = 50): Promise<GaugeFile | undefined> {
+  const names = (await listDir(gaugeDir)).filter((n) => /^[A-Za-z0-9-]{8,80}\.json$/.test(n) && !taken.has(n.slice(0, -5)));
   const stats: GaugeFile[] = [];
   for (const n of names) {
     const st = await statOrNull(path.join(gaugeDir, n));

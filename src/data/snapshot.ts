@@ -10,7 +10,7 @@ import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
-import { readSeats, Seat } from './seats';
+import { namedSessions, plainTlUnsure, readSeats, Seat } from './seats';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
@@ -195,8 +195,10 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     };
     role.state = await readStateFile(opts.root, seat);
     let sessionId = role.sessionId;
-    if (!sessionId && !s) {
-      const g = await newestForRole(opts.machine.gaugeDir, skill);
+    // The newest window of the command, never one a seat file names; none for the plain Team Lead where it could be another's.
+    role.noWindow = seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
+    if (!sessionId && !s && !role.noWindow) {
+      const g = await newestForRole(opts.machine.gaugeDir, skill, namedSessions(seats));
       if (g) {
         sessionId = g.sessionId;
         role.sessionId = sessionId;
@@ -224,7 +226,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     const a = activityOf(role, now, opts.workingSeconds ?? WORKING_SECONDS);
     role.activity = a.activity;
     role.gaugeNote = a.note;
-    role.status = a.status;
+    role.status = role.noWindow ?? a.status;
     role.statusSrc = a.src ?? role.statusSrc;
     out.push(role);
   }

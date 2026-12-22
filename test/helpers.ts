@@ -189,6 +189,27 @@ export function makeMachine(opts: MachineOptions = {}): string {
   return dir;
 }
 
+/** A second Team Lead window, a made-up one: the same command as the plain Team Lead, and the newest gauge state. */
+export const OTHER = '44444444-aaaa-4bbb-8ccc-000000000004';
+
+export function secondTl(machine: string): void {
+  const dir = path.join(machine, 'roleopt-state');
+  const first = JSON.parse(fs.readFileSync(path.join(dir, `${SID.tl}.json`), 'utf8'));
+  fs.writeFileSync(path.join(dir, `${OTHER}.json`), JSON.stringify({ ...first, seat: 'tl-backend', pct: 31, fired: [] }));
+  // Older than the second window's, whatever the file system's clock made of writes so close together.
+  const before = new Date(Date.now() - 60_000);
+  for (const id of Object.values(SID)) {
+    fs.utimesSync(path.join(dir, `${id}.json`), before, before);
+  }
+}
+
+/** A seat file as the gauge writes it; a string goes in as it is, for a file that cannot be read. */
+export function seatFile(root: string, seat: string, content: object | string): void {
+  const dir = path.join(root, '.claude', 'atrio', 'seats');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${seat}.json`), typeof content === 'string' ? content : JSON.stringify(content));
+}
+
 // Removes the temporary folders. On Windows a file can stay locked for a moment after a watcher or a child
 // process lets go of it (ENOTEMPTY, EBUSY, EPERM), so this retries; a folder that still will not go is left in the
 // temporary folder with a note, since it says nothing about the panel.

@@ -131,6 +131,8 @@ function draw(d) {
         subs && /^(supervising|draining)/.test(activityWord(r)) ? h('button', { class: 'link sub-open', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': activityWord(r) + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, activityWord(r))
           : h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
         h('span', { class: 'wrap' }, r.status || '')) : null,
+      // A role with no window has no status line, so why it has none is said on a line of its own.
+      r.noWindow ? h('div', { class: 'small muted wrap' }, r.noWindow) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
       subs ? h('div', { class: 'small subs-line' },
         h('button', { class: 'link', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': subs + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, subs),

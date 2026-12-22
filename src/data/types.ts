@@ -254,6 +254,8 @@ export interface RoleView {
   mergeInFlight?: boolean;
   transcript?: TranscriptView;
   seatSrc?: Source;
+  /** Why the panel takes no window for this role from the gauge's states, when it could be another role's. */
+  noWindow?: string;
 }
 
 export interface NeedItem {
