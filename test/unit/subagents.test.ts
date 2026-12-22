@@ -257,6 +257,26 @@ suite('sub-agents: a reviewer run as a general agent', () => {
     }
   });
 
+  test('a review with a colon or a bracket after it counts', () => {
+    for (const title of ['Security review: the export scripts', 'Code review: correctness and robustness', 'L4 fresh review (the parser)']) {
+      assert.deepStrictEqual(kindOf('general-purpose', title), { kind: 'reviewer', kindFrom: 'title' }, title);
+    }
+  });
+
+  test('work after, from or for a review is not a review, and a title the rule cannot tell is missed', () => {
+    for (const title of [
+      'The reader: three follow-ups from re-review',
+      'Fixes from the review',
+      'Lane E1: fix round after review',
+      'Open the PR for review',
+      'Notes after the review: the export',
+      // A miss, and meant as one: the words in the middle of a title are not read.
+      'Part A: review the reader',
+    ]) {
+      assert.deepStrictEqual(kindOf('general-purpose', title), { kind: 'other' }, title);
+    }
+  });
+
   test('a title that only mentions a review, or a type that says something, is left as it is', () => {
     for (const title of ['Fix round after the review', 'Address the review', 'Review findings fix', 'Build the review page', 'Build the parser']) {
       assert.deepStrictEqual(kindOf('general-purpose', title), { kind: 'other' }, title);
