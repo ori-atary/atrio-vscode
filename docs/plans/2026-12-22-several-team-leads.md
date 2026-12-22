@@ -93,3 +93,23 @@ the hand-over steps' lanes measured (a large worker 12M, a fix round 1.4M to 8M,
 - **Speed: no added cost seen.** A whole reading of ATRIO's records took 3.1 to 3.4 s with the reader and 3.2 to 4.2 s on main
   without it (three runs each, side by side, on one busy machine). A reading of over 3 s is slow by itself; that is main's
   own matter, for a later release.
+
+## Part A: what changes before it lands (after the review of `4bcf055`)
+
+The review passed the reader with minors. It lands on top of part D (`design/0.6.0-named-seats`), with these changes only:
+
+1. **An older window is never passed off as the live one.** When another session of the folder was written later than the
+   quiet one chosen, the row's reason and its status say so: another window is active there, and it is not known whose. The
+   reason says "found", not "typed latest".
+2. **The search from the end of a transcript goes.** It found nothing on real records that the search from the start did
+   not, and what it found was later lost. The reason then reads: the command was not found in the part that was read.
+3. **No messages in the snapshot.** The reader keeps what the plan names: activity, sub-agents, context, the latest line,
+   the state file's lists. The window's messages are dropped before the snapshot, which is also the extension's API.
+4. **One window, one row.** A row that names the project's own folder is refused with a reason; a second row with the same
+   folder and command says that it is the same window as the first.
+5. **One bad row does not take the others with it.** Each row is read by itself, with its own warning.
+6. **The pattern for web addresses** has a limit on the length of its scheme, so a long word cannot slow a reading.
+7. **README:** one sentence on what is read in sibling folders, when, and what is not.
+
+Tests: each change; and the five gaps the review found: another folder's active session, the early stop, the five-session
+limit, cutting the known folders, a partial first line.
