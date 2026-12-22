@@ -173,6 +173,15 @@ suite('ATRIO main\'s own board', () => {
       assert.strictEqual(s.ceoNext?.length, 3);
       assert.match(s.ceoNext?.[0].text ?? '', /^One \/atrio window, when the CTO says it is ready/);
       assert.deepStrictEqual(s.ceoNext?.[0].src, { file: 'board/BOARD.md', line: 12 });
+      assert.deepStrictEqual(s.ceoNext?.map((x) => x.step), [
+        'One /atrio window, when the CTO says it is ready',
+        'Your go on the README, docs/vision.md and the manual\'s wording (2026-12-17-readme-vision-direction-and-human-read.md), from the docs gate',
+        'Your go on the v2.7 release note, before the tag (docs/releases.md, step 3)',
+      ]);
+      assert.match(s.ceoNext?.[0].about ?? '', /^The three helpers /);
+      assert.strictEqual(s.ceoNext?.[0].why, undefined, 'two items named: neither one says why');
+      assert.deepStrictEqual(s.ceoBlocked?.map((x) => x.text), ['Nothing blocked. The benchmark\'s runs wait for v2.7 on Linux (item 48), after the tag.']);
+      assert.strictEqual(s.ceoRisks?.length, 2);
       fs.rmSync(path.join(root, 'board', 'BOARD.md'));
       assert.deepStrictEqual(await readCeoNext(root), []);
     } finally {

@@ -163,6 +163,11 @@ export function mergeDate(said: string): string | undefined {
 const FINISHED = new Set<LaneWord>(['merged', 'done', 'folded']);
 const AT_WORK = new Set<LaneWord>(['being built', 'built', 'in review', 'fix round', 'part merged', 'signed', 'accepted']);
 
+/** How many of a brief's lanes the records say are finished. */
+export function finishedLanes(b: Pick<BriefView, 'lanes'>): number {
+  return b.lanes.filter((l) => FINISHED.has(queueLane(l).word)).length;
+}
+
 export { recordTime };
 
 /**

@@ -269,8 +269,29 @@ export interface NeedItem {
   src: Source;
   /** Read out of a state file's prose, not a record of a decision; the view says so. */
   inferred?: boolean;
+  /** On the board's "Decisions waiting" list: only these are said to wait. */
+  listed?: boolean;
   /** The CEO's executive summary of it (feature and effect; What, So what, Now what). */
   summary?: NeedSummary;
+}
+
+/** One line of "Next for the CEO", whole. */
+export interface NextStep {
+  /** The record's line, as written. */
+  text: string;
+  src: Source;
+  /** What to do: the line up to its colon, or the whole line. */
+  step: string;
+  /** The rest of the line: what the step covers or is for. */
+  about?: string;
+  /** The line's own "So what:", in its words. */
+  soWhat?: string;
+  /** Where the line gives no "So what:": the words of the one backlog item it names. */
+  why?: { text: string; said: string; src: Source };
+  /** The line opens as done ("Done: ..."). It may still ask something, so it is shown, after the plain steps. */
+  saysDone?: boolean;
+  /** Other lines with the same text. */
+  alsoIn?: Source[];
 }
 
 export interface NeedSummary {
@@ -280,6 +301,17 @@ export interface NeedSummary {
   what: string;
   /** So what: why it matters, in the record's own words. */
   soWhat?: string;
+  /**
+   * Set when the ask itself gives no reason and `soWhat` was read elsewhere: from the brief's short version or its
+   * Definition of Done, or from the backlog item the ask is about. `said` names that record in words; the view shows it.
+   */
+  soWhatFrom?: { said: string; src: Source };
+  /** Where the brief the ask belongs to stands: accepted, or in flight with its lanes finished. */
+  stands?: string;
+  /** What the CEO has to do about it, in one plain sentence. */
+  todo?: string;
+  /** What else the ask says that is no reason and no default ("Reviews passed with minors.", "Recommendation after v2.7.1."), as written. */
+  recordAdds?: string;
   /**
    * The record asks the CEO something and gives no reason why: the view shows So what as "Not given" rather than
    * leaving the row out. False for a line read from a state file that asks nothing, which may be a status note.
@@ -339,6 +371,8 @@ export interface BriefView {
   /** "The short version": what the CEO gets and why now. */
   short?: string;
   shortSrc?: Source;
+  /** The first line of its Definition of Done, with its line. */
+  done?: { text: string; line: number };
   /** The full form's "Definitions": each word the brief uses in a fixed sense. */
   definitions?: { term: string; meaning: string; line: number }[];
   /** Whether the backlog's own in-flight list names it; undefined when the backlog keeps no such list. */
@@ -602,6 +636,8 @@ export interface Snapshot {
   trusted: boolean;
   roles: RoleView[];
   needs: NeedItem[];
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList?: boolean;
   /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
   glossary: GlossaryTerm[];
   briefs: BriefView[];
@@ -616,8 +652,11 @@ export interface Snapshot {
   timeline: TimelineView;
   guard?: GuardView;
   ceoPage?: { url?: string; file?: string; src: Source };
-  /** The CEO's page's "Next for the CEO": what comes to the CEO next, not yet asked; no answer box. */
-  ceoNext?: { text: string; src: Source }[];
+  /** The CEO's page's "Next for the CEO": what comes to the CEO next; no answer box. */
+  ceoNext?: NextStep[];
+  /** The CEO's page's "Blocked" and "Risks" lists, as written. */
+  ceoBlocked?: { text: string; src: Source }[];
+  ceoRisks?: { text: string; src: Source }[];
   worktrees: { path: string; branch: string }[];
   warnings: string[];
 }

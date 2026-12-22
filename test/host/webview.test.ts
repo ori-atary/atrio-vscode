@@ -10,6 +10,8 @@ import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import { needsLine, statusText, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
+import { buildSnapshot } from '../../src/data/snapshot';
+import { machinePaths } from '../../src/data/gauge';
 import { readSettings } from '../../src/settings';
 import { Controller } from '../../src/controller';
 
@@ -68,6 +70,14 @@ function openNeed(p: Page, id?: string): void {
   const b = p.dom.window.document.querySelector(sel);
   assert.ok(b, 'a folded decision ' + (id ?? ''));
   (b as HTMLElement).click();
+}
+
+/** The same data with every decision on the board's "Decisions waiting" list: the sample project's are a brief's. */
+function onList(data: unknown): any {
+  const d = JSON.parse(JSON.stringify(data));
+  d.needs.forEach((n: { listed: boolean }) => (n.listed = true));
+  d.waitingTotal = d.needsTotal;
+  return d;
 }
 
 function button(p: Page, label: string): HTMLElement {
@@ -196,7 +206,7 @@ suite('webview pages', () => {
 
   test('a decision reads as an executive summary: feature and effect on top, then What, So what, Now what', () => {
     const p = page('sidebar.js');
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
     openNeed(p, 'brief:demo-20261215-1');
     const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
@@ -438,7 +448,7 @@ suite('webview pages', () => {
 
   test('sidebar: each decision is one line until opened; opening one folds the others; the choice survives a refresh', () => {
     const p = page('sidebar.js');
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
     const id = 'brief:demo-20261215-1';
     const card = () => doc.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement;
@@ -448,10 +458,10 @@ suite('webview pages', () => {
     (card().querySelector('.xfold') as HTMLElement).click();
     assert.ok(!card().classList.contains('folded'));
     assert.deepStrictEqual([...card().querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     assert.ok(!card().classList.contains('folded'), 'a refresh keeps it open');
     const again = page('sidebar.js', p.state());
-    again.send({ type: 'data', data: sideData });
+    again.send({ type: 'data', data: onList(sideData) });
     assert.ok(!(again.dom.window.document.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement).classList.contains('folded'), 'and so does a reload');
     const other = doc.querySelector('.card.exec.folded') as HTMLElement;
     const otherId = other.dataset.need as string;
@@ -538,6 +548,20 @@ suite('webview pages', () => {
     assert.deepStrictEqual([...p.errors, ...q.errors], []);
   });
 
+  test('a recommendation that says more than its button shows its words', () => {
+    const words = (recommendation: string) => {
+      const d = onList(sideData);
+      Object.assign(d.needs[0].summary, { options: [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }], recommendation });
+      const p = page('sidebar.js');
+      p.send({ type: 'data', data: d });
+      const doc = p.dom.window.document;
+      (doc.querySelector('.card.exec.folded .xfold') as HTMLElement | null)?.click();
+      return doc.querySelector('.card.exec:not(.folded)')?.textContent ?? '';
+    };
+    assert.match(words('yes, if CI is green'), /Recommended: yes, if CI is green/);
+    assert.doesNotMatch(words('yes'), /Recommended: /);
+  });
+
   test('an ask with no reason shows So what as "Not given", styled as missing', () => {
     const d = JSON.parse(JSON.stringify(sideData));
     const need = d.needs[0];
@@ -558,7 +582,7 @@ suite('webview pages', () => {
   });
 
   test('review fixes: no source note as a headline, no So what row for a status note, rows work from the keyboard, the Board in rank order', () => {
-    const d = JSON.parse(JSON.stringify(sideData));
+    const d = onList(sideData);
     const need = d.needs[0];
     need.inferred = true;
     need.summary.feature = undefined;
@@ -568,7 +592,7 @@ suite('webview pages', () => {
     p.send({ type: 'data', data: d });
     const doc = p.dom.window.document;
     const fold = doc.querySelector('.card.exec.folded .xfold') as HTMLElement;
-    assert.ok(/^\u25b8Pick the release order for lanes E1 and E2$/.test(fold.textContent ?? ''), fold.textContent ?? '');
+    assert.ok(/^\u25b8Pick the release order for lanes E1 and E2\u2026$/.test(fold.textContent ?? ''), fold.textContent ?? '');
     assert.ok(!/BACKLOG\.md|state file/.test(fold.textContent ?? ''), 'no file name and no source note on the line');
     fold.click();
     const card = doc.querySelector('.card.exec:not(.folded)') as HTMLElement;
@@ -620,7 +644,7 @@ suite('webview pages', () => {
   });
 
   test('Needs you: Decisions and Your next steps each counted; "nothing waiting" only when both are empty', () => {
-    const d = JSON.parse(JSON.stringify(sideData));
+    const d = onList(sideData);
     d.ceoNext = [{ text: 'Open an /atrio window when the CTO says it is ready.', src: { file: 'board/BOARD.md', line: 12 } }];
     d.ceoNextTotal = 1;
     const n = d.needsTotal;
@@ -640,6 +664,7 @@ suite('webview pages', () => {
     const none = JSON.parse(JSON.stringify(d));
     none.needs = [];
     none.needsTotal = 0;
+    none.waitingTotal = 0;
     none.ceoNext = [];
     none.ceoNextTotal = 0;
     for (const script of ['sidebar.js', 'main.js'] as const) {
@@ -652,13 +677,208 @@ suite('webview pages', () => {
     assert.deepStrictEqual([p.errors, m.errors], [[], []]);
   });
 
+  test('the CEO page in plain words: a lead line, the source of a read So what, Ask why, closed lines folded, how things stand', () => {
+    const d = JSON.parse(JSON.stringify(mainData));
+    const src = { file: 'board/BOARD.md', line: 8 };
+    d.needs = [
+      { id: 'board:8', question: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', askRole: 'cto', inferred: false, src, summary: {
+        what: 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete.', soWhat: 'Part of "Fit for colleagues" (2026-12-19-request.md): records off main.', soWhatFrom: { said: 'backlog item 137, which it names', src: { file: 'board/BACKLOG.md', line: 152 } },
+        feature: { name: 'Fit for colleagues', briefId: 'a-20261219-1', src }, stands: 'Its brief is in flight: 2 of 5 lanes finished.', todo: 'Choose one.', options: [{ label: 'Keep', recommended: false }, { label: 'Delete', recommended: false }], derived: ['what', 'options', 'feature'] } },
+      { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, feature: { name: 'The demo', briefId: 'a-20261219-2', src }, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: ['feature'] } },
+    ];
+    d.needs.forEach((n: { listed: boolean }) => (n.listed = true));
+    d.needsTotal = d.waitingTotal = 2;
+    d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', src, alsoIn: [src] }, { text: 'Done: x; his go.', step: 'Done: x; your go.', saysDone: true, src }];
+    d.ceoNextTotal = 2;
+    d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
+    d.ceoRisks = [{ text: 'Spend runs over.', src }];
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.deepStrictEqual(p.errors, []);
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '2 decisions wait for your answer, and 2 steps are on your list.');
+    const card = doc.querySelector('[data-need="board:8"]') as HTMLElement;
+    assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The old branches (issue/a-20261214-11-x, 9d3a87d): keep or delete', 'the question heads the card, whole');
+    assert.deepStrictEqual([...card.querySelectorAll('.xfeature .ref')].map((x) => x.textContent), ['(issue/a-20261214-11-x, 9d3a87d)'], 'its references are set quiet');
+    assert.deepStrictEqual([...card.querySelectorAll('.xlabel')].map((x) => x.textContent), ['So what', 'Now what']);
+    assert.match(card.textContent ?? '', /Part of "Fit for colleagues" \(2026-12-19-request\.md\): records off main\..*Read from backlog item 137, which it names\..*2 of 5 lanes finished/);
+    (([...card.querySelectorAll('button')].find((b) => b.textContent === 'Details')) as HTMLElement).click();
+    assert.ok(doc.querySelector('[data-need="board:8"] .xdetails')?.textContent?.includes('issue/a-20261214-11-x, 9d3a87d'), 'Details keeps the record whole');
+    assert.match(doc.querySelector('[data-need="board:9"]')?.textContent ?? '', /So whatNot given Ask whyIt names the brief \u201cThe demo\u201d\./);
+    p.posted.length = 0;
+    ([...doc.querySelectorAll('[data-need="board:9"] button')].find((b) => b.textContent === 'Ask why') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [], 'only starts the answer');
+    assert.match((doc.querySelector('[data-need="board:9"] textarea') as HTMLTextAreaElement).value, /^Why does this need me/);
+    const li = doc.querySelector('ul.next-ceo li') as HTMLElement;
+    assert.match(li.textContent ?? '', /^Sign in \(\/lab-tl\) source \u00b7 also here$/, 'a command to type stays');
+    assert.match(p.text(), /may still leave you something, so they stay in sight:.*Done: x; your go\./, 'in sight, after the plain steps');
+    assert.match(p.text(), /The record gives no reason for these\./);
+    assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('only the board\'s list is said to wait: the lead, the counts, the tab, both headlines and the status bar; the rest sits apart', () => {
+    const sample = mainData as { waitingTotal: number; needsTotal: number; needs: { listed: boolean }[] };
+    assert.ok(sample.needsTotal > 0 && sample.waitingTotal === 0 && sample.needs.every((n) => n.listed === false), 'a brief\'s question is not listed');
+    const src = { file: 'board/BOARD.md', line: 8 };
+    const summary = (what: string) => ({ what, todo: 'Say yes or no.', recommendation: 'yes', options: [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }], derived: [] });
+    const d = JSON.parse(JSON.stringify(mainData));
+    d.needs = [
+      { id: 'board:8', listed: true, question: 'Keep the branches?', askRole: 'cto', inferred: false, src, summary: summary('Keep the branches?') },
+      { id: 'brief:a-20261222-6', listed: false, question: 'His go on the gated text?', askRole: 'cto', inferred: false, src, summary: summary('His go on the gated text?') },
+    ];
+    d.needsTotal = 2;
+    d.waitingTotal = 1;
+    d.keepsList = true;
+    d.ceoNext = [];
+    d.ceoNextTotal = 0;
+    const apart = 'Named in a brief or a state file: may come later, or be answered already';
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '1 decision waits for your answer.');
+    assert.strictEqual(doc.querySelector('.needs-head .count')?.textContent, '1 decision · 0 next steps');
+    assert.ok([...doc.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page (1)'));
+    assert.deepStrictEqual([...doc.querySelectorAll('.page h3')].map((x) => x.textContent).slice(0, 2), ['Decisions (1)', apart + ' (1)']);
+    const card = (id: string) => doc.querySelector('[data-need="' + id + '"]') as HTMLElement;
+    assert.deepStrictEqual([...card('board:8').querySelectorAll('.btn.primary')].map((b) => b.textContent), ['Yes (recommended)']);
+    const later = card('brief:a-20261222-6');
+    assert.strictEqual(later.querySelectorAll('.primary').length, 0, 'nothing is pressed for him');
+    assert.doesNotMatch(later.textContent ?? '', /\(recommended\)/);
+    assert.match(later.textContent ?? '', /Recommended: yes/, 'the recommendation stays as text');
+    ([...later.querySelectorAll('button')].find((b) => b.textContent === 'Yes') as HTMLElement).click();
+    const answer = card('brief:a-20261222-6');
+    assert.ok(answer.querySelector('textarea'), 'he can still answer it');
+    assert.strictEqual(answer.querySelectorAll('.primary').length, 0);
+
+    d.needs.shift();
+    d.needsTotal = 1;
+    d.waitingTotal = 0;
+    d.ceoNext = [{ text: 'Sign in.', step: 'Sign in', src }];
+    d.ceoNextTotal = 1;
+    const q = page('main.js');
+    q.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.strictEqual(q.dom.window.document.querySelector('.lead')?.textContent, 'No decision waits for your answer, 1 question from a brief or a state file is listed apart, and 1 step is on your list.');
+    assert.ok([...q.dom.window.document.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page'), 'no number on the tab');
+    const s = page('sidebar.js');
+    s.send({ type: 'data', data: d });
+    assert.strictEqual(s.dom.window.document.querySelector('section h2 .headline')?.textContent, '0 decisions · 1 next step');
+    assert.deepStrictEqual([...s.dom.window.document.querySelectorAll('h3.group')].map((x) => x.firstChild?.textContent), [apart, 'Your next steps']);
+
+    const snap = { ok: true, roles: [], needs: [{ listed: true }, {}, {}], ceoNext: [] };
+    assert.match(statusText(snap as never), /\$\(bell\) 1$/);
+    assert.strictEqual(needsLine(snap as never), 'Needs you: 1 decision · 0 next steps.');
+    assert.doesNotMatch(statusText({ ...snap, needs: [{}] } as never), /bell/);
+    assert.deepStrictEqual([p.errors, q.errors, s.errors], [[], [], []]);
+  });
+
+  test('a step: its words and its own So what are plain, only the backlog\'s words are grey, and every step with no reason is counted', () => {
+    const src = { file: 'board/BOARD.md', line: 15 };
+    const d = JSON.parse(JSON.stringify(mainData));
+    d.ceoNext = [
+      { text: 'a', step: 'A fresh window', about: 'Its next brief is ready.', soWhat: 'the benchmark stands still until it opens.', src },
+      { text: 'b', step: 'The first outside user', why: { text: 'Item 22, which it names: "A first outside user"', said: 'backlog item 22', src }, src },
+      { text: 'c', step: 'Release it', about: 'Your yes to release it.', src },
+      { text: 'e', step: 'Sign in', src },
+    ];
+    d.ceoNextTotal = 4;
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    const li = [...p.dom.window.document.querySelectorAll('ul.next-ceo li')];
+    const parts = (i: number) => [...li[i].querySelectorAll(':scope > div')].map((x) => [x.textContent, x.className]);
+    assert.deepStrictEqual(parts(0), [['Its next brief is ready.', ''], ['So what: the benchmark stands still until it opens.', '']]);
+    assert.deepStrictEqual(parts(1), [['Item 22, which it names: "A first outside user" backlog item 22', 'small muted']]);
+    assert.deepStrictEqual(parts(2), [['Your yes to release it.', '']]);
+    assert.match(p.text(), /The record gives no reason for 2 of these\./);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('the sample project as it is keeps no list: the page, the tab, the sidebar and the tooltip say so and count its questions', () => {
+    const said = 'The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file';
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'ceo' });
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, said + '.');
+    assert.strictEqual(doc.querySelector('.needs-head .count')?.textContent, '2 questions · 0 next steps');
+    assert.ok([...doc.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page (2 questions)'));
+    const s = page('sidebar.js');
+    s.send({ type: 'data', data: sideData });
+    const sd = s.dom.window.document;
+    assert.strictEqual(sd.querySelector('section h2 .headline')?.textContent, '2 questions · 0 next steps');
+    assert.strictEqual(sd.querySelector('section p')?.textContent, said + '.');
+    const tip = statusTooltip(sideSnapshot as never).value;
+    assert.ok(tip.includes(said + '.'), tip);
+    for (const t of [p.text(), s.text(), tip]) {
+      assert.doesNotMatch(t, /anything waiting|Nothing needs you|No decision waits|\b\d+ decisions?\b/);
+    }
+    assert.deepStrictEqual([p.errors, s.errors], [[], []]);
+  });
+
+  test('an empty list while a brief asks: none waits, and the other questions are still counted', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), '# Board\n\n## Decisions waiting\n\nNone right now.\n');
+      const snap = await buildSnapshot({ root, machine: machinePaths({ claudeConfigDir: machine }), trusted: false, readTranscripts: false, activityHours: 1, backlogTop: 4 });
+      const view = toView(snap, [], readSettings());
+      const p = page('main.js');
+      p.send({ type: 'data', data: view, tab: 'ceo' });
+      assert.strictEqual(p.dom.window.document.querySelector('.lead')?.textContent, 'No decision waits for your answer, and 2 questions from a brief or a state file are listed apart.');
+      const tip = statusTooltip(snap).value;
+      assert.ok(tip.includes('Needs you: 0 decisions · 0 next steps. 2 questions are named in a brief or a state file.'), tip);
+      assert.deepStrictEqual(p.errors, []);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('each group of cards is cut at its own limit and says how many it leaves out', () => {
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    const one = snap.needs[0];
+    snap.needs = [...Array(27).keys()].map((i) => ({ ...one, id: 'n' + i, listed: i < 14 }));
+    snap.keepsList = true;
+    const view = toView(snap, [], readSettings());
+    assert.deepStrictEqual([view.needs.filter((n) => n.listed).length, view.needs.filter((n) => !n.listed).length], [12, 12]);
+    const p = page('main.js');
+    p.send({ type: 'data', data: view, tab: 'ceo' });
+    const notes = [...p.dom.window.document.querySelectorAll('.page .note')].map((x) => x.textContent);
+    assert.ok(notes.includes('The first 12 of 14 are shown here; 2 are left out.'), notes.join(' | '));
+    assert.ok(notes.includes('The first 12 of 13 are shown here; 1 is left out.'), notes.join(' | '));
+  });
+
+  test('a bracket of references is set quiet, and no word of a record is ever left out', () => {
+    const p = page('main.js');
+    const show = (t: string) => {
+      const src = { file: 'board/BOARD.md', line: 9 };
+      p.send({ type: 'data', data: { ...(mainData as object), ceoNext: [{ text: t, step: t, src }], ceoNextTotal: 1 }, tab: 'ceo' });
+      const el = p.dom.window.document.querySelector('.next-ceo .step');
+      return [el?.textContent, [...(el?.querySelectorAll('.ref') ?? [])].map((x) => x.textContent)];
+    };
+    for (const [text, refs] of [
+      ['His go (2026-12-20-go.md, brief atrio-20261220-1) at (c08b12a).', ['(2026-12-20-go.md, brief atrio-20261220-1)', '(c08b12a)']],
+      ['The text (STANDARD \u00a71, docs/vision.md, the version in the check)', []],
+      ['Delete the branch (design/v3-draft)?', ['(design/v3-draft)']],
+      ['Rename (from old/v1 to new/v2)?', []],
+      ['Pay it (non-refundable, invoice-20261201-4)', []],
+      ['Sign the note (before Wednesday, docs/releases.md)', []],
+      ['An open bracket (docs/a1.md', []],
+    ] as [string, string[]][]) {
+      assert.deepStrictEqual(show(text), [text, refs]);
+    }
+    // A long run of joined references ends at once: no backtracking.
+    const at = Date.now();
+    show('Go (' + 'a1/b.md and '.repeat(80) + 'x)');
+    assert.ok(Date.now() - at < 2000);
+  });
+
   test('a decision that other records also ask says "Also in", each a link to its record', () => {
     // The data layer folds the same question asked in the CTO's state into the brief's card (NeedItem.alsoIn).
     const snap = JSON.parse(JSON.stringify(sideSnapshot));
     snap.needs[0].alsoIn = [{ file: 'board/state/cto.md', line: 14 }];
     const view = toView(snap, [], readSettings());
     assert.deepStrictEqual(view.needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 14 }], 'the view model passes it on');
-    assert.strictEqual(view.needs[1]?.alsoIn, undefined);
+    // A long decision: Details has its last words.
+    snap.needs[0].question = `Ship it? ${'word '.repeat(300)}end.`;
+    assert.match(toView(snap, [], readSettings()).needs[0].question, / end\.$/);
     const p = page('sidebar.js');
     p.send({ type: 'data', data: view });
     openNeed(p, view.needs[0].id);

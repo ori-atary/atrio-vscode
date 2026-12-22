@@ -25,18 +25,28 @@ refresh button and **?** for help.
 
 - **Needs you.** Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
   **Decisions** waiting for your answer and **Your next steps**, the "Next for the CEO" list of your page on the board
-  (`board/BOARD.md`), which come to you next and have no answer box. Decisions come most authoritative first: the
-  "Decisions waiting" list of your page on the board, then the "Decisions for the CEO" of each brief in flight, then
-  lines of the CTO's state worded as a wait on you (marked *inferred*, and worded to you inside the waiting phrase:
-  "waits for you"). A state line that asks a brief's own question is not a second card: it shows on the brief's card
+  (`board/BOARD.md`), which come to you next and have no answer box. Every line there is shown,
+  whole; one that opens "Done:" comes after the plain steps, since it can still leave you something. A step's own
+  "So what:" is shown as its reason, in its words; a step without one shows, in grey, the words of the one backlog
+  item it names. Only the "Decisions waiting" list of your page is counted as waiting, in the page's first sentence,
+  the tab, the headline and the status bar. The "Decisions for the CEO" of each brief in flight and the lines of the
+  CTO's state worded as a wait on you (marked *inferred*) come after it, under **Named in a brief or a state file:
+  may come later, or be answered already**: you can answer them, but no button is marked as the one to press.
+  "None open." gives no card. Where your board keeps no "Decisions waiting" list, the page, the sidebar and the
+  tooltip say so and give the number of questions named elsewhere; where the list is empty, they say that none waits
+  and still give that number. Each group shows its first twelve and says how many it leaves out. A state line that asks a brief's own question is not a second card: it shows on the brief's card
   under **Also in**, with a link to its line. It folds only when it names the brief and its words match the decision,
   or when it says nothing but "a question waits"; anything else stays its own item. An inferred item takes the named
-  brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary: the feature and its effect on top (the
-  brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
-  buttons and the recommended one marked. A part cut from the record's words rather than read from a labelled field
-  carries a `*`; when a decision gives no reason, **So what** reads *Not given* rather than being left out. The
-  record's full text is under **Details**. Pick an option or type your own words under the
-  question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
+  brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary:
+  the feature and its effect on top (the brief's one-line outcome and its short version), then **What**, **So what** and **Now what**, with the options as
+  buttons and, on a decision from the board's list, the recommended one marked. A sentence that opens "Default:" or
+  "Recommended:" is never taken for the question. A part cut from the record's words rather than read from a labelled field
+  is named under **Details**, with the record's full text. When a decision states no reason ("because ..."), **So what** is read from its
+  brief (the short version, else the first line of the Definition of Done), from a backlog item the question's own
+  sentence names, or from one a brief ties to it in the same words, and
+  says so with a link; when those say nothing either, it reads *Not given*, with **Ask why** to start that answer. Other words of the
+  decision are quoted after *The record adds*.
+  Pick an option or type your own words under the question: you see the whole text, quoting the question and its record, before it goes to the window that asked.
   In the sidebar each decision is one line, its feature and effect, until you open it. One is open at a time:
   opening one folds the others, and the panel remembers which you opened. The CEO page shows them all.
 - **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
@@ -116,8 +126,11 @@ refresh button and **?** for help.
   `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
   in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
   that names no row is a card of its own. When the Backlog column is empty, it says why.
-- **The CEO page.** Every decision waiting on you in full, your next steps, the project's glossary, and a link to the
-  page the CTO keeps for you, on record in `board/BOARD.md` or the CTO's state file.
+- **The CEO page.** One sentence on what waits for you, then every decision in full (the board's list first, then
+  those a brief or a state file names) and your next steps, the lines the CTO marked done
+  after them, in sight; how things stand (the briefs in flight with their lanes finished, what is blocked,
+  the risks); the project's glossary, folded; and a link to the page the CTO keeps for you, on record in
+  `board/BOARD.md` or the CTO's state file.
 - **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this
   extension's GitHub issues. **Copy details for a report** copies the versions and the system only, never a path or
   a project's name.

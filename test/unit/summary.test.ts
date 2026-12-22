@@ -1,14 +1,89 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { decisionItems, parseBrief, readBriefs, readGlossary, readNeeds } from '../../src/data/board';
+import { decisionItems, definitionOfDone, parseBrief, readBriefs, readCeoNext, readGlossary, readNeeds } from '../../src/data/board';
 import { summarise } from '../../src/data/summary';
-import { BriefView } from '../../src/data/types';
+import { BacklogRow, BriefView } from '../../src/data/types';
 import { cleanup, makeProject } from '../helpers';
 
 const brief = (over: Partial<BriefView>): BriefView => ({ id: 'll-20261216-3', title: 'Monthly report exports', accepted: false, consult: false, lanes: [], src: { file: 'board/briefs/ll-20261216-3.md', line: 10 }, ...over });
 
 suite('the CEO summary of a decision', () => {
+  test('a default the record argues against is never marked, and two marks are none', () => {
+    const marks = (q: string) => summarise(q, { briefs: [] }).options.filter((o) => o.recommended).map((o) => o.label);
+    assert.deepStrictEqual(marks('Choose the lane: merge or do not merge. Recommended: do not merge.'), ['Do not merge']);
+    assert.deepStrictEqual(marks('Choose the lane: merge or do not merge. Recommended: merge.'), ['Merge']);
+    assert.deepStrictEqual(marks('Old branches (all of them): keep or delete. Recommended: do not delete.'), []);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep, do not delete.'), ['Keep']);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: keep and delete.'), []);
+    for (const no of ['don\u2019t delete', 'anything but delete', 'hold off on delete', 'wait with delete', 'leave them, delete only if asked', 'delete only if asked', 'keep or delete']) {
+      assert.deepStrictEqual(marks(`Old branches: keep or delete? Recommended: ${no}.`), [], no);
+    }
+    assert.deepStrictEqual(marks('Release: ship now, without docs or wait? Recommended: wait.'), ['Wait']);
+    assert.deepStrictEqual(marks('Pick (A keep it, B delete it). Recommended: A or B.'), []);
+    for (const no of ['A is wrong, B', 'A unless it breaks']) {
+      assert.deepStrictEqual(marks(`Pick (A keep it, B delete it). Recommended: ${no}.`), [], no);
+    }
+    for (const no of ['do not wait', 'no objection', 'approve neither', 'approve nothing']) {
+      assert.deepStrictEqual(marks(`Merge it? Recommended: ${no}.`), [], no);
+    }
+    assert.deepStrictEqual(marks('Merge it? Recommended: yes, but not yet.'), ['Yes']);
+    assert.deepStrictEqual(marks('Merge it? Recommended: yes!'), ['Yes']);
+    assert.deepStrictEqual(marks('Merge it? Recommended: don\u2019t.'), ['No']);
+    assert.deepStrictEqual(marks('Which one? Options: A; B. Default: A.'), ['A']);
+    assert.deepStrictEqual(marks('Go or wait? Recommended: go.'), ['Go']);
+    assert.deepStrictEqual(marks('Old branches: keep or delete? Recommended: delete, once the release is out.'), []);
+    assert.deepStrictEqual(marks('Which one? Options: plugin only; both. Default: plugin.'), ['Plugin only']);
+  });
+
+  test('a status note or an order is not the reason: it is a note, and the reason is read or missing', () => {
+    const s = summarise('Go on the setup file. Reviews passed with minors. The CTO recommends yes.', { briefs: [] });
+    assert.strictEqual(s.soWhat, undefined);
+    assert.strictEqual(s.soWhatMissing, true);
+    assert.match(s.recordAdds ?? '', /Reviews passed with minors\./);
+    // The same after the default: only words that say why are its reason.
+    for (const after of ['Reviews passed with minors.', 'The TL with /model x, then /atrio-tl.', 'The Architect agrees.', 'Reviews passed before noon.']) {
+      const x = summarise(`Merge the guard? Recommended: yes. ${after}`, { briefs: [] });
+      assert.strictEqual(x.soWhat, undefined, after);
+      assert.strictEqual(x.recordAdds, after);
+    }
+    // The reason stated outright, wherever it stands; "not because" and "because of" give none.
+    assert.strictEqual(summarise('One sentence in the setup text: early, because it must merge before the final runs (docs/a.md). Recommended: yes.', { briefs: [] }).soWhat, 'It must merge before the final runs (docs/a.md)');
+    assert.strictEqual(summarise('Merge it? Otherwise the release waits.', { briefs: [] }).soWhat, 'Otherwise the release waits');
+    assert.strictEqual(summarise('Merge it? So what: every user gets it.', { briefs: [] }).soWhat, 'Every user gets it');
+    assert.strictEqual(summarise('Merge it, not because it is late? Recommended: yes.', { briefs: [] }).soWhat, undefined);
+    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Buy it? Nobody left because it was late.', 'Buy it? No user left because it was late.', 'Buy it? If it fails because the disk is full, we wait.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
+      assert.strictEqual(summarise(no, { briefs: [] }).soWhat, undefined, no);
+    }
+    // Never the ask's other words, and they stay on the card.
+    assert.match(summarise(`Merge it? Default: yes. Why: it saves a week. ${'It is long and wordy. '.repeat(18)}You must sign the invoice by Friday.`, { briefs: [] }).recordAdds ?? '', /You must sign the invoice by Friday\.$/, 'a reason cut at its length hides nothing');
+    for (const [ask, adds] of [
+      ['Merge it? Option B costs $400 a month. The recommended path is untested on macOS.', 'Option B costs $400 a month. The recommended path is untested on macOS.'],
+      ['Merge it? The default branch is unprotected.', 'The default branch is unprotected.'],
+      ['Merge it? Because the lab is down.', undefined],
+      ['Merge it? Default: yes. Why: it saves a week.', undefined],
+      ['Merge it? Default: yes, because it saves a week.', undefined],
+      // A sentence of which the card shows only a part stays whole in the note.
+      ['Buy it? You must sign the invoice by Friday because the old licence ends.', 'You must sign the invoice by Friday because the old licence ends.'],
+      ['Pay it? The invoice is $400 and is due Friday, otherwise the service stops.', 'The invoice is $400 and is due Friday, otherwise the service stops.'],
+      ['Merge it? The build is red on macOS, so recommended: no.', 'The build is red on macOS, so recommended: no.'],
+      ['Merge it? The lab is down until Monday and the CTO recommends waiting.', 'The lab is down until Monday and the CTO recommends waiting.'],
+      ['Which plan? The vendor closes on Friday, so the options: keep it; drop it.', 'The vendor closes on Friday, so the options: keep it; drop it.'],
+      ['Which plan? Options: keep A; use the default branch, which costs $400 a month; drop it.', 'Options: keep A; use the default branch, which costs $400 a month; drop it.'],
+      ['Which plan? Options: keep A; drop it. Default: keep A.', undefined],
+      ['Which one? Options: A; B; C; D; E; F; G.', 'Options: A; B; C; D; E; F; G.'],
+      ['Keep it or drop it? Tests pass. Recommended: keep it. It costs a day.', 'Tests pass. It costs a day.'],
+    ] as [string, string | undefined][]) {
+      assert.strictEqual(summarise(ask, { briefs: [] }).recordAdds, ask && adds, ask);
+    }
+    assert.strictEqual(summarise('Merge it? Recommended: yes. Reviews passed, so it is ready.', { briefs: [] }).soWhat, undefined);
+    assert.strictEqual(summarise('Merge it? Default: yes. Reviews passed with minors.', { briefs: [], shaped: true }).recordAdds, 'Reviews passed with minors.');
+    const t = summarise('Reopen the TL window? The TL with /model x, then /atrio-tl.', { briefs: [] });
+    assert.strictEqual(t.soWhat, undefined);
+    assert.match(t.recordAdds ?? '', /then \/atrio-tl/);
+    assert.strictEqual(summarise('New models? Asked 2026-12-22. The models themselves are decided.', { briefs: [] }).recordAdds, 'Asked 2026-12-22. The models themselves are decided.');
+  });
+
   test('a brief\'s decision in the template\'s shape: options, the default marked, its reason as So what', () => {
     const b = brief({ short: 'You get the month as a file your accountant can open. Two briefs wait on it.', shortSrc: { file: 'board/briefs/ll-20261216-3.md', line: 14 } });
     const s = summarise('Which export ships first? Options: CSV first; PDF first; both together. Default: CSV first, because it is half the work and two briefs need it.', { briefs: [b], briefId: b.id, shaped: true });
@@ -56,8 +131,8 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(fromState.soWhatMissing, true, 'a state line that asks a question');
     const bare = summarise('Open for the CEO: the website line.', { briefs: [] });
     assert.strictEqual(bare.soWhatMissing, true, 'a line on the CEO\'s page or in a brief is an ask by where it stands');
-    const given = summarise('Ship the CSV export first? It is half the work.', { briefs: [] });
-    assert.strictEqual(given.soWhat, 'It is half the work.');
+    const given = summarise('Ship the CSV export first, because it is half the work?', { briefs: [] });
+    assert.strictEqual(given.soWhat, 'It is half the work');
     assert.strictEqual(given.soWhatMissing, false);
   });
 
@@ -195,5 +270,265 @@ suite('Definitions written as a list', () => {
       ['Export', 'the one JSON file', 3],
       ['Lane', 'one worker\'s part of a brief.', 3],
     ]);
+  });
+});
+
+// The asks and lines below are ATRIO's own, from board/BOARD.md, board/BACKLOG.md and brief atrio-20261219-1 on
+// 2026-12-21 (public), where every decision read "Not given" and 23 of 24 next steps were already done.
+suite('So what from the brief\'s protocol and the backlog', () => {
+  const release = brief({
+    id: 'atrio-20261219-1',
+    title: 'v2.7.1 and v2.7.2, fit for colleagues and the benchmark',
+    short: 'Two releases. v2.7.1 makes v2.7 true and tighter for colleagues on Windows. v2.7.2 signs the cycle on Linux. 400M central, 550M ceiling, every window counted.',
+    shortSrc: { file: 'board/briefs/atrio-20261219-1.md', line: 26 },
+    decisionsForCeo: { text: 'Default: the CTO brings each one with a recommendation. Item 137\'s choice of where the records live stays open on the board.', line: 70 },
+  });
+  const old = brief({ id: 'atrio-20261214-11', title: 'The organisation\'s protocols', short: 'The first release.' });
+  const row = (over: Partial<BacklogRow>): BacklogRow => ({ num: '137', level: 'P1', title: 'The public repository reads as reliable', size: 'L', said: 'The public repository reads as reliable (the CEO\'s request): records off main, stale branches gone. Before v3.', accepted: false, src: { file: 'board/BACKLOG.md', line: 152 }, ...over });
+  const RECORDS = 'Where the records live after the tag (A a board branch, B a separate repository, C batched commits). Recommended: A, decided in the brief.';
+
+  test('its own brief: the rest of the short version, else the Definition of Done; an accepted brief says nothing', () => {
+    const ask = 'Which export ships first? Options: CSV; PDF.';
+    const b = brief({ short: 'You get the month as a file. Two briefs wait on it.', done: { text: 'The file opens in a spreadsheet.', line: 20 } });
+    const s = summarise(ask, { briefs: [b], briefId: b.id });
+    assert.strictEqual(s.feature?.impact, 'You get the month as a file.');
+    assert.strictEqual(s.soWhat, 'Two briefs wait on it.');
+    assert.strictEqual(s.soWhatFrom?.said, 'its brief\'s short version');
+    assert.strictEqual(s.soWhatMissing, false);
+    assert.ok(!s.derived.includes('soWhat'), 'its source is named instead');
+    const d = summarise(ask, { briefs: [{ ...b, short: 'You get the month as a file.' }], briefId: b.id });
+    assert.strictEqual(d.soWhat, 'Before its brief is done: The file opens in a spreadsheet.');
+    assert.deepStrictEqual(d.soWhatFrom?.src, { file: b.src.file, line: 20 });
+    const a = summarise(ask, { briefs: [{ ...b, accepted: true }], briefId: b.id });
+    assert.strictEqual(a.soWhat, undefined);
+    assert.strictEqual(a.soWhatMissing, true);
+    assert.strictEqual(a.stands, 'Its brief is already accepted.');
+    const lane = (name: string, state: string, finish?: 'merged' | 'folded') => ({ name, state, finish, src: b.src });
+    const three = { ...b, lanes: [lane('A', 'merged at 9d3a87d', 'merged'), lane('B', 'folded into A', 'folded'), lane('C', 'built at 9d3a87d; its review runs')] };
+    assert.strictEqual(summarise(ask, { briefs: [three], briefId: b.id }).stands, 'Its brief is in flight: 2 of 3 lanes finished.');
+  });
+
+  test('a reason the ask gives always wins', () => {
+    const s = summarise('Ship the CSV first (item 137)? Recommended: yes, because it is half the work.', { briefs: [], rows: [row({})] });
+    assert.strictEqual(s.soWhat, 'It is half the work');
+    assert.strictEqual(s.soWhatFrom, undefined);
+  });
+
+  test('a brief the ask only names: an id inside a branch name is not one; "keep or delete" are the options', () => {
+    const s = summarise('The six unmerged remote branches (four design/*, issue/atrio-20261214-11-standard) and the 12 kept locally (their remotes deleted, atrio-20261219-1/cto/3): keep or delete. Recommendation after v2.7.1.', { briefs: [old, release] });
+    assert.strictEqual(s.feature?.briefId, 'atrio-20261219-1');
+    assert.strictEqual(s.soWhat, undefined, 'a named brief\'s aim is not this ask\'s reason');
+    assert.strictEqual(s.soWhatMissing, true);
+    assert.deepStrictEqual(s.options.map((o) => o.label), ['Keep', 'Delete']);
+    assert.strictEqual(s.recordAdds, 'Recommendation after v2.7.1.');
+    assert.strictEqual(s.todo, 'Choose one.');
+  });
+
+  test('the backlog item it names; one tied by the same words in a brief; an accepted row and a loose match say nothing', () => {
+    const named = summarise('The public repository (item 137): a go to create Releases now. Recommended: yes.', { briefs: [], rows: [row({})] });
+    assert.match(named.soWhat ?? '', /^Part of "The public repository reads as reliable" \(the CEO's request\): records off main/);
+    assert.deepStrictEqual(named.options, [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }]);
+    assert.strictEqual(named.todo, 'Say yes or no.');
+    const tied = summarise(RECORDS, { briefs: [release], rows: [row({})] });
+    assert.match(tied.soWhatFrom?.said ?? '', /^backlog item 137, which brief atrio-20261219-1 ties/);
+    assert.strictEqual(tied.what, 'Where the records live after the tag.');
+    assert.deepStrictEqual(tied.options.map((o) => [o.label, o.recommended]), [['A: a board branch', true], ['B: a separate repository', false], ['C: batched commits', false]]);
+    assert.strictEqual(summarise(RECORDS, { briefs: [release], rows: [row({ accepted: true })] }).soWhatMissing, true);
+    assert.strictEqual(summarise('Where do the logs go after the tag?', { briefs: [release], rows: [row({})] }).soWhatMissing, true);
+  });
+
+  test('several numbered asks in one line get no single answer; a state line that waits for his yes is a yes or no', () => {
+    assert.deepStrictEqual(summarise('Ship both? (1) one. (2) two. Recommended: yes.', { briefs: [] }).options, []);
+    const s = summarise('Item 114: (1) the leaner cut (recommended: yes); (2) idle compaction stays on (recommended: on).', { briefs: [] });
+    assert.deepStrictEqual(s.options, []);
+    assert.strictEqual(s.recommendation, undefined);
+    assert.match(s.todo ?? '', /^Answer each of its 2 parts/);
+    const w = summarise('The live check waits for the CEO\'s yes.', { briefs: [], inferred: true });
+    assert.strictEqual(w.todo, 'Say yes or no.');
+    assert.match(summarise('Lane D needs the CEO to open a window.', { briefs: [], inferred: true }).todo ?? '', /Named in the CTO's state/);
+  });
+
+  test('no choice is read into a statement, an either-or, a rule number or an article', () => {
+    const labels = (q: string, inferred = false) => summarise(q, { briefs: [], inferred }).options.map((o) => o.label + (o.recommended ? '*' : ''));
+    assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: a short trial, then B.'), ['A: here', 'B: there']);
+    assert.deepStrictEqual(labels('The release no longer waits for your yes.', true), []);
+    assert.deepStrictEqual(labels('The logs show two states: merged or open.'), []);
+    assert.deepStrictEqual(labels('How many: one or two.'), []);
+    assert.deepStrictEqual(labels('See rule (1) and rule (2) above. Ship it?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Should a new project get a starting number (this one\'s 330,000), or none at all, given what the measurements of the last two weeks said about it?'), []);
+    assert.deepStrictEqual(labels('Approve the spend: yes or no?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Now that the trial is over: keep or delete?'), ['Keep', 'Delete']);
+    assert.deepStrictEqual(labels('Ship it (yes or no)?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Do we need two or more reviewers?'), []);
+    assert.deepStrictEqual(labels('Do we ship on Friday or Monday?'), []);
+    assert.deepStrictEqual(labels('Keep the page or not?'), ['Yes', 'No']);
+    assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
+  });
+
+  test('a long decision is read to its last word, on the board and in a brief', async () => {
+    const root = makeProject();
+    try {
+      const long = `Ship it? ${'word '.repeat(300)}end.`;
+      assert.strictEqual(decisionItems(`**Decisions for the CEO.**\n- ${long}\n`)[0].text, long);
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Decisions waiting\n\n- ${long}\n`);
+      assert.strictEqual((await readNeeds(root, [], undefined))[0].question, long);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('Next for the CEO: every line is kept whole, the plain steps first; only the same text is one line', async () => {
+    const root = makeProject();
+    try {
+      const lines = [
+        'Done: x. His step: open the lab. Then sign in and type yes.',
+        'Done: the badge added.',
+        'The Linux lab sign-in.',
+        'The Windows lab sign-in.',
+        'The sign-in in the Linux lab before Wednesday.',
+        'The Linux lab sign-in.',
+      ];
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${lines.map((l) => '- ' + l).join('\n')}\n`);
+      const n = await readCeoNext(root);
+      assert.deepStrictEqual(n.map((x) => x.step), ['The Linux lab sign-in', 'The Windows lab sign-in', 'The sign-in in the Linux lab before Wednesday', 'Done: x. Your step: open the lab. Then sign in and type yes.', 'Done: the badge added.'], 'the plain steps first');
+      assert.deepStrictEqual(n[0].alsoIn, [{ file: 'board/BOARD.md', line: 10 }], 'only the same text is one line');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('the Definition of Done in each shape the briefs use; a template line is none; the short version after a blank line', async () => {
+    assert.deepStrictEqual(definitionOfDone('**Definition of Done.** Each line is met in the report:\n- The test passes\n  on both systems.\n- More.\n'), { text: 'The test passes on both systems.', line: 2 });
+    assert.strictEqual(definitionOfDone('## Definition of Done\n- The command writes the file; tests pass.\n')?.text, 'The command writes the file; tests pass.');
+    assert.strictEqual(definitionOfDone('**Definition of Done**: x is true.\n')?.text, 'x is true.');
+    assert.deepStrictEqual(definitionOfDone('## Definition of Done\n\nThe page is\ntrue. More.\n'), { text: 'The page is true.', line: 3 });
+    assert.strictEqual(definitionOfDone('**Definition of Done.** The page is true. And more.\n')?.text, 'The page is true.');
+    assert.strictEqual(definitionOfDone('**Definition of Done.** <What can be observed when it is done.>\n'), undefined);
+    assert.strictEqual(definitionOfDone('## Definition of Done\nEach of these is met:\n- A works.\n')?.text, 'A works.');
+    assert.strictEqual(definitionOfDone('# A brief\n\ntext\n'), undefined);
+    const b = await parseBrief('/x', '/x/board/briefs/a-20261219-1.md', '# Brief a-20261219-1: t\n\n**The short version.**\n\nTwo releases for two readers.\n\n**Next.** x\n');
+    assert.strictEqual(b.short, 'Two releases for two readers.');
+    assert.strictEqual(b.shortSrc?.line, 5);
+  });
+
+  test('Next for the CEO: a step, what it is about, and why it matters from the one backlog item it names', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), '# Board\n\n## Next for the CEO\n\n- Install the GitHub CLI and sign in: the Releases (item 137).\n- Done: his choices, items 137 and 138.\n');
+      const n = await readCeoNext(root, [row({})]);
+      assert.strictEqual(n[0].step, 'Install the GitHub CLI and sign in');
+      assert.strictEqual(n[0].about, 'The Releases (item 137).');
+      assert.strictEqual(n[0].why?.said, 'backlog item 137');
+      assert.strictEqual(n[1].saysDone, true);
+      assert.strictEqual(n[1].why, undefined, 'two items: no one of them says why');
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+// The lines below are shaped as ATRIO's own board, brief and CTO state were on 2026-12-22 (public).
+suite('only what waits is said to wait, and no reason is made up', () => {
+  const rows: BacklogRow[] = [{ num: '22', level: 'P2', title: 'A first outside user', size: 'M', said: 'A first outside user: someone who did not build it installs it.', accepted: false, src: { file: 'board/BACKLOG.md', line: 40 } }];
+  const project = (board: string) => {
+    const root = makeProject();
+    fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), board);
+    return root;
+  };
+
+  test('only the board\'s "Decisions waiting" list is listed as waiting; a brief\'s and a state file\'s questions are not', async () => {
+    const root = project('# Board\n\n## Decisions waiting\n\n- The unmerged remote branches: keep or delete. Recommendation after v2.7.1.\n');
+    try {
+      const needs = await readNeeds(root, await readBriefs(root), { file: 'board/state/cto.md', inFlight: [{ text: 'Open for the CEO: the AGENTS.md text.', line: 25 }], received: [], openChecklist: [] });
+      assert.deepStrictEqual(needs.map((n) => [n.id.split(':')[0], !!n.listed]), [['board', true], ['brief', false], ['cto', false]]);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('"None open." gives no card, on the board, in a brief\'s prose or as its list; a question that opens with "None" stays', async () => {
+    const root = project('# Board\n\n## Decisions waiting\n\n- None open.\n- None of the old branches is merged: delete them?\n');
+    try {
+      assert.deepStrictEqual((await readNeeds(root, [], undefined)).map((n) => n.question), ['None of the old branches is merged: delete them?']);
+      const section = async (body: string) => (await parseBrief(root, path.join(root, 'board', 'briefs', 'a-20261222-6.md'), `# Brief a-20261222-6: t\n\n**Decisions for the CEO.**${body}\n\n**Messages.** x\n`)).decisionsForCeo;
+      assert.strictEqual(await section(' None open. The one there was, he answered yes on 2026-12-22.'), undefined);
+      assert.strictEqual(await section('\n- None open.'), undefined);
+      assert.strictEqual(await section('\n1. None open. He applied it.'), undefined);
+      assert.ok(await section('\n- None open on lane A.\n- Ship lane B?'));
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('a sentence that opens "Default:" or "Recommended:" is never What', () => {
+    const s = summarise('Default: the CTO brings each one with a recommendation. Item 137\'s choice of where the records live stays open on the board.', { briefs: [] });
+    assert.strictEqual(s.what, 'Item 137\'s choice of where the records live stays open on the board.');
+    assert.strictEqual(summarise('Recommended: yes. The AGENTS.md text of PR 14.', { briefs: [] }).what, 'The AGENTS.md text of PR 14.');
+    const only = summarise('Default: yes. Recommended: after the tag.', { briefs: [] });
+    assert.strictEqual(only.what, 'No question is written: the record gives only a default.');
+    assert.match(only.recordAdds ?? '', /after the tag/, 'its words stay on the card');
+  });
+
+  test('a backlog item gives a card\'s So what only when the question\'s own sentence names it', () => {
+    const passing = summarise('Merge the wording now? The rest goes to item 22.', { briefs: [], rows });
+    assert.strictEqual(passing.soWhat, undefined);
+    assert.strictEqual(passing.soWhatMissing, true);
+    assert.match(summarise('Start item 22 now? It can wait.', { briefs: [], rows }).soWhat ?? '', /^Part of "A first outside user"/);
+  });
+
+  test('a step\'s own "So what:" is its reason, in its words, and is not said twice; else the named item, never "Part of"', async () => {
+    const root = project([
+      '# Board',
+      '',
+      '## Next for the CEO',
+      '',
+      '- A fresh `/bench-tl` window, and close the old one: its next brief is ready, 20M / 30M. So what: the benchmark stands still until it opens.',
+      '- The small mend to `check.yml` (item 22): the exact text comes to him. So what: releases stop waiting.',
+      '- At the tag: the first outside user (item 22).',
+      '',
+    ].join('\n'));
+    try {
+      const [bench, mend, tag] = await readCeoNext(root, rows);
+      assert.deepStrictEqual([bench.step, bench.about, bench.soWhat], ['A fresh /bench-tl window, and close the old one', 'Its next brief is ready, 20M / 30M.', 'the benchmark stands still until it opens.']);
+      assert.deepStrictEqual([mend.about, mend.soWhat, mend.why], ['The exact text comes to him.', 'releases stop waiting.', undefined], 'its own reason, not the item\'s');
+      assert.match(tag.why?.text ?? '', /^Item 22, which it names: "A first outside user"/);
+      assert.strictEqual(tag.soWhat, undefined);
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+suite('after the review: an empty board line, and a "So what:" after a quotation', () => {
+  test('a line that opens "None open" or "Nothing" is left out only when the rest asks nothing', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), [
+        '# Board',
+        '',
+        '## Decisions waiting',
+        '',
+        '- None open. The one there was is answered.',
+        '- Nothing (the go was given).',
+        '- None open. But shall the branches go?',
+        '- Nothing (keep or drop the old flag)',
+        '- Nothing yet: whether the tag waits is yours to say.',
+        '',
+      ].join('\n'));
+      assert.deepStrictEqual((await readNeeds(root, [], undefined)).map((n) => n.src.line), [7, 8, 9]);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('"So what:" is read after a closing quotation mark or bracket', async () => {
+    const root = makeProject();
+    try {
+      const lines = ['Name it "the pilot" So what: a.', "Name it 'the pilot' So what: b.", 'Name it \u201cthe pilot\u201d So what: c.', 'Name it (the pilot) So what: d.', 'Name it [the pilot] So what: e.'];
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${lines.map((l) => '- ' + l).join('\n')}\n`);
+      assert.deepStrictEqual((await readCeoNext(root)).map((x) => x.soWhat), ['a.', 'b.', 'c.', 'd.', 'e.']);
+    } finally {
+      cleanup(root);
+    }
   });
 });

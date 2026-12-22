@@ -205,7 +205,6 @@ ul.plain li { margin: 3px 0; }
 .card.exec .xlabel { color: var(--muted); font-size: 0.85em; padding-top: 1px; text-transform: uppercase; letter-spacing: 0.03em; }
 .card.exec .missing { color: var(--muted); font-style: italic; border-bottom: 1px dashed var(--muted); }
 .card.exec .xdetails { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 3px; }
-.derived { color: var(--muted); cursor: help; }
 abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .glossary dt { font-weight: 600; margin-top: 4px; }
 .glossary dd { margin: 0 0 0 0; color: var(--fg); }
@@ -318,6 +317,31 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .sub-open { color: var(--acc); }
 .gauge.subgauge .fill { background: var(--muted); }
 
+/* The CEO page: one readable column, room around each decision, and the reason set apart from the question. */
+.page.ceo { max-width: 860px; padding: 20px 26px 40px; line-height: 1.55; }
+.page.ceo h1 { font-size: 1.5em; font-weight: 600; margin-bottom: 2px; }
+.page.ceo .lead { font-size: 1.12em; margin: 0 0 8px; color: var(--muted); }
+.page.ceo h2.needs-head { font-size: 1.2em; margin: 26px 0 6px; }
+.page.ceo .needs-head .count { font-size: 0.72em; font-weight: 400; padding: 1px 9px; }
+.page.ceo h3 { font-size: 1em; }
+.page.ceo .card.exec { padding: 14px 18px; margin-bottom: 14px; border-radius: 8px; border-left-width: 1px; border-left-color: var(--line); }
+.page.ceo .card.exec .xhead { margin-bottom: 8px; }
+.page.ceo .card.exec .xfeature { font-size: 1.1em; }
+.page.ceo .card.exec .ximpact { color: var(--muted); }
+.page.ceo .card.exec .xrow { grid-template-columns: 6em 1fr; margin-top: 8px; }
+.page.ceo .card.exec .xlabel { text-transform: none; letter-spacing: 0; font-size: 0.92em; }
+.page.ceo .card.exec .btns { gap: 8px; }
+.page.ceo .btn.mini { font-size: 0.92em; padding: 3px 10px; }
+.page.ceo .next-ceo li { margin: 8px 0; }
+.page.ceo .whole { margin-top: 26px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fold { margin-top: 14px; }
+.fold > summary { cursor: pointer; }
+.fold > summary h3 { display: inline; }
+.fold > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 2px; }
+.card.exec .from { margin-top: 2px; }
+.card.exec .todo { margin-bottom: 1px; }
+@media (max-width: 520px) { .page.ceo { padding: 14px 12px 30px; } .page.ceo .card.exec .xrow { grid-template-columns: 1fr; gap: 0; } }
+.ref { color: var(--muted); font-size: 0.85em; font-weight: 400; overflow-wrap: anywhere; }
 /* compact-roleopt: three steps in order, a tick on each done one. */
 .compact-set { margin-top: 6px; max-width: 46em; }
 .compact-title { font-size: 0.85em; color: var(--muted); }

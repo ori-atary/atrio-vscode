@@ -5,8 +5,8 @@
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, outsideBullets, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
-import { summarise } from './summary';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, StateFileSummary } from './types';
+import { cap, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
 
@@ -89,10 +89,14 @@ export async function parseBrief(root: string, file: string, text: string): Prom
       brief.decisionItems = items;
     }
   }
-  const short = labelled(text, /The short version/i);
+  const short = labelledPart(text, /The short version/i);
   if (short && !/^<.*>$/.test(short.raw.trim())) {
     brief.short = plain(short.raw, 600);
     brief.shortSrc = { file: rel(root, file), line: short.line };
+  }
+  const done = definitionOfDone(text);
+  if (done) {
+    brief.done = done;
   }
   const defs = labelled(text, /Definitions/i);
   if (defs && !/^<.*>$/.test(defs.raw.trim())) {
@@ -666,6 +670,78 @@ export function labelled(text: string, label: RegExp): { raw: string; line: numb
   return undefined;
 }
 
+/** A labelled part whose label stands alone on its line, its words after a blank line: those words, else `labelled`. */
+function labelledPart(text: string, label: RegExp): { raw: string; line: number } | undefined {
+  const l = labelled(text, label);
+  if (!l || l.raw) {
+    return l;
+  }
+  const ls = lines(text);
+  let i = ls.findIndex((x) => x.line === l.line) + 1;
+  while (i < ls.length && !ls[i].text.trim()) {
+    i++;
+  }
+  const at = i;
+  const out: string[] = [];
+  while (i < ls.length && ls[i].text.trim() && !/^\*\*[^*]+\*\*/.test(ls[i].text) && !/^(#|\||---)/.test(ls[i].text)) {
+    out.push(ls[i].text.trim());
+    i++;
+  }
+  return out.length ? { raw: out.join(' '), line: ls[at].line } : l;
+}
+
+/** The first thing a brief's Definition of Done asks for: its first item, or its first sentence where it is prose. */
+export function definitionOfDone(text: string): { text: string; line: number } | undefined {
+  const RE = /^(?:Definition of Done|Done when)\b/i;
+  const ls = lines(text);
+  const sec = findSection(text, RE);
+  let from = sec ? ls.findIndex((l) => l.line === sec.line) + 1 : -1;
+  if (from < 1) {
+    const at = ls.findIndex((l) => /^\*\*(?:Definition of Done|Done when)\b[^*]*\*\*/i.test(l.text));
+    if (at < 0) {
+      return undefined;
+    }
+    const rest = ls[at].text.replace(/^\*\*[^*]+\*\*[.:]?\s*/, '').trim();
+    // Words on the label's line that only lead to a list ("Each line is met and evidenced in the report:") are not it.
+    if (rest && !/:$/.test(rest)) {
+      let body = rest;
+      for (let j = at + 1; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^\*\*|^#/.test(ls[j].text); j++) {
+        body += ' ' + ls[j].text.trim();
+      }
+      if (!/:$/.test(body)) {
+        return /^<.*>$/.test(body) ? undefined : { text: firstSentence(body, 260), line: ls[at].line };
+      }
+    }
+    from = at + 1;
+  }
+  // Prose under the heading, with no list first.
+  const first = ls.slice(from).findIndex((l) => l.text.trim());
+  if (sec && first >= 0 && !/^\s*(?:[-*+]|\d+[.)])\s|^#|^\||^<|^>|^```|^---|:\s*$/.test(ls[from + first].text)) {
+    let body = '';
+    for (let j = from + first; j < ls.length && ls[j].text.trim() && !/^\s*(?:[-*]|\d+[.)])\s|^#/.test(ls[j].text); j++) {
+      body += (body ? ' ' : '') + ls[j].text.trim();
+    }
+    if (!/:$/.test(body)) {
+      return { text: firstSentence(body, 260), line: ls[from + first].line };
+    }
+  }
+  for (let i = from; i < ls.length; i++) {
+    const t = ls[i].text;
+    if (/^#/.test(t) || (/^\*\*[^*]+\*\*/.test(t) && i > from)) {
+      return undefined;
+    }
+    const m = /^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(t);
+    if (m) {
+      let body = m[1];
+      for (let j = i + 1; j < ls.length && /^\s+\S/.test(ls[j].text) && !/^\s*(?:[-*]|\d+[.)])\s/.test(ls[j].text); j++) {
+        body += ' ' + ls[j].text.trim();
+      }
+      return /^<.*>$/.test(body.trim()) ? undefined : { text: firstSentence(body, 260), line: ls[i].line };
+    }
+  }
+  return undefined;
+}
+
 /** "Decisions for the CEO" written as a list: one item per decision. */
 export function decisionItems(text: string, label: RegExp = /Decisions for the CEO/i): { text: string; line: number }[] {
   const l = labelled(text, label);
@@ -681,7 +757,7 @@ export function decisionItems(text: string, label: RegExp = /Decisions for the C
       out[out.length - 1].text += ' ' + x.text.trim();
     }
   }
-  return out.map((o) => ({ text: plain(o.text, 600), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
+  return out.map((o) => ({ text: plain(o.text, 4000), line: o.line })).filter((o) => o.text && !/^none\b/i.test(o.text));
 }
 
 /** "Term: meaning", one per line or item, or "Term: meaning; Term: meaning" in one paragraph. */
@@ -722,8 +798,9 @@ export function decisionsForCeo(text: string): { text: string; line: number } | 
     for (let j = i + 1; j < ls.length && ls[j].text.trim() !== '' && !/^\*\*[^*]+\*\*/.test(ls[j].text) && !/^#/.test(ls[j].text); j++) {
       body += ' ' + ls[j].text.trim();
     }
-    const p = plain(body, 600);
-    if (!p || /^none\b/i.test(p) || /^<.*>$/.test(body.trim())) {
+    const p = plain(body, 4000);
+    // "None open." says so as prose or as the only item of a list; a list that also asks something is kept.
+    if (!p || (/^(?:(?:[-*]|\d+[.)])\s+)?none\b/i.test(p) && !decisionItems(text).length) || /^<.*>$/.test(body.trim())) {
       return undefined;
     }
     return { text: p, line: ls[i].line };
@@ -970,8 +1047,20 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
 // have come since.
 const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his (?:go|call|answer|word))|the CEO decides|needs the CEO)/i;
 
-/** The decisions waiting for the CEO, from the records that hold them, most authoritative first. */
-export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined): Promise<NeedItem[]> {
+/** How a bullet that says the list is empty opens ("None open."), as one that opens with "none" and goes on does not. */
+const NONE_OPEN = /^(?:none|nothing)(?: open| now| yet| waiting| right now)?\s*(?:$|[.;(])/i;
+
+/** Whether the board keeps a "Decisions waiting" list, empty or not: without one, no question is said to wait or not. */
+export async function keepsDecisionsList(root: string): Promise<boolean> {
+  const board = await readText(path.join(root, 'board', 'BOARD.md'));
+  return board !== null && findSection(board, /^Decisions waiting\b/i) !== undefined;
+}
+
+/**
+ * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
+ * list are `listed`, and only they are said to wait: a brief or a state file may name one early, or after its answer.
+ */
+export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined, rows: BacklogRow[] = []): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
   const add = (n: NeedItem): NeedItem | undefined => {
@@ -989,11 +1078,13 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   if (board !== null) {
     const s = findSection(board, /^Decisions waiting\b/i);
     for (const b of s ? bullets(s.body) : []) {
-      if (/^<.*>$/.test(b.text.trim())) {
+      const q = plain(b.text, 4000);
+      // "None open" or "Nothing" says the list is empty only where the rest of the line asks nothing.
+      const asks = () => /\?|\bwhether\b|\bor\b/i.test(q) || summarise(q, { briefs }).options.length > 0;
+      if (/^<.*>$/.test(b.text.trim()) || (NONE_OPEN.test(q) && !asks())) {
         continue;
       }
-      const q = plain(b.text, 600);
-      add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs }) });
+      add({ id: `board:${b.line}`, listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -1012,7 +1103,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
             question: `Brief ${b.id}: ${d.text}`,
             askRole: 'cto',
             src: { file: b.src.file, line: d.line },
-            summary: summarise(d.text, { briefs, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
+            summary: summarise(d.text, { briefs, rows, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
           }),
         ),
       );
@@ -1066,7 +1157,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           continue;
         }
         const q = toYou(asQuestion(clip(sentence, 280)));
-        const summary = summarise(q, { briefs, briefId: brief?.id, inferred: true });
+        const summary = summarise(q, { briefs, rows, briefId: brief?.id, inferred: true });
         if (brief && match >= 0) {
           // The brief's own decision gives the options the line does not.
           const d = decisions[match];
@@ -1167,20 +1258,73 @@ export function toYou(q: string): string {
   return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
+/** "So what:" after the end of a sentence, a closing quotation mark or a bracket: what follows is the step's own reason. */
+const SO_WHAT = /(?<=[.!?;)\]}"'\u201d\u2019\u00bb\u2013\u2014]\s)So what:\s*(?=\S)/i;
+
+/** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
+const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
 /**
  * The CEO's page's "Next for the CEO" (or "Next for you"): what will reach the CEO next. Not yet a question, so it gets
  * no answer box; it shows beside the decisions waiting so the page is not empty while work heads his way.
+ * Every line is kept, whole. A line that opens "Done:" can still leave him something, in words no reader knows for
+ * sure, so it is never hidden: it comes after the plain steps. Two lines are one only when their text is the same.
  */
-export async function readCeoNext(root: string): Promise<{ text: string; src: { file: string; line: number } }[]> {
+export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promise<NextStep[]> {
+  const open: NextStep[] = [];
+  const key = (s: string) => s.replace(/\s+/g, ' ').trim();
+  for (const { text, src } of await boardList(root, /^Next for (?:the CEO|you)\b/i, 1200)) {
+    const same = open.find((o) => key(o.text) === key(text));
+    if (same) {
+      same.alsoIn = [...(same.alsoIn ?? []), src];
+      continue;
+    }
+    // The step's own "So what:" is its reason, and it is not said again in the rest of the line.
+    const said = SO_WHAT.exec(text);
+    const line = said ? text.slice(0, said.index).trim() : text;
+    const soWhat = said ? text.slice(said.index + said[0].length).trim() : undefined;
+    // Else one item named says what the step is for; several are a list, and no one of them says why.
+    const items = namedItems(text);
+    const w = !soWhat && items.length === 1 ? whyOfItem(items[0], rows) : undefined;
+    // A line that opens "Done:" is shown as written: its colon does not part a step from what it is about.
+    open.push({
+      text,
+      src,
+      ...(SETTLED.test(line) ? { step: yours(line), saysDone: true } : stepOf(line)),
+      ...(soWhat ? { soWhat } : {}),
+      why: w ? { text: `Item ${items[0]}, which it names: ${w.text}`, src: w.src, said: `backlog item ${items[0]}` } : undefined,
+    });
+  }
+  return [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)];
+}
+
+/** On this list, "Next for the CEO", "his" is the CEO's, so the page says "your". The record's line is on hover. */
+function yours(s: string): string {
+  return s
+    .replace(/^the CEO (open|sign|approve|decide|pick|answer|start|run|install|give|type)s\b/i, (_m, verb: string) => cap(verb))
+    .replace(/\b(?:his|the CEO's)\b/gi, (w) => (/^[A-Z]/.test(w) ? 'Your' : 'your'));
+}
+
+/** "Install the GitHub CLI and sign in: the Releases": the step, and what the rest of the line says of it. */
+function stepOf(text: string): { step: string; about?: string } {
+  const first = sentences(text)[0] ?? text;
+  const lead = /^(?:Now|Next)\s*:\s*/i.exec(first)?.[0] ?? '';
+  const body = text.slice(lead.length);
+  const line = first.slice(lead.length);
+  const at = line.search(/:\s/);
+  const colon = at >= 12 && at <= 140 && !/\([^)]*$/.test(line.slice(0, at)) ? at : -1;
+  const end = colon >= 0 ? colon : line.length;
+  const about = body.slice(end + (colon >= 0 ? 1 : 0)).trim();
+  return { step: cap(yours(body.slice(0, end).replace(/[.\s]+$/, ''))), about: about ? cap(yours(about)) : undefined };
+}
+
+/** The CEO's page's own lists by heading, each item as written with its line; "none" and template lines left out. */
+export async function boardList(root: string, heading: RegExp, max = 600): Promise<{ text: string; src: { file: string; line: number } }[]> {
   const file = path.join(root, 'board', 'BOARD.md');
   const text = await readText(file);
-  if (text === null) {
-    return [];
-  }
-  const s = findSection(text, /^Next for (?:the CEO|you)\b/i);
+  const s = text === null ? undefined : findSection(text, heading);
   return (s ? bullets(s.body) : [])
     .filter((b) => !/^<.*>$/.test(b.text.trim()) && !/^none\b/i.test(b.text.trim()))
-    .map((b) => ({ text: plain(b.text, 600), src: { file: rel(root, file), line: b.line } }));
+    .map((b) => ({ text: plain(b.text, max), src: { file: rel(root, file), line: b.line } }));
 }
 
 /** Sentences: a stop, then a space, then a capital, a quote, a bracket or emphasis. "CLAUDE.md L6;" stays whole. */

@@ -3,7 +3,8 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, RoleView, Snapshot, Source } from '../data/types';
+import { finishedLanes } from '../data/queue';
+import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
 import { stepStates } from '../actions/stepRules';
 import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
@@ -111,13 +112,17 @@ export interface ViewData {
   trusted: boolean;
   settings: { claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  /** Every need on record; `needs` holds the first twelve. */
+  /** Every need on record; `needs` holds the first twelve of each group, the board's list first. */
   needsTotal: number;
+  /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
+  waitingTotal: number;
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList: boolean;
   /** alsoIn: the other records that ask the same question, folded into this card. */
-  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; listed: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
   /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
-  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
+  inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; /** Its lanes the records say are finished, of `lanes`. */ finished: number; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
   inFlightMore: number;
   /** key: the item's card on the Board, which the sidebar opens; absent when the Board has no cards. */
   backlog: { num: string; level: string; title: string; size: string; src: Source; key?: string }[];
@@ -132,9 +137,12 @@ export interface ViewData {
   timeline: Snapshot['timeline'];
   guard?: Snapshot['guard'];
   ceoPage?: { url?: string; file?: string; src: Source };
-  ceoNext: { text: string; src: Source }[];
-  /** Every "Next for the CEO" line on record; `ceoNext` holds the first twelve. */
+  ceoNext: NextStep[];
+  /** Every "Next for the CEO" line on record; `ceoNext` holds the first forty. */
   ceoNextTotal: number;
+  /** The CEO's page's Blocked and Risks lists. */
+  ceoBlocked: { text: string; src: Source }[];
+  ceoRisks: { text: string; src: Source }[];
   steps: StepRecord[];
   warnings: string[];
 }
@@ -405,12 +413,15 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
         : undefined,
     })),
     needsTotal: s.needs.length,
-    needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
+    waitingTotal: s.needs.filter((n) => n.listed).length,
+    keepsList: !!s.keepsList,
+    needs: [true, false].flatMap((listed) => s.needs.filter((n) => !!n.listed === listed).slice(0, 12)).map((n: NeedWithAlso) => ({
       id: n.id,
-      question: cut(n.question, 400),
+      question: cut(n.question, 4000),
       detail: n.detail ? cut(n.detail, 1200) : undefined,
       askRole: n.askRole,
       inferred: !!n.inferred,
+      listed: !!n.listed,
       src: n.src,
       summary: n.summary,
       alsoIn: n.alsoIn?.length ? n.alsoIn.slice(0, 6) : undefined,
@@ -420,7 +431,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       const lanes = b.lanes.map((l) => ({ name: l.name, state: cut(l.state, 200) }));
       const state = b.latest ? cut(b.latest.text, 240) : lanes.length ? `${lanes.length} lane${lanes.length > 1 ? 's' : ''}` : b.consult ? 'consult, no answer on file yet' : `briefed ${b.date ?? ''}`.trim();
       const card = (s.board ?? []).find((c) => c.brief === b.id || c.key === 'brief:' + b.id);
-      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
+      return { id: b.id, title: cut(b.title, 200), state, consult: b.consult, lanes, finished: finishedLanes(b), src: b.src, latestLine: b.latest?.line, laneFile: b.lanes[0]?.src?.file, boardKey: card?.key };
     }),
     inFlightMore: Math.max(0, flying.length - shown.length),
     // The sidebar's Backlog is the Board's Backlog column, in the record's rank order, so both count the same items:
@@ -434,8 +445,10 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     timeline: s.timeline,
     guard: s.guard,
     ceoPage: s.ceoPage,
-    ceoNext: (s.ceoNext ?? []).slice(0, 12).map((x) => ({ text: cut(x.text, 400), src: x.src })),
+    ceoNext: (s.ceoNext ?? []).slice(0, 40).map((x) => ({ ...x, text: cut(x.text, 1200), step: cut(x.step, 1200), about: x.about ? cut(x.about, 1200) : undefined, alsoIn: x.alsoIn?.slice(0, 6) })),
     ceoNextTotal: (s.ceoNext ?? []).length,
+    ceoBlocked: (s.ceoBlocked ?? []).slice(0, 30),
+    ceoRisks: (s.ceoRisks ?? []).slice(0, 30),
     steps: steps.slice(0, 10),
     warnings: s.warnings.slice(0, 10),
   };

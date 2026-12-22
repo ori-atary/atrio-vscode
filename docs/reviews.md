@@ -155,3 +155,14 @@ part goes on here."), and a later "waits for" after a merge keeps a finished lan
 | `75fe882` | PASS-WITH-MINORS |
 
 What is filed is at the end of `docs/plans/2026-12-22-hand-over-steps.md`.
+
+## Reviews of the CEO page (pull request 13 and its fix round)
+
+| Head | Verdict |
+|---|---|
+| `8f5edf0` | FAIL (steps could be hidden or merged, a decision's words dropped) |
+| `ee96168` | FAIL (an answered question counted as waiting; an item named in passing given as the reason) |
+| `39e8532` | FAIL (with no list of decisions on the board, the panel said that nothing waits) |
+| `cc2d0f4` | PASS-WITH-MINORS |
+
+What is filed is at the end of `docs/plans/2026-12-22-ceo-page-fix-round.md`.

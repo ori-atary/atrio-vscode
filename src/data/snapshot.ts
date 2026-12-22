@@ -3,7 +3,7 @@
 
 import * as path from 'path';
 import { readActivity } from './activity';
-import { readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
+import { boardList, keepsDecisionsList, readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { exists, isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
 import { mergeInFlight, stateCommit, worktrees } from './git';
@@ -48,11 +48,14 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
-  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState), [], warnings, 'needs');
+  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows), [], warnings, 'needs');
+  const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
   const ceoPage = await readCeoPage(opts.root, ctoText);
-  const ceoNext = await safe(() => readCeoNext(opts.root), [], warnings, 'next for the CEO');
+  const next = await safe(() => readCeoNext(opts.root, backlog.rows), [], warnings, 'next for the CEO');
+  const ceoBlocked = await safe(() => boardList(opts.root, /^Blocked\b/i), [], warnings, 'blocked list');
+  const ceoRisks = await safe(() => boardList(opts.root, /^Risks?\b/i), [], warnings, 'risks');
 
   let activity: Snapshot['activity'] = [];
   let activityNote: string | undefined;
@@ -130,6 +133,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     trusted: opts.trusted,
     roles,
     needs,
+    keepsList,
     glossary,
     briefs,
     backlog: backlog.items.slice(0, opts.backlogTop),
@@ -141,7 +145,9 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     timeline,
     guard: await readGuard(opts.root),
     ceoPage,
-    ceoNext,
+    ceoNext: next,
+    ceoBlocked,
+    ceoRisks,
     worktrees: wts,
     warnings,
   };

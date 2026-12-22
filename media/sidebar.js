@@ -85,15 +85,18 @@ function draw(d) {
   const c = needsCounts(d);
   const needs = h('section', {}, h('h2', {}, 'Needs you',
     c.headline ? h('button', { class: 'count link-count headline' + (c.decisions ? ' hot' : ''), title: 'Open the CEO page', 'aria-label': c.headline + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, c.headline) : null));
-  if (!c.headline) {
-    needs.appendChild(h('p', { class: 'muted small' }, NOTHING_WAITING));
+  if (c.noList) {
+    needs.appendChild(h('p', { class: 'muted small' }, c.noList + '.'));
+  } else if (!c.headline) {
+    needs.appendChild(h('p', { class: 'muted small' }, c.other ? 'No decision waits on the board\'s list.' : NOTHING_WAITING));
   }
-  if (c.decisions) {
-    needs.appendChild(groupHead('Decisions', Math.min(TOP, d.needs.length), c.decisions));
-    const top = d.needs.slice(0, TOP);
-    // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
-    const ids = top.map((n) => n.id);
-    for (const n of top) {
+  const groups = [['Decisions', c.decisions, d.needs.filter((n) => n.listed)], [NAMED_ELSEWHERE, c.other, d.needs.filter((n) => !n.listed)]]
+    .map(([title, total, all]) => ({ title, total, top: all.slice(0, TOP) }));
+  // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
+  const ids = groups.flatMap((g) => g.top.map((n) => n.id));
+  for (const g of groups.filter((x) => x.total)) {
+    needs.appendChild(groupHead(g.title, g.top.length, g.total));
+    for (const n of g.top) {
       needs.appendChild(needCard(n, d, store, { fold: true, accordion: ids }));
     }
   }
