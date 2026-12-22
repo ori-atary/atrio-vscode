@@ -241,8 +241,11 @@ export interface GaugeFile {
   mtimeMs: number;
 }
 
-/** The newest gauge state for a role skill, for a role with no seat file; never one of the `taken` sessions. */
-export async function newestForRole(gaugeDir: string, skill: string, taken: ReadonlySet<string> = new Set(), limit = 50): Promise<GaugeFile | undefined> {
+/**
+ * The newest gauge state for a role skill, for a role with no seat file. Never one of the `taken` sessions, nor a state
+ * that names another seat than `seat`; a state with no seat (an older gauge) is judged by its role alone.
+ */
+export async function newestForRole(gaugeDir: string, skill: string, seat?: string, taken: ReadonlySet<string> = new Set(), limit = 50): Promise<GaugeFile | undefined> {
   const names = (await listDir(gaugeDir)).filter((n) => /^[A-Za-z0-9-]{8,80}\.json$/.test(n) && !taken.has(n.slice(0, -5)));
   const stats: GaugeFile[] = [];
   for (const n of names) {
@@ -254,22 +257,22 @@ export async function newestForRole(gaugeDir: string, skill: string, taken: Read
   stats.sort((a, b) => b.mtimeMs - a.mtimeMs);
   for (const g of stats.slice(0, limit)) {
     const file = path.join(gaugeDir, `${g.sessionId}.json`);
-    // The gauge folder holds every session on the machine, so a file's role is read once per change, not per poll.
+    // The gauge folder holds every session on the machine, so a file's role and seat are read once per change, not per poll.
     let role = roleCache.get(file);
     if (!role || role.mtimeMs !== g.mtimeMs) {
       const data = await readJson(file);
-      role = { mtimeMs: g.mtimeMs, role: isRecord(data) ? str(data.role) : undefined };
+      role = { mtimeMs: g.mtimeMs, role: isRecord(data) ? str(data.role) : undefined, seat: isRecord(data) ? str(data.seat) : undefined };
       if (roleCache.size >= 2000) {
         roleCache.clear();
       }
       roleCache.set(file, role);
     }
-    if (role.role === skill) {
+    if (role.role === skill && (!seat || !role.seat || role.seat === seat)) {
       return { ...g, role: skill };
     }
   }
   return undefined;
 }
 
-const roleCache = new Map<string, { mtimeMs: number; role: string | undefined }>();
+const roleCache = new Map<string, { mtimeMs: number; role: string | undefined; seat: string | undefined }>();
 

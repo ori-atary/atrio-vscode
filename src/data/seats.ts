@@ -33,12 +33,18 @@ export function namedSessions(seats: Seat[]): Set<string> {
  * to it: an empty card is better than a wrong one.
  */
 export function plainTlUnsure(seats: Seat[]): string | undefined {
-  const why = seats.some((s) => s.kind === 'tl' && s.seat !== 'tl')
-    ? "a named Team Lead's seat file here"
-    : seats.some((s) => !s.sessionId)
-      ? 'a seat file that cannot be read'
+  const broken = seats.find((s) => s.problem);
+  const why = broken
+    ? `a seat file that cannot be read (${broken.src.file})`
+    : seats.some((s) => s.kind === 'tl' && s.seat !== 'tl')
+      ? "a named Team Lead's seat file here"
       : undefined;
   return why && `No seat file names this Team Lead's window, and with ${why} the panel cannot tell which other window is its own, so it shows none.`;
+}
+
+/** What the card of a seat says when its own file cannot be read. */
+export function unreadableSeat(seat: Seat): string {
+  return `The seat file ${seat.src.file} cannot be read (${seat.problem}), so it names no window for this role.`;
 }
 
 export async function readSeats(root: string): Promise<Seat[]> {
@@ -58,16 +64,27 @@ export async function readSeats(root: string): Promise<Seat[]> {
       continue;
     }
     const sid = str(data.session_id);
-    const replaced = Array.isArray(data.replaced) ? data.replaced.filter((x): x is string => typeof x === 'string') : [];
+    const listed: unknown[] = Array.isArray(data.replaced) ? data.replaced : [];
+    const replaced = listed.filter((x): x is string => typeof x === 'string');
+    const valid = sid !== undefined && /^[A-Za-z0-9-]{8,80}$/.test(sid);
+    // As docs/seat-files.md in ATRIO has it: without a session id, or with a `replaced` that is not a list of strings,
+    // the file cannot be read. It then names no holder, but the ids it does hold are still not for another role to take.
+    const problem = sid === undefined
+      ? 'no session_id'
+      : !valid
+        ? 'its session_id is not a session id'
+        : data.replaced !== undefined && (!Array.isArray(data.replaced) || replaced.length !== listed.length)
+          ? 'its replaced is not a list of session ids'
+          : undefined;
     out.push({
       seat: m[1],
       kind,
       skill: str(data.skill),
-      sessionId: sid && /^[A-Za-z0-9-]{8,80}$/.test(sid) ? sid : undefined,
+      sessionId: problem ? undefined : sid,
       generation: num(data.generation),
       claimedAt: str(data.claimed_at),
-      replaced,
-      problem: sid ? undefined : 'no session_id',
+      replaced: problem && valid ? [sid, ...replaced] : replaced,
+      problem,
       src,
     });
   }

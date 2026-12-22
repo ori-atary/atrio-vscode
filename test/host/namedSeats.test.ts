@@ -92,6 +92,14 @@ suite('named seats: one Team Lead\'s window is never shown as another\'s', funct
     assert.match(row(draw('sidebar.js', posted(view)), 'Team Lead').textContent ?? '', /with a named Team Lead's seat file here/);
   });
 
+  test('no seat file at all: a pressed step goes to the plain Team Lead\'s own window, not the newer named one', async () => {
+    fs.rmSync(path.join(workspace, '.claude', 'atrio', 'seats'), { recursive: true, force: true });
+    host.buttonAnswers = [];
+    host.clipboard = '';
+    const sent = await api.steps()?.run('prepare', 'tl');
+    assert.strictEqual(sent?.sessionId, SID.tl);
+  });
+
   // Guards today's behaviour.
   test('both seated: each has its own name on the card, the role page and the status bar', async () => {
     seatFile(workspace, 'tl', { session_id: SID.tl });

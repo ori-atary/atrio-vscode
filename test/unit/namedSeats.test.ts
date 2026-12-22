@@ -45,6 +45,7 @@ suite('named seats', () => {
   });
 
   test('a window any seat file names, held or replaced, is passed over for the next newest', async () => {
+    secondTl(machine, 'tl');
     seatFile(root, 'cto', { session_id: 'bbbbbbbb-0000-0000', replaced: [OTHER] });
     assert.strictEqual((await roles()).tl.sessionId, SID.tl);
     seatFile(root, 'cto', { session_id: OTHER });
@@ -52,17 +53,32 @@ suite('named seats', () => {
   });
 
   test('with every window of the command named by a seat file, the role has none', async () => {
+    secondTl(machine, 'tl');
     seatFile(root, 'cto', { session_id: OTHER, replaced: [SID.tl] });
     const r = (await roles()).tl;
     assert.deepStrictEqual([r.sessionId, r.status, r.noWindow], [undefined, 'No seat file names a window for this role.', undefined]);
   });
 
-  test('a seat file that cannot be read: the plain Team Lead gets no window, the other roles still do', async () => {
-    for (const text of ['{ broken', JSON.stringify({ session_id: 'not an id' })]) {
-      seatFile(root, 'architect', text);
+  test('a seat file that cannot be read: the plain Team Lead gets no window, the card names the file', async () => {
+    const id = 'bbbbbbbb-0000-0000';
+    const bad = ['{ broken', '[]', {}, { session_id: 'not an id' }, { session_id: id, replaced: 'x' }, { session_id: id, replaced: [7] }, { session_id: id, replaced: null }];
+    for (const content of bad) {
+      seatFile(root, 'architect', content);
       const r = await roles();
-      withheld(r.tl, /a seat file that cannot be read/);
-      assert.strictEqual(r.cto.sessionId, SID.cto);
+      withheld(r.tl, /a seat file that cannot be read \(\.claude\/atrio\/seats\/architect\.json\)/);
+      assert.deepStrictEqual([r.architect.sessionId, r.cto.sessionId], [undefined, SID.cto], JSON.stringify(content));
+      assert.match(r.architect.status, /^The seat file \.claude\/atrio\/seats\/architect\.json cannot be read/);
+    }
+  });
+
+  // Guards today's behaviour.
+  test('the sessions an unreadable seat file does name are still passed over', async () => {
+    secondTl(machine, 'cto');
+    const first = path.join(machine, 'roleopt-state', `${OTHER}.json`);
+    fs.writeFileSync(first, JSON.stringify({ ...JSON.parse(fs.readFileSync(first, 'utf8')), role: 'atrio-cto' }));
+    for (const content of [{ session_id: OTHER, replaced: 'x' }, { session_id: 'not an id', replaced: [OTHER] }]) {
+      seatFile(root, 'architect', content);
+      assert.strictEqual((await roles()).cto.sessionId, SID.cto);
     }
   });
 
@@ -77,8 +93,25 @@ suite('named seats', () => {
     ]);
   });
 
+  test('no seat file at all: a newer state that names a named seat is not the plain Team Lead\'s', async () => {
+    assert.strictEqual((await roles()).tl.sessionId, SID.tl);
+    fs.rmSync(path.join(machine, 'roleopt-state', `${SID.tl}.json`));
+    const r = (await roles()).tl;
+    assert.deepStrictEqual([r.sessionId, r.activity], [undefined, 'no seat']);
+  });
+
   // Guards today's behaviour.
-  test('one Team Lead with no seat file takes the newest window, also beside a file whose name is no seat', async () => {
+  test('a state with no seat, from an older gauge, is taken as before', async () => {
+    const file = path.join(machine, 'roleopt-state', `${OTHER}.json`);
+    const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete state.seat;
+    fs.writeFileSync(file, JSON.stringify(state));
+    assert.strictEqual((await roles()).tl.sessionId, OTHER);
+  });
+
+  // Guards today's behaviour.
+  test('one Team Lead with no seat file takes its newest window, also beside a file whose name is no seat', async () => {
+    secondTl(machine, 'tl');
     assert.strictEqual((await roles()).tl.sessionId, OTHER);
     seatFile(root, 'tl-Back', { session_id: OTHER });
     seatFile(root, 'tl-a-b', '{ broken');
