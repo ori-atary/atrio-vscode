@@ -38,3 +38,20 @@ board says.
 
 **Held back:** simpler text rules in `summary.ts`, a "more" note on long Blocked and Risks lists, Yes and No on an open
 question that starts with a label.
+
+## After the review of `39e8532`
+
+The page is right on ATRIO's records. For a project whose board keeps no "Decisions waiting" list, rule 1 above went too
+far: it said that nothing waits while a brief asks. So:
+
+1. **The panel never says that nothing waits while any record asks.** The snapshot carries whether the board keeps the list.
+   Without one, the page, the sidebar and the tooltip say so and give the number: "The board keeps no list of decisions
+   waiting; 2 questions are named in a brief or a state file". That number then also shows on the tab and in the sidebar's
+   headline, in words that do not call them decisions waiting. With a list that is empty, the first sentence says that none
+   waits and the tooltip still names the other questions with their number.
+2. A line of the board's list that opens "None open" or "Nothing" is left out only when the rest of it asks nothing: no
+   question mark and no choice to make.
+3. `docs/data-sources.md` says what is counted as waiting, and where a reason may come from.
+4. Each group of cards is cut at its limit by itself, and says how many it leaves out.
+5. "So what:" is also read after a closing quotation mark or bracket.
+6. The three pictures `docs/images/ceo-page-146-*.png` go: they show an older page, and nothing links to them.
