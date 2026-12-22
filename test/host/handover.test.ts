@@ -221,6 +221,28 @@ suite('compact-roleopt: the real buttons', function () {
     }
   });
 
+  test('one run for a window at a time; it is free again once the box is answered', async () => {
+    host.pickAnswers = [0, 0];
+    const steps = api.steps();
+    assert.ok(steps);
+    const before = steps.refusals;
+    await Promise.all([steps.run('message', 'architect', 'first'), steps.run('message', 'architect', 'second')]);
+    assert.strictEqual(steps.refusals, before + 1);
+    assert.strictEqual(host.prompts.filter((p) => p.kind === 'quickPick').length, 1);
+    await steps.run('message', 'architect', 'third');
+    assert.strictEqual(steps.refusals, before + 1);
+    assert.strictEqual(host.prompts.filter((p) => p.kind === 'quickPick').length, 2);
+  });
+
+  test('a reading asked for while one is in hand comes from a build that starts after the question', async () => {
+    const first = api.refresh();
+    const second = api.refresh();
+    const third = api.refresh();
+    const old = await first;
+    assert.notStrictEqual(await second, old);
+    assert.notStrictEqual(await third, old);
+  });
+
   test('a user who still has the retired Safe reset setting is told once', async () => {
     stop();
     host.config['atrio.experimental.safeReset'] = true;

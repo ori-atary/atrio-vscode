@@ -917,13 +917,33 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
   }
   // A bullet that only says "None." is how a role writes an empty list.
   const some = (x: { text: string }) => !/^(none|nothing)( yet| now| open)?\.?$/i.test(x.text.trim());
-  const inFlight = findSection(text, /^Work in flight\b/i);
-  if (inFlight) {
-    out.inFlight = bullets(inFlight.body).map((b) => ({ text: plain(b.text, 2000), line: b.line })).filter(some);
+  // These two lists run through their sub-headings, up to the next heading of the same or a higher level. A section
+  // with words and no list item is flagged, so nobody is told it is empty.
+  const all = sections(text);
+  const listOf = (heading: RegExp, max: number): { items: { text: string; line: number }[]; unread: boolean } => {
+    const at = all.findIndex((s) => heading.test(s.heading));
+    if (at < 0) {
+      return { items: [], unread: false };
+    }
+    let end = at + 1;
+    while (end < all.length && all[end].level > all[at].level) {
+      end++;
+    }
+    // Each part on its own, so a line under a sub-heading never runs on into the item above it.
+    const parts = all.slice(at, end);
+    const found = parts.flatMap((s) => bullets(s.body));
+    const words = parts.some((s) => s.body.some((l) => l.text.trim() && !/^\s*<.*>\s*$/.test(l.text) && some({ text: plain(l.text, 300) })));
+    return { items: found.map((b) => ({ text: plain(b.text, max), line: b.line })).filter(some), unread: !found.length && words };
+  };
+  const inFlight = listOf(/^Work in flight\b/i, 2000);
+  out.inFlight = inFlight.items;
+  if (inFlight.unread) {
+    out.inFlightUnread = true;
   }
-  const received = findSection(text, /^Messages received\b/i);
-  if (received) {
-    out.received = bullets(received.body).map((b) => ({ text: plain(b.text, 300), line: b.line })).filter(some);
+  const received = listOf(/^Messages received\b/i, 300);
+  out.received = received.items;
+  if (received.unread) {
+    out.receivedUnread = true;
   }
   const check = findSection(text, /^Checklist\b/i);
   if (check) {

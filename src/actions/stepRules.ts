@@ -219,8 +219,13 @@ export function staleHandOver(role: RoleView, now: number): string | undefined {
 }
 
 const UNSEEN_NOTE = 'The panel cannot see whether workers or reviewers still run: check the window before you press.';
-const NO_REMINDER = 'The gauge gives no further reminder once a hand-over is recorded.';
+const NO_REMINDER = 'The gauge gives the role no further reminder once a hand-over is recorded.';
 
+
+/** What the panel did with a step's text: it never presses Enter, so it has sent nothing. */
+function passed(r: StepRecord): string {
+  return r.via === 'the clipboard' ? 'Copied' : r.via?.startsWith('terminal') ? 'Typed' : r.via ? 'Opened in a tab' : 'Handed over';
+}
 
 const NO_WINDOW = (label: string) => `No seat file names a window for the ${label}, so the panel cannot tell which window would take it.`;
 
@@ -251,7 +256,15 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
   // A hand-over counts only when no newer notice has started the steps again: one the transcript shows, or one sent
   // from this panel, which locks even where no transcript is read.
   const asked = sent('prepare');
-  const resent = mark && !!asked && (g?.handedOffAt ?? 0) < asked.sentAt - 1000;
+  // Where the transcript covers the time since, shows no notice, and the wait for one is over, the text never reached
+  // the window (copied, never pasted): it starts nothing again.
+  const unseen =
+    asked?.outcome === 'not recorded' &&
+    evidence.transcript === 'read' &&
+    !!t?.found &&
+    (t.readSince === undefined || t.readSince <= asked.sentAt) &&
+    !(t.notice && t.notice.at >= asked.sentAt - 1000);
+  const resent = mark && !!asked && !unseen && (g?.handedOffAt ?? 0) < asked.sentAt - 1000;
   const floor = resent && asked ? Math.max(cycle, asked.sentAt - 1000) : cycle;
   const notice = t?.notice && t.notice.at >= floor ? t.notice : undefined;
   const newer = resent || (mark && !!notice && g?.handedOffAt !== undefined && g.handedOffAt < notice.at - 1000);
@@ -275,7 +288,7 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
   } else if (notice) {
     prepare.say = `Not done: the notice reached the window at ${at(notice.at)} and its turn has not ended.`;
   } else {
-    const sentSaid = asked ? `Sent ${at(asked.sentAt)}. ` : '';
+    const sentSaid = asked ? `${passed(asked)} at ${at(asked.sentAt)}. ` : '';
     // The notice can be older than what was read: say so rather than call it missing.
     const partial = !!t?.found && t.readSince !== undefined && t.readSince > cycle;
     if (evidence.transcript !== 'read' || !t?.found) {
@@ -294,7 +307,7 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
   const commit = role.stateCommit;
   const save: StepState = { kind: 'save', state: 'open', say: '' };
   const mine = sent('save');
-  const waiting = mine?.outcome === 'waiting' ? `Sent ${at(mine.sentAt)}; waiting for the record. ` : mine?.outcome === 'not recorded' ? `Sent ${at(mine.sentAt)}; not recorded. ` : '';
+  const waiting = mine?.outcome === 'waiting' ? `${passed(mine)} at ${at(mine.sentAt)}; waiting for the record. ` : mine?.outcome === 'not recorded' ? `${passed(mine)} at ${at(mine.sentAt)}; not recorded. ` : '';
   const handSaid = handed
     ? `hand-over recorded${handedAt}`
     : !g
@@ -325,19 +338,20 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
   const compact: StepState = { kind: 'compact', state: 'open', say: 'Not done.' };
   const c = sent('compact');
   if (compactionRunning(g, now)) {
-    Object.assign(compact, { state: 'locked' as const, say: 'Compacting now.', why: 'A compaction is running. Step 3 opens again only if it is not recorded.' });
+    Object.assign(compact, { state: 'locked' as const, say: 'Compacting now.', why: `A compaction is running. If none is recorded within ${WATCH_MS / 60000} minutes of its start, step 3 opens again.` });
   } else if (c?.outcome === 'waiting') {
     Object.assign(compact, {
       state: 'locked' as const,
-      say: `Sent ${at(c.sentAt)}; waiting for the gauge to record the compaction and the boot.`,
-      why: `A /compact was sent at ${at(c.sentAt)} and is not recorded yet. Step 3 opens again only if it is not recorded.`,
+      say: `${passed(c)} at ${at(c.sentAt)}; waiting for the gauge to record the compaction and the boot.`,
+      why: `${passed(c)} at ${at(c.sentAt)}. If no compaction is recorded by ${at(c.sentAt + WATCH_MS)}, step 3 opens again.`,
     });
   } else if (save.state !== 'done') {
     const first = prepare.state !== 'done' ? 'Steps 1 and 2 first.' : `Step 2 first: ${missing.join('; ')}.`;
     Object.assign(compact, { state: 'locked' as const, say: 'Waits for step 2.', why: first });
   } else {
-    const unrecorded = c?.outcome === 'not recorded' ? `Sent ${at(c.sentAt)}; not recorded. Look at the window.` : '';
-    compact.say = [staleHandOver(role, now), unrecorded || 'Not done.'].filter(Boolean).join(' ');
+    const unrecorded = c?.outcome === 'not recorded' ? `${passed(c)} at ${at(c.sentAt)}; not recorded. Look at the window.` : '';
+    const aged = staleHandOver(role, now);
+    compact.say = [aged, unrecorded || (aged ? '' : 'Not done.')].filter(Boolean).join(' ');
   }
 
   // With no transcript the panel sees no sub-agents: each open step that would end the work says so.
@@ -484,8 +498,10 @@ export function considerations(role: RoleView, evidence: StepEvidence, reading: 
   if (!role.state) {
     out.push('It has no state file the panel can read, so work or messages waiting in it are unknown.');
   } else {
-    out.push(role.state.inFlight.length ? listed('Its state file lists as in flight (a merge or a hold would be here)', role.state.inFlight) : 'Its state file lists nothing in flight.');
-    out.push(role.state.received.length ? listed('Messages its state file lists as not handled', role.state.received) : 'Its state file lists no message as not handled.');
+    const unread = (heading: string) => `Its state file has text under ${heading} that the panel did not read as a list: read it there.`;
+    const none = (flag: boolean | undefined, heading: string, empty: string) => (flag ? unread(heading) : empty);
+    out.push(role.state.inFlight.length ? listed('Its state file lists as in flight (a merge or a hold would be here)', role.state.inFlight) : none(role.state.inFlightUnread, 'Work in flight', 'Its state file lists nothing in flight.'));
+    out.push(role.state.received.length ? listed('Messages its state file lists as not handled', role.state.received) : none(role.state.receivedUnread, 'Messages received', 'Its state file lists no message as not handled.'));
   }
   out.push(reading);
   out.push('After the three steps the window compacts and boots again in place, as the same role.');

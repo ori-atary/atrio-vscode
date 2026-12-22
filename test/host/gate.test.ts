@@ -166,13 +166,13 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
     assert.strictEqual(host.clipboard, '/compact');
     host.clipboard = '';
     assert.strictEqual(await press('compact'), undefined);
-    assert.match(refusals.join(), /is not recorded yet/);
+    assert.match(refusals.join(), /If no compaction is recorded by \d\d:\d\d, step 3 opens again/);
     stop();
     await start();
     api.setDeliveryUi(ui(() => undefined));
     refusals.length = 0;
     assert.strictEqual(await press('compact'), undefined);
-    assert.match(refusals.join(), /is not recorded yet/);
+    assert.match(refusals.join(), /If no compaction is recorded by \d\d:\d\d, step 3 opens again/);
     assert.strictEqual(host.clipboard, '');
   });
 

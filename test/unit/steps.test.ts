@@ -1,4 +1,8 @@
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as path from 'path';
+import { readStateFile } from '../../src/data/board';
+import { cleanup, tmp } from '../helpers';
 import { COMPACT_TEXT, StepEvidence, StepRecord, considerations, cycleStart, holdNotice, isCompactOrClear, isPrepareNotice, prepareText, refusal, saveText, stepStates, warnings } from '../../src/actions/stepRules';
 import { addedLines, fromNewRecord, summaryPrompt } from '../../src/actions/explain';
 import { roleCard, toView } from '../../src/views/viewModel';
@@ -203,7 +207,7 @@ suite('compact-roleopt: the review\'s fixes', () => {
     const waiting = plain({ gauge: handed(3) });
     const sentNow: StepEvidence = { transcript: 'read', sent: [sent('compact', 1)] };
     assert.strictEqual(step(waiting, 2, sentNow).state, 'locked');
-    assert.match(step(waiting, 2, sentNow).why ?? '', /not recorded yet/);
+    assert.match(step(waiting, 2, sentNow).why ?? '', /If no compaction is recorded by/);
     assert.strictEqual(step(waiting, 2, { transcript: 'read', sent: [sent('compact', 30, { outcome: 'not recorded' })] }).state, 'open');
     assert.strictEqual(step(plain({ gauge: handed(40, { form: 'v2.7', cycle: 'compacting', seen: { 'pre-compact': ago(25) } }) }), 2).state, 'open', 'twenty minutes with no boot: not recorded');
   });
@@ -269,7 +273,7 @@ suite('compact-roleopt: the review\'s fixes', () => {
   test('a done step 2 says how long ago; an old hand-over, or work since, asks for a new save first', () => {
     const fresh = stepStates(plain({ gauge: handed(5) }), read, now);
     assert.match(fresh.steps[1].say, /hand-over recorded at \d\d:\d\d \(5 min ago\)/);
-    assert.strictEqual(fresh.steps[1].note, 'The gauge gives no further reminder once a hand-over is recorded.');
+    assert.strictEqual(fresh.steps[1].note, 'The gauge gives the role no further reminder once a hand-over is recorded.');
     assert.strictEqual(fresh.steps[2].say, 'Not done.');
     const old = plain({ gauge: handed(45) });
     assert.match(step(old, 2).say, /^The hand-over was recorded 45 min ago\. Save again \(step 2\)/);
@@ -317,6 +321,66 @@ suite('compact-roleopt: the review\'s fixes', () => {
       assert.ok(isPrepareNotice(tl) && !/\n/.test(tl));
       assert.doesNotMatch(prepareText(60, { form }, 'cto'), /worker/);
     }
+  });
+});
+
+suite('compact-roleopt: the last review\'s fixes', () => {
+  const step = (r: RoleView, i: number, e: StepEvidence = read) => stepStates(r, e, now).steps[i];
+  const stateOf = async (body: string) => {
+    const root = tmp('state');
+    fs.mkdirSync(path.join(root, 'board', 'state'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'board', 'state', 'tl.md'), body);
+    try {
+      return await readStateFile(root, 'tl');
+    } finally {
+      cleanup(root);
+    }
+  };
+  const box = (state: RoleView['state']) => {
+    const r = plain({ state });
+    return considerations(r, read, '', stepStates(r, read, now), now);
+  };
+
+  test('work in flight under a sub-heading is read, up to the next section', async () => {
+    const s = await stateOf('## Work in flight\n\n### Benchmark\n\n- A plan waits.\n\n#### Later\n\n- A second one.\n\n## Messages received\n\n- None.\n\n## Notes\n\n- Not work.\n');
+    assert.deepStrictEqual(s?.inFlight.map((x) => x.text), ['A plan waits.', 'A second one.']);
+    assert.deepStrictEqual(s?.received, []);
+    assert.match(box(s), /lists as in flight .*\(2\)/);
+    assert.match(box(s), /lists no message as not handled/);
+  });
+
+  test('a section with words and no list item is never called empty', async () => {
+    const s = await stateOf('## Work in flight\n\n### Benchmark\n\nThe run waits for a grant.\n\n## Messages received\n\nOne from the CTO, not answered.\n');
+    assert.match(box(s), /has text under Work in flight that the panel did not read as a list/);
+    assert.match(box(s), /has text under Messages received that the panel did not read as a list/);
+    assert.doesNotMatch(box(s), /lists nothing|lists no message/);
+    assert.match(box(await stateOf('## Work in flight\n\nNone.\n\n## Messages received\n\n- None.\n')), /lists nothing in flight/);
+  });
+
+  test('a notice copied and never pasted stops locking once it is not recorded, where the transcript is read', () => {
+    const r = plain({ gauge: handed(40) });
+    const late = sent('prepare', 25, { outcome: 'not recorded', via: 'the clipboard' });
+    assert.deepStrictEqual(states(r, { transcript: 'read', sent: [late] }), ['done', 'done', 'open']);
+    assert.deepStrictEqual(states(r, { transcript: 'read', sent: [{ ...late, outcome: 'waiting' }] }), ['open', 'locked', 'locked']);
+    assert.deepStrictEqual(states(plain({ gauge: handed(40), transcript: undefined }), { transcript: 'off', sent: [late] }), ['open', 'locked', 'locked']);
+    const pasted = plain({ gauge: handed(40), transcript: transcript({ notice: { at: ago(24) } }) });
+    assert.deepStrictEqual(states(pasted, { transcript: 'read', sent: [late] }), ['open', 'locked', 'locked']);
+    const cut = plain({ gauge: handed(40), transcript: transcript({ readSince: ago(10) }) });
+    assert.deepStrictEqual(states(cut, { transcript: 'read', sent: [late] }), ['open', 'locked', 'locked']);
+  });
+
+  test('a step is never said to be sent: copied or typed, and step 3 says when it opens again', () => {
+    for (const [via, word] of [['the clipboard', 'Copied'], ["terminal 'tl'", 'Typed']]) {
+      const c = step(plain({ gauge: handed(3) }), 2, { transcript: 'read', sent: [sent('compact', 1, { via })] });
+      assert.match(c.say, new RegExp(`^${word} at \\d\\d:\\d\\d; waiting`));
+      assert.match(c.why ?? '', new RegExp(`^${word} at \\d\\d:\\d\\d\\. If no compaction is recorded by \\d\\d:\\d\\d, step 3 opens again\\.$`));
+      const rest = stepStates(plain({ gauge: handed(3) }), { transcript: 'read', sent: [sent('prepare', 1, { via }), sent('save', 1, { via })] }, now);
+      assert.doesNotMatch(JSON.stringify(rest), /\bsent\b/i);
+    }
+  });
+
+  test('advice to save again is not followed by "Not done."', () => {
+    assert.match(step(plain({ gauge: handed(45) }), 2).say, /before you compact\.$/);
   });
 });
 

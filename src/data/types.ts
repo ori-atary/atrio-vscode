@@ -207,6 +207,9 @@ export interface StateFileSummary {
   lastEvent?: { text: string; line: number };
   inFlight: { text: string; line: number }[];
   received: { text: string; line: number }[];
+  /** The section holds words and no list item, so an empty list above says nothing about it. */
+  inFlightUnread?: boolean;
+  receivedUnread?: boolean;
   openChecklist: { text: string; line: number }[];
 }
 

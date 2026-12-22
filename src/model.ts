@@ -1,6 +1,6 @@
 // The panel's one source of truth in the extension host. It builds a snapshot of the project from its records, and
 // rebuilds it when they change. Three rules from other extensions' failures (docs/lessons.md):
-//   - one build at a time: a change during a build marks the model dirty and the build runs once more, never twice
+//   - one build at a time: a change during a build is read by one more build after it, never two
 //     in parallel;
 //   - changes are coalesced: a burst of file events (a merge rewrites many board files) is one rebuild;
 //   - views get a message only when the snapshot actually changed, so an idle project costs nothing in the webviews.
@@ -37,7 +37,7 @@ export class PanelModel implements vscode.Disposable {
   private current: Snapshot | undefined;
   private currentKey = '';
   private building: Promise<Snapshot> | undefined;
-  private dirty = false;
+  private next: Promise<Snapshot> | undefined;
   private timer: NodeJS.Timeout | undefined;
   private waitingSince: number | undefined;
   private poll: NodeJS.Timeout | undefined;
@@ -116,23 +116,31 @@ export class PanelModel implements vscode.Disposable {
     }, wait);
   }
 
-  /** Rebuild now (or once more after the build in hand) and return the newest snapshot. */
-  async refresh(reason = 'refresh'): Promise<Snapshot> {
-    if (this.building) {
-      this.dirty = true;
-      await this.building;
-      if (this.dirty) {
-        this.dirty = false;
-        return this.refresh(reason);
-      }
-      return this.current as Snapshot;
+  /**
+   * The snapshot of a build that starts after this call: one in hand may have read the records before the caller's
+   * question. Callers that arrive while one is in hand share the next.
+   */
+  refresh(reason = 'refresh'): Promise<Snapshot> {
+    if (this.next) {
+      return this.next;
     }
-    this.building = this.build(reason);
-    try {
-      return await this.building;
-    } finally {
+    if (!this.building) {
+      return this.start(reason);
+    }
+    const after = () => {
+      this.next = undefined;
+      return this.start(reason);
+    };
+    this.next = this.building.then(after, after);
+    return this.next;
+  }
+
+  private start(reason: string): Promise<Snapshot> {
+    const p: Promise<Snapshot> = this.build(reason).finally(() => {
       this.building = undefined;
-    }
+    });
+    this.building = p;
+    return p;
   }
 
   private async build(reason: string): Promise<Snapshot> {

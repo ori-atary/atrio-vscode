@@ -216,7 +216,22 @@ export class ResetSteps implements vscode.Disposable {
     return undefined;
   }
 
+  /** The seats with a run in hand: two at once could both pass the lock and both put their text in the window. */
+  private readonly running = new Set<string>();
+
   async run(kind: StepKind, seat: string, freeText?: string, via?: DeliveryMode): Promise<StepRecord | undefined> {
+    if (this.running.has(seat)) {
+      return this.refuse('A step or message for this window is already open. Answer its box first.');
+    }
+    this.running.add(seat);
+    try {
+      return await this.runOne(kind, seat, freeText, via);
+    } finally {
+      this.running.delete(seat);
+    }
+  }
+
+  private async runOne(kind: StepKind, seat: string, freeText?: string, via?: DeliveryMode): Promise<StepRecord | undefined> {
     const found = await this.find(seat);
     if (!found) {
       return undefined;
