@@ -55,3 +55,14 @@ far: it said that nothing waits while a brief asks. So:
 4. Each group of cards is cut at its limit by itself, and says how many it leaves out.
 5. "So what:" is also read after a closing quotation mark or bracket.
 6. The three pictures `docs/images/ceo-page-146-*.png` go: they show an older page, and nothing links to them.
+
+## Filed after the last review (`cc2d0f4`, passed with minors)
+
+None of these happens on ATRIO's records today.
+
+- A line of the board's list that opens "None open" and goes on with a plain "or" ("answered or withdrawn") is still shown
+  as a decision waiting.
+- A "Decisions waiting" section written as prose, a table, sub-headings or indented items reads as an empty list. The page
+  should say that it could not read it, and link to it.
+- A brief that says "None open. But shall ...?" gives no card.
+- The README says the panel names a missing list always; it does so only when a question is found elsewhere.
