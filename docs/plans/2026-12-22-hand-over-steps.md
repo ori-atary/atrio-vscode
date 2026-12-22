@@ -85,3 +85,17 @@ held in memory by `ResetSteps.run`.
 **Done when** each change has a test that fails without it: a `refuse` that never settles, then a second press on the same
 seat that goes through; a terminal whose `processId` never settles, then the same; a list with a paragraph above it, and
 "- None." with a paragraph under it. Typecheck, unit and host suites pass.
+
+**Correction to the list of what is awaited:** opening a Claude Code tab (experimental, off by default) also waits, on
+VS Code's own dialogs, so never with nothing on screen.
+
+## Filed, not fixed
+
+- **Finding a bound terminal:** names are matched on the list taken before the wait of up to two seconds, so a terminal
+  opened or closed in that time is missed; the wait is not cut short once the right id is in; an id that comes back
+  empty counts as not in yet; a rejected id is not caught.
+- **Kept knowingly:** when every id is known and none matches, the one terminal with the bound name is still offered,
+  because ids change when VS Code restarts. The box names the terminal before anything is typed.
+- **Reading a state file:** words in a sub-heading with nothing under it are dropped; a line that opens with `<` and ends
+  with `>` counts as no words; list items inside an HTML comment are read as work.
+- **Not proven live:** step 3 on a real role window.
