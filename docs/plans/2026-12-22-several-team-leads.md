@@ -128,3 +128,28 @@ Filed: the scheme-limit test needs a longer word to prove anything; small dead c
 **Speed, not this reader's:** a whole reading can take over 15 s after a branch moves, because `isReport` in
 `src/data/activity.ts` runs one `git show` for each commit of a lane file, one after another. One call for all of them would
 do. It is a lane of its own.
+
+## Part B, the lane (2026-12-22)
+
+**Class:** standard. One worker, one lane, on `design/0.6.0-tls-screens`, from `9b83bac`. The brief's ruling of 2026-12-22 puts it
+in ATRIO v2.8, not 2.8.1.
+
+**Order:** first the four reader points under "For part B", with their tests, as a commit of their own; then the screens.
+
+**Done when:**
+
+1. With more than one Team Lead, the Organisation list groups them under "Team Leads (n)", each by name, with its state, its
+   workers and reviewers, and its latest line. The CTO and the Architect show once.
+2. Each Team Lead opens in its own tab. A sub-project's tab says "no gauge in this window", gives its context in tokens, and
+   marks its window *inferred*. It offers no hand-over steps and no text to send. One not on this machine says so.
+3. The transcripts of its sub-agents open, and so does its state file. A path is opened only if the snapshot itself holds it:
+   a message from the view cannot name another file. An untrusted workspace, or the transcripts setting off, reads nothing
+   outside the project.
+4. A reviewer run as a general agent is counted as a reviewer when its title says so, marked *inferred*.
+5. The status bar gives the count of Team Leads at work, when there is more than one.
+6. With one Team Lead and no sub-projects, every screen is as it was: a test compares them.
+7. README, CHANGELOG and `docs/data-sources.md` say what is read outside the project, when, and what is not.
+8. `npm test` and `npm run test:integration` pass, and the TL has looked at the screens.
+
+**Held back:** the activity map (part C), lines to the Architect, any answer sent to a Team Lead other than through today's path,
+and the speed of `isReport`.
