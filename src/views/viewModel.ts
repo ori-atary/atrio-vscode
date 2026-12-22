@@ -269,7 +269,8 @@ export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): str
     parts.push(`${w} worker${w > 1 ? 's' : ''}`);
   }
   if (v) {
-    parts.push(`${v} reviewer${v > 1 ? 's' : ''}${subs.some((x) => x.kindFrom) ? ' (inferred)' : ''}`);
+    const read = subs.filter((x) => x.kindFrom).length;
+    parts.push(`${v} reviewer${v > 1 ? 's' : ''}${!read ? '' : read === v ? ' (inferred)' : ` (${read} inferred)`}`);
   }
   if (hp) {
     parts.push(`${hp} helper${hp > 1 ? 's' : ''}`);

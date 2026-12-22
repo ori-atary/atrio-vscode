@@ -43,7 +43,10 @@ function atWork(r: RoleView, now: number): boolean {
   return r.activity === 'working' || r.activity === 'supervising' || r.activity === 'draining';
 }
 
-/** "1 of 3 TLs at work", when there is more than one Team Lead; a sub-project's has no gauge, so no entry of its own. */
+/**
+ * "1 of 3 TLs at work, 1 not known", when there is more than one Team Lead; a sub-project's has no gauge, so no entry
+ * of its own. Not known: no window to read, or nothing read from it.
+ */
 function teamText(s: Snapshot): string | undefined {
   const seats = s.roles.filter((r) => r.kind === 'tl');
   const leads = teamRows(s.subprojects);
@@ -52,7 +55,8 @@ function teamText(s: Snapshot): string | undefined {
     return undefined;
   }
   const busy = seats.filter((r) => atWork(r, s.builtAt)).length + leads.filter((p) => p.activity === 'working' || p.activity === 'supervising').length;
-  return `${busy} of ${all} TLs at work`;
+  const unread = seats.filter((r) => r.activity === 'no seat' || r.activity === 'no reading' || r.activity === 'gauge fault').length + leads.filter((p) => !p.activity).length;
+  return `${busy} of ${all} TLs at work${unread ? `, ${unread} not known` : ''}`;
 }
 
 /** A sub-project's Team Lead in the tooltip. */
@@ -133,6 +137,10 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
     lines.push(`- ${r.label}: ${activityLabel(r)}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
   }
   lines.push(...teamRows(s.subprojects).map(leadLine));
+  const team = teamText(s);
+  if (team) {
+    lines.push('', `${team}.`);
+  }
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
   }

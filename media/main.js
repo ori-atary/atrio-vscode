@@ -227,15 +227,29 @@ function nodeState(id) {
     if (!r) {
       return { cls: '', sub: '' };
     }
-    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r), role: r };
+    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: nodeWords(r), role: r };
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
     const live = data.roles.filter((r) => r.kind === 'tl').flatMap((r) => r.subAgents.filter((a) => a.kind === kind));
-    return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' : 'none running', live };
+    return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' + inferredCount(live, live.length) : 'none running', live };
   }
   const c = needsCounts(data);
   return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, 'decision') : '' };
+}
+
+/**
+ * A role's line under its name on the map. Where a count in it rests on a title, the words are cut short so that the
+ * mark stays inside the node, and the reading gives way when both do not fit.
+ */
+function nodeWords(r) {
+  const reading = readingShort(r).replace(/ tokens$/, '');
+  if (!/inferred\)/.test(activityWord(r))) {
+    return (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r);
+  }
+  const short = r.subAgents.length + ' subs' + inferredCount(r.subAgents, r.subAgents.length);
+  const both = reading ? reading + ' \u00b7 ' + short : short;
+  return both.length <= 24 ? both : short;
 }
 
 function curve(a, b, offset) {
@@ -701,8 +715,12 @@ function leadPage(page, r) {
       ? 'Context: ' + grouped(c.tokens) + ' tokens, by its own last message' + (c.at ? ' at ' + clock(c.at) : '') + '.'
       : 'Context: not known from its transcript.'));
   }
-  page.appendChild(h('p', { class: 'note' }, r.sub.why));
-  page.appendChild(h('p', { class: 'note' }, LEAD_LIMIT));
+  // How the window was matched, or why there is none, unless a line above has said it already.
+  const why = r.sub.doubt ? r.sub.why.replace(' ' + r.sub.doubt, '') : r.sub.why;
+  if (why !== r.status) {
+    page.appendChild(h('p', { class: 'note' }, why));
+  }
+  page.appendChild(h('p', { class: 'note' }, r.sub.windowFound ? LEAD_LIMIT : NO_STEPS + '.'));
 
   const cols = h('div', { class: 'cols' });
   const left = h('div', {});

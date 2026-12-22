@@ -5,8 +5,8 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { JSDOM } from 'jsdom';
-import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
-import { cleanup, makeMachine, makeOrg } from '../helpers';
+import { FakePanel, FakeTerminal, FakeView, Uri, context, host } from './fakeVscode';
+import { SUB_SID, cleanup, makeMachine, makeOrg } from '../helpers';
 import { statusText, statusTooltip } from '../../src/views/statusBar';
 import type { PanelApi } from '../../src/extension';
 
@@ -30,7 +30,24 @@ interface Lead {
   seat: string;
   label: string;
   state?: { file: string };
-  subAgents: { id: string }[];
+  subAgents: { id: string; kind: string; kindFrom?: string }[];
+}
+
+/** One more sub-agent in the tool's window, run as a general agent: only its title says it reviews. */
+function generalReviewer(machine: string, folder: string): void {
+  const file = path.join(machine, 'projects', folder.replace(/[^A-Za-z0-9]/g, '-'), `${SUB_SID}.jsonl`);
+  const at = new Date(Date.now() - 12 * 60_000).toISOString();
+  const call = { type: 'tool_use', id: 'toolu_s3', name: 'Agent', input: { description: 'Delta review of the parser', prompt: 'p', subagent_type: 'general-purpose', run_in_background: true } };
+  fs.appendFileSync(file, JSON.stringify({ type: 'assistant', timestamp: at, message: { role: 'assistant', content: [call] } }) + '\n');
+  const before = new Date(Date.now() - 10 * 60_000);
+  fs.utimesSync(file, before, before);
+  const subs = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
+  fs.writeFileSync(path.join(subs, 'agent-s3.jsonl'), JSON.stringify({ type: 'user', isSidechain: true, timestamp: at, message: { role: 'user', content: 'p' } }) + '\n' +
+    JSON.stringify({ type: 'assistant', isSidechain: true, timestamp: at, message: { role: 'assistant', content: [], usage: { input_tokens: 500 } } }) + '\n');
+  // A definition in its own repository, which the card names and does not link.
+  fs.mkdirSync(path.join(folder, '.claude', 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(folder, '.claude', 'agents', 'general-purpose.md'), '---\nautoCompactWindow: 5000\n---\n');
+  fs.writeFileSync(path.join(subs, 'agent-s3.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Delta review of the parser', toolUseId: 'toolu_s3', requestShape: 'background' }));
 }
 
 suite('several Team Leads', function () {
@@ -43,6 +60,9 @@ suite('several Team Leads', function () {
   let view: FakeView;
   let data: { teamLeads: Lead[] };
   let tool: Lead;
+  const terminal = new FakeTerminal('tl window', 4321);
+  /** Every time the delivery asked or told anything. */
+  const asked: string[] = [];
 
   /** What a press opens. The controller reads the folder again first, so a file expected is waited for. */
   const send = async (message: unknown, opens = false) => {
@@ -57,6 +77,9 @@ suite('several Team Leads', function () {
   suiteSetup(async () => {
     machine = makeMachine({ now: Date.now() });
     org = makeOrg(machine, Date.now());
+    generalReviewer(machine, org.sub);
+    // A row that repeats the tool's, and one that names the project's own folder.
+    fs.appendFileSync(path.join(org.root, 'board', 'BOARD.md'), '| Again | `sample-tool` | `/tool-tl` |\n| Ourselves | `sample-hub` | `/hub-tl` |\n');
     host.reset();
     host.workspaceFolders = [{ uri: Uri.file(org.root), name: 'sample', index: 0 }];
     host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };
@@ -84,15 +107,41 @@ suite('several Team Leads', function () {
     assert.deepStrictEqual(names, ['CTO', 'Architect', 'Team Lead', 'Team Lead \u00b7 The tool', 'Team Lead \u00b7 The docs', 'Team Lead \u00b7 The rest']);
     const [first, , third] = [...doc.querySelectorAll('.role.sublead')];
     assert.match(first.textContent ?? '', /1k tokens.*The parser is being built in notes\.md\..*no gauge in this window.*inferred/);
-    assert.match(first.textContent ?? '', /1 worker running/);
+    assert.match(first.textContent ?? '', /1 worker, 1 reviewer \(inferred\) running/);
     assert.match(third.textContent ?? '', /not on this machine/);
     assert.strictEqual(first.querySelectorAll('.gauge, .btn.step').length, 0);
+    // No gauge, so no gauge's hover on the tokens; the window's mark says how it was matched.
+    assert.strictEqual(first.querySelector('.pct')?.getAttribute('title'), null);
+    assert.match(first.querySelector('.tag.src')?.getAttribute('title') ?? '', /^Inferred: of the sessions/);
+    const notes = doc.querySelector('.role')?.parentElement?.textContent ?? '';
+    assert.match(notes, /Sub-project "Again": The same window as the row "The tool": the same folder and command\./);
+    assert.match(notes, /Sub-project "Ourselves": The row names the project's own folder/);
   });
 
-  test('the status bar counts those at work', () => {
+  test('a kind read from a title is marked on its row, its label and the map', () => {
+    const open = JSON.parse(JSON.stringify(data));
+    const { doc } = draw('sidebar.js', { type: 'data', data: open });
+    const first = doc.querySelector('.role.sublead') as HTMLElement;
+    ([...first.querySelectorAll('button')].find((b) => b.textContent === 'list') as HTMLElement).click();
+    const row = [...doc.querySelectorAll('.role.sublead .subrow')].find((r) => /Delta review/.test(r.textContent ?? '')) as HTMLElement;
+    assert.match(row.querySelector('.tag.src')?.getAttribute('title') ?? '', /^inferred: its agent type says nothing/);
+    assert.match(row.querySelector('[aria-label]')?.getAttribute('aria-label') ?? '', /reviewer \(inferred\)/);
+    // The same sub-agents under the seat's own Team Lead, which the map draws.
+    const seat = JSON.parse(JSON.stringify(data));
+    const tl = seat.roles.find((r: { seat: string }) => r.seat === 'tl');
+    tl.subAgents = tool.subAgents;
+    tl.activityLabel = 'supervising 1 worker, 1 reviewer (inferred)';
+    const map = draw('main.js', { type: 'data', data: seat, tab: 'map' }).doc.querySelector('svg')?.textContent ?? '';
+    assert.match(map, /1 running \(inferred\)/);
+    assert.match(map, /2 subs \(1 inferred\)/);
+  });
+
+  test('the status bar and its tooltip count those at work, and say how many are not known', () => {
     const s = api.snapshot();
     assert.ok(s);
-    assert.match(statusText(s), /\d of 4 TLs at work/);
+    // At work: the seat's and the tool's. Not known: the one with no window and the one not on this machine.
+    assert.match(statusText(s), /\| {2}2 of 4 TLs at work, 2 not known/);
+    assert.match(statusTooltip(s).value, /2 of 4 TLs at work, 2 not known/);
     assert.match(statusTooltip(s).value, /The tool/);
   });
 
@@ -107,6 +156,10 @@ suite('several Team Leads', function () {
     assert.match(t, /Inferred: of the sessions/);
     assert.match(t, /Build the parser/);
     assert.strictEqual(doc.querySelector('.compact-set, textarea'), null);
+    assert.strictEqual(doc.querySelector('.page .pct')?.getAttribute('title'), null);
+    // Its definitions lie in its own repository, so no link opens a file of this project for them.
+    assert.match(t, /Backstop from general-purpose\.md:2 in its repository/);
+    assert.ok(![...doc.querySelectorAll('.page .subcard button')].some((b) => /definition|\.md/.test(b.textContent ?? '')));
     assert.ok(![...doc.querySelectorAll('button')].some((b) => b.textContent === 'Choose its terminal'));
   });
 
@@ -119,7 +172,56 @@ suite('several Team Leads', function () {
       assert.deepStrictEqual(await send({ type: 'open', src: { file } }), [], file);
     }
     assert.deepStrictEqual(await send({ type: 'openSubAgent', seat: 'sub-0000000000', id: tool.subAgents[0].id }), []);
-    assert.deepStrictEqual(await send({ type: 'step', kind: 'prepare', seat: tool.seat }), []);
+  });
+
+  test('no step, confirmation or terminal choice takes a sub-project\'s Team Lead', async () => {
+    api.setDeliveryUi({
+      pick: async (_t, _p, choices) => (asked.push('pick'), choices[0]),
+      confirm: async () => (asked.push('confirm'), true),
+      pickTerminal: async (_r, terminals) => (asked.push('pickTerminal'), terminals[0]),
+      info: () => void asked.push('info'),
+      warn: async () => (asked.push('warn'), true),
+      yesNo: async () => (asked.push('yesNo'), true),
+      choose: async () => (asked.push('choose'), 'Go on anyway'),
+      refuse: async () => (asked.push('refuse'), false),
+    });
+    host.terminals = [terminal];
+    host.clipboard = '';
+    const prompts = host.prompts.length;
+    const messages = [
+      ...['prepare', 'save', 'compact', 'message'].map((kind) => ({ type: 'step', kind, seat: tool.seat })),
+      { type: 'confirmPrepare', seat: tool.seat },
+      { type: 'confirmPush', seat: tool.seat },
+      { type: 'chooseWindow', seat: tool.seat },
+    ];
+    for (const m of messages) {
+      assert.deepStrictEqual(await send(m), [], m.type);
+    }
+    assert.deepStrictEqual([asked, host.prompts.length, host.clipboard, terminal.typed], [[], prompts, '', []]);
+    host.terminals = [];
+  });
+
+  test('a state file reached through a junction does not open', async () => {
+    const ask = { type: 'open', src: { file: tool.state?.file } };
+    const elsewhere = path.join(org.parent, 'elsewhere');
+    fs.mkdirSync(path.join(elsewhere, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, 'state', 'tl.md'), 'Last event covered: not its own.\n');
+    const inside = path.join(org.sub, 'other');
+    fs.mkdirSync(inside);
+    fs.writeFileSync(path.join(inside, 'tl.md'), 'Last event covered: another file.\n');
+    // The snapshot still names the file; the folder is looked at again at the press.
+    for (const [at, to] of [['board', elsewhere], [path.join('board', 'state'), path.join(elsewhere, 'state')], [path.join('board', 'state'), inside]]) {
+      const real = path.join(org.sub, at);
+      fs.renameSync(real, `${real}-kept`);
+      fs.symlinkSync(to, real, 'junction');
+      try {
+        assert.deepStrictEqual(await send(ask), [], `${at} to ${path.basename(to)}`);
+      } finally {
+        fs.unlinkSync(real);
+        fs.renameSync(`${real}-kept`, real);
+      }
+    }
+    assert.strictEqual((await send(ask, true)).length, 1);
   });
 
   test('once transcripts are off, or the folder is not trusted, neither opens', async () => {
