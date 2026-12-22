@@ -9,11 +9,16 @@
   page's own Blocked and Risks. A bracket that holds only references (files, ids, branches, commits) is set small and
   quiet, not removed. A long text ends in "...", and the whole text of a decision on the board or in
   a brief is under **Details**.
+- **Only what waits is said to wait.** The first sentence, the counts, the tab, the headlines and the status bar count
+  the board's "Decisions waiting" list alone. A question named in a brief or a state file is shown after it, in a group
+  of its own, with no button marked as the one to press. "Default: ..." is never a card's question, and "None open."
+  gives no card.
 - **So what is a reason or it is *Not given*.** It is the reason the ask states outright ("because ..."). When it states
-  none, it is read from the brief's short version, else the first line of its Definition of Done; then from the backlog
-  item the ask names, or one a brief ties to it in the same words, and the card says which. The ask's other words are
+  none, it is read from the brief's short version, else the first line of its Definition of Done; then from a backlog
+  item the question's own sentence names, or one a brief ties to it in the same words, and the card says which. The ask's other words are
   quoted after *The record adds*. When nothing gives a reason, **Ask why** starts that answer. Nothing new is asked of
-  the CTO's records.
+  the CTO's records. A step's own "So what:" is its reason; else the one backlog item it names is quoted in grey. The
+  note under the steps counts every step that gives no reason.
 - **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
   and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.
 - **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box

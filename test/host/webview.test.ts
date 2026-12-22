@@ -70,6 +70,14 @@ function openNeed(p: Page, id?: string): void {
   (b as HTMLElement).click();
 }
 
+/** The same data with every decision on the board's "Decisions waiting" list: the sample project's are a brief's. */
+function onList(data: unknown): any {
+  const d = JSON.parse(JSON.stringify(data));
+  d.needs.forEach((n: { listed: boolean }) => (n.listed = true));
+  d.waitingTotal = d.needsTotal;
+  return d;
+}
+
 function button(p: Page, label: string): HTMLElement {
   const b = [...p.dom.window.document.querySelectorAll('button')].find((x) => x.textContent?.trim() === label);
   assert.ok(b, `a button '${label}'`);
@@ -196,7 +204,7 @@ suite('webview pages', () => {
 
   test('a decision reads as an executive summary: feature and effect on top, then What, So what, Now what', () => {
     const p = page('sidebar.js');
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
     openNeed(p, 'brief:demo-20261215-1');
     const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
@@ -438,7 +446,7 @@ suite('webview pages', () => {
 
   test('sidebar: each decision is one line until opened; opening one folds the others; the choice survives a refresh', () => {
     const p = page('sidebar.js');
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
     const id = 'brief:demo-20261215-1';
     const card = () => doc.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement;
@@ -448,10 +456,10 @@ suite('webview pages', () => {
     (card().querySelector('.xfold') as HTMLElement).click();
     assert.ok(!card().classList.contains('folded'));
     assert.deepStrictEqual([...card().querySelectorAll('.xlabel')].map((x) => x.textContent), ['What', 'So what', 'Now what']);
-    p.send({ type: 'data', data: sideData });
+    p.send({ type: 'data', data: onList(sideData) });
     assert.ok(!card().classList.contains('folded'), 'a refresh keeps it open');
     const again = page('sidebar.js', p.state());
-    again.send({ type: 'data', data: sideData });
+    again.send({ type: 'data', data: onList(sideData) });
     assert.ok(!(again.dom.window.document.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement).classList.contains('folded'), 'and so does a reload');
     const other = doc.querySelector('.card.exec.folded') as HTMLElement;
     const otherId = other.dataset.need as string;
@@ -540,7 +548,7 @@ suite('webview pages', () => {
 
   test('a recommendation that says more than its button shows its words', () => {
     const words = (recommendation: string) => {
-      const d = JSON.parse(JSON.stringify(sideData));
+      const d = onList(sideData);
       Object.assign(d.needs[0].summary, { options: [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }], recommendation });
       const p = page('sidebar.js');
       p.send({ type: 'data', data: d });
@@ -572,7 +580,7 @@ suite('webview pages', () => {
   });
 
   test('review fixes: no source note as a headline, no So what row for a status note, rows work from the keyboard, the Board in rank order', () => {
-    const d = JSON.parse(JSON.stringify(sideData));
+    const d = onList(sideData);
     const need = d.needs[0];
     need.inferred = true;
     need.summary.feature = undefined;
@@ -634,7 +642,7 @@ suite('webview pages', () => {
   });
 
   test('Needs you: Decisions and Your next steps each counted; "nothing waiting" only when both are empty', () => {
-    const d = JSON.parse(JSON.stringify(sideData));
+    const d = onList(sideData);
     d.ceoNext = [{ text: 'Open an /atrio window when the CTO says it is ready.', src: { file: 'board/BOARD.md', line: 12 } }];
     d.ceoNextTotal = 1;
     const n = d.needsTotal;
@@ -654,6 +662,7 @@ suite('webview pages', () => {
     const none = JSON.parse(JSON.stringify(d));
     none.needs = [];
     none.needsTotal = 0;
+    none.waitingTotal = 0;
     none.ceoNext = [];
     none.ceoNextTotal = 0;
     for (const script of ['sidebar.js', 'main.js'] as const) {
@@ -675,7 +684,8 @@ suite('webview pages', () => {
         feature: { name: 'Fit for colleagues', briefId: 'a-20261219-1', src }, stands: 'Its brief is in flight: 2 of 5 lanes finished.', todo: 'Choose one.', options: [{ label: 'Keep', recommended: false }, { label: 'Delete', recommended: false }], derived: ['what', 'options', 'feature'] } },
       { id: 'board:9', question: 'Move the demo?', askRole: 'cto', inferred: false, src, summary: { what: 'Move the demo?', soWhatMissing: true, feature: { name: 'The demo', briefId: 'a-20261219-2', src }, todo: 'Say yes or no.', options: [{ label: 'Yes', recommended: false }, { label: 'No', recommended: false }], derived: ['feature'] } },
     ];
-    d.needsTotal = 2;
+    d.needs.forEach((n: { listed: boolean }) => (n.listed = true));
+    d.needsTotal = d.waitingTotal = 2;
     d.ceoNext = [{ text: 'His step: sign in (/lab-tl).', step: 'Sign in (/lab-tl)', src, alsoIn: [src] }, { text: 'Done: x; his go.', step: 'Done: x; your go.', saysDone: true, src }];
     d.ceoNextTotal = 2;
     d.ceoBlocked = [{ text: 'Nothing blocked.', src }];
@@ -702,6 +712,81 @@ suite('webview pages', () => {
     assert.match(p.text(), /may still leave you something, so they stay in sight:.*Done: x; your go\./, 'in sight, after the plain steps');
     assert.match(p.text(), /The record gives no reason for these\./);
     assert.match(p.text(), /How things stand.*Blocked.*Nothing blocked\..*Risks.*Spend runs over\./);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('only the board\'s list is said to wait: the lead, the counts, the tab, both headlines and the status bar; the rest sits apart', () => {
+    const sample = mainData as { waitingTotal: number; needsTotal: number; needs: { listed: boolean }[] };
+    assert.ok(sample.needsTotal > 0 && sample.waitingTotal === 0 && sample.needs.every((n) => n.listed === false), 'a brief\'s question is not listed');
+    const src = { file: 'board/BOARD.md', line: 8 };
+    const summary = (what: string) => ({ what, todo: 'Say yes or no.', recommendation: 'yes', options: [{ label: 'Yes', recommended: true }, { label: 'No', recommended: false }], derived: [] });
+    const d = JSON.parse(JSON.stringify(mainData));
+    d.needs = [
+      { id: 'board:8', listed: true, question: 'Keep the branches?', askRole: 'cto', inferred: false, src, summary: summary('Keep the branches?') },
+      { id: 'brief:a-20261222-6', listed: false, question: 'His go on the gated text?', askRole: 'cto', inferred: false, src, summary: summary('His go on the gated text?') },
+    ];
+    d.needsTotal = 2;
+    d.waitingTotal = 1;
+    d.ceoNext = [];
+    d.ceoNextTotal = 0;
+    const apart = 'Named in a brief or a state file: may come later, or be answered already';
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, '1 decision waits for your answer.');
+    assert.strictEqual(doc.querySelector('.needs-head .count')?.textContent, '1 decision · 0 next steps');
+    assert.ok([...doc.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page (1)'));
+    assert.deepStrictEqual([...doc.querySelectorAll('.page h3')].map((x) => x.textContent).slice(0, 2), ['Decisions (1)', apart + ' (1)']);
+    const card = (id: string) => doc.querySelector('[data-need="' + id + '"]') as HTMLElement;
+    assert.deepStrictEqual([...card('board:8').querySelectorAll('.btn.primary')].map((b) => b.textContent), ['Yes (recommended)']);
+    const later = card('brief:a-20261222-6');
+    assert.strictEqual(later.querySelectorAll('.primary').length, 0, 'nothing is pressed for him');
+    assert.doesNotMatch(later.textContent ?? '', /\(recommended\)/);
+    assert.match(later.textContent ?? '', /Recommended: yes/, 'the recommendation stays as text');
+    ([...later.querySelectorAll('button')].find((b) => b.textContent === 'Yes') as HTMLElement).click();
+    const answer = card('brief:a-20261222-6');
+    assert.ok(answer.querySelector('textarea'), 'he can still answer it');
+    assert.strictEqual(answer.querySelectorAll('.primary').length, 0);
+
+    d.needs.shift();
+    d.needsTotal = 1;
+    d.waitingTotal = 0;
+    d.ceoNext = [{ text: 'Sign in.', step: 'Sign in', src }];
+    d.ceoNextTotal = 1;
+    const q = page('main.js');
+    q.send({ type: 'data', data: d, tab: 'ceo' });
+    assert.strictEqual(q.dom.window.document.querySelector('.lead')?.textContent, 'No decision waits for your answer, 1 question from a brief or a state file is listed apart, and 1 step is on your list.');
+    assert.ok([...q.dom.window.document.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page'), 'no number on the tab');
+    const s = page('sidebar.js');
+    s.send({ type: 'data', data: d });
+    assert.strictEqual(s.dom.window.document.querySelector('section h2 .headline')?.textContent, '0 decisions · 1 next step');
+    assert.deepStrictEqual([...s.dom.window.document.querySelectorAll('h3.group')].map((x) => x.firstChild?.textContent), [apart, 'Your next steps']);
+
+    const snap = { ok: true, roles: [], needs: [{ listed: true }, {}, {}], ceoNext: [] };
+    assert.match(statusText(snap as never), /\$\(bell\) 1$/);
+    assert.strictEqual(needsLine(snap as never), 'Needs you: 1 decision · 0 next steps.');
+    assert.doesNotMatch(statusText({ ...snap, needs: [{}] } as never), /bell/);
+    assert.deepStrictEqual([p.errors, q.errors, s.errors], [[], [], []]);
+  });
+
+  test('a step: its words and its own So what are plain, only the backlog\'s words are grey, and every step with no reason is counted', () => {
+    const src = { file: 'board/BOARD.md', line: 15 };
+    const d = JSON.parse(JSON.stringify(mainData));
+    d.ceoNext = [
+      { text: 'a', step: 'A fresh window', about: 'Its next brief is ready.', soWhat: 'the benchmark stands still until it opens.', src },
+      { text: 'b', step: 'The first outside user', why: { text: 'Item 22, which it names: "A first outside user"', said: 'backlog item 22', src }, src },
+      { text: 'c', step: 'Release it', about: 'Your yes to release it.', src },
+      { text: 'e', step: 'Sign in', src },
+    ];
+    d.ceoNextTotal = 4;
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'ceo' });
+    const li = [...p.dom.window.document.querySelectorAll('ul.next-ceo li')];
+    const parts = (i: number) => [...li[i].querySelectorAll(':scope > div')].map((x) => [x.textContent, x.className]);
+    assert.deepStrictEqual(parts(0), [['Its next brief is ready.', ''], ['So what: the benchmark stands still until it opens.', '']]);
+    assert.deepStrictEqual(parts(1), [['Item 22, which it names: "A first outside user" backlog item 22', 'small muted']]);
+    assert.deepStrictEqual(parts(2), [['Your yes to release it.', '']]);
+    assert.match(p.text(), /The record gives no reason for 2 of these\./);
     assert.deepStrictEqual(p.errors, []);
   });
 

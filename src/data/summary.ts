@@ -12,6 +12,8 @@ import { finishedLanes } from './queue';
 import { BacklogRow, BriefView, NeedSummary, Source } from './types';
 
 const OPEN_WORDS = /^(which|what|how|when|where|who|whom|whose|why)\b/i;
+// A sentence that states what happens without an answer: never the question.
+const A_DEFAULT = /^(?:default|recommended)\s*:/i;
 
 /** Sentences, not split on "e.g." or a file name's dot; each without a stray emphasis mark at its end. */
 export function sentences(text: string): string[] {
@@ -163,7 +165,8 @@ function samePhrase(a: string, b: string): boolean {
 }
 
 /**
- * Why a backlog item matters, in its row's own words: its title and what the row says of it. An accepted row is history.
+ * What a backlog row says of its item, in its own words: its title and the rest of the row. An accepted row is history.
+ * The caller says how the item is tied: "Part of" on a decision, "Item 22, which it names" on a step.
  */
 export function whyOfItem(num: string, rows: BacklogRow[]): { text: string; src: Source } | undefined {
   const row = rows.find((r) => r.num === num && !r.accepted);
@@ -172,7 +175,7 @@ export function whyOfItem(num: string, rows: BacklogRow[]): { text: string; src:
   }
   const said = (row.said ?? '').replace(/\s+/g, ' ').trim();
   const rest = said.toLowerCase().startsWith(row.title.toLowerCase()) ? said.slice(row.title.length) : said;
-  return { text: `Part of ${wholeSentences(`"${row.title}"${/^[\s:;,.(]/.test(rest) || !rest ? '' : ': '}${rest}`, 300)}`, src: row.src };
+  return { text: wholeSentences(`"${row.title}"${/^[\s:;,.(]/.test(rest) || !rest ? '' : ': '}${rest}`, 300), src: row.src };
 }
 
 /** The item an ask is about when it names none: a brief's decisions or budget part says "item 137" in the same words. */
@@ -273,17 +276,18 @@ export function summarise(
     ? { name: cap(tidy(brief.title)), impact: brief.short ? cut(purpose(brief.short).first, 220) : undefined, briefId: brief.id, src: brief.short ? brief.shortSrc ?? brief.src : brief.src }
     : undefined;
 
-  // What: the first sentence that asks, else the first sentence.
-  let qi = parts.findIndex((s) => s.endsWith('?'));
+  // What: the first sentence that asks, else the first sentence that is not the default.
+  let qi = parts.findIndex((s) => s.endsWith('?') && !A_DEFAULT.test(s));
   if (qi < 0) {
     qi = parts.findIndex((s) => /^whether\b/i.test(s));
   }
   // Letters in a state file's prose are often a finding's or a ruling's, not the CEO's options.
   const letters = opts.inferred ? undefined : lettered(text);
-  let what = cap(cut(qi >= 0 ? parts[qi] : parts[0] ?? tidy(text), 600));
+  const first = qi >= 0 ? qi : parts.findIndex((s) => !A_DEFAULT.test(s));
+  let what = first >= 0 ? cap(cut(parts[first], 600)) : parts.length ? 'No question is written: the record gives only a default.' : tidy(text);
   if (qi < 0) {
     derived.push('what');
-    qi = 0;
+    qi = first;
   }
 
   // Now what: the options, read from "Options:", or from "A or B?", or a yes or no.
@@ -348,7 +352,7 @@ export function summarise(
   let soWhatFrom: NeedSummary['soWhatFrom'];
   if (!soWhat) {
     const own = !!brief && !!opts.briefId;
-    const found = inferSoWhat(text, what, brief, own, opts.briefs, opts.rows ?? []);
+    const found = inferSoWhat(parts[qi] ?? '', what, brief, own, opts.briefs, opts.rows ?? []);
     if (found) {
       soWhat = found.text;
       soWhatFrom = { said: found.said, src: found.src };
@@ -356,7 +360,7 @@ export function summarise(
   }
   const soWhatMissing = !soWhat && (!opts.inferred || asks);
   const yesNo = options.length === 2 && /^yes$/i.test(options[0].label) && /^no$/i.test(options[1].label);
-  const todo = yesNo ? 'Say yes or no.' : options.length ? 'Choose one.' : several > 1 ? `Answer each of its ${several} parts in your own words; the whole text is under Details.` : asks || !opts.inferred ? 'Answer in your own words.' : 'The CTO\'s state says this waits on you: answer in your own words.';
+  const todo = yesNo ? 'Say yes or no.' : options.length ? 'Choose one.' : several > 1 ? `Answer each of its ${several} parts in your own words; the whole text is under Details.` : asks || !opts.inferred ? 'Answer in your own words.' : 'Named in the CTO\'s state: answer in your own words.';
 
   return {
     feature,
@@ -375,11 +379,11 @@ export function summarise(
 
 /**
  * Why an ask that gives no reason of its own matters, from the records ATRIO already keeps, most telling first: its own
- * brief's short version (what the CEO gets and why now) or Definition of Done; the backlog item it names; the backlog
- * item a brief ties to the same words. A brief the ask only names gives none: its aim is not a reason for this ask.
+ * brief's short version (what the CEO gets and why now) or Definition of Done; the backlog item the question's own
+ * sentence names; the backlog item a brief ties to the same words. A brief the ask only names gives none: its aim is not a reason for this ask.
  * The words are the record's; `said` names the record.
  */
-function inferSoWhat(text: string, what: string, brief: BriefView | undefined, own: boolean, briefs: BriefView[], rows: BacklogRow[]): { text: string; said: string; src: Source } | undefined {
+function inferSoWhat(asked: string, what: string, brief: BriefView | undefined, own: boolean, briefs: BriefView[], rows: BacklogRow[]): { text: string; said: string; src: Source } | undefined {
   // A brief already accepted is history: its aim no longer says why this one waits.
   if (brief && own && !brief.accepted) {
     const rest = brief.short ? purpose(brief.short).rest : '';
@@ -390,13 +394,14 @@ function inferSoWhat(text: string, what: string, brief: BriefView | undefined, o
       return { text: `Before its brief is done: ${brief.done.text}`, said: 'the first line of its brief\'s Definition of Done', src: { file: brief.src.file, line: brief.done.line } };
     }
   }
-  for (const num of namedItems(text)) {
+  // An item another sentence names in passing is not why this is asked.
+  for (const num of namedItems(asked)) {
     const why = whyOfItem(num, rows);
     if (why) {
-      return { ...why, said: `backlog item ${num}, which it names` };
+      return { text: `Part of ${why.text}`, src: why.src, said: `backlog item ${num}, which it names` };
     }
   }
   const tied = itemBySamePhrase(what, briefs);
   const why = tied ? whyOfItem(tied.num, rows) : undefined;
-  return tied && why ? { ...why, said: `backlog item ${tied.num}, which brief ${tied.brief} ties to this choice` } : undefined;
+  return tied && why ? { text: `Part of ${why.text}`, src: why.src, said: `backlog item ${tied.num}, which brief ${tied.brief} ties to this choice` } : undefined;
 }

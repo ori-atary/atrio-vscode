@@ -521,25 +521,31 @@ function countOf(n, word) {
 
 const NOTHING_WAITING = 'No record shows anything waiting on you.';
 
+const NAMED_ELSEWHERE = 'Named in a brief or a state file: may come later, or be answered already';
+
 /**
- * Needs you in two counted groups: decisions to answer, and your next steps (the CEO page's "Next for the CEO",
- * which ask nothing yet). The headline names both, "0 decisions · 3 next steps"; null when both are empty.
+ * Needs you in two counted groups: decisions to answer (those on the board's list), and your next steps (the CEO
+ * page's "Next for the CEO", which ask nothing yet). The headline names both, "0 decisions · 3 next steps"; null when
+ * both are empty. `other` counts the questions a brief or a state file names, which are not said to wait.
  */
 function needsCounts(d) {
-  const decisions = d.needsTotal ?? (d.needs || []).length;
+  const decisions = d.waitingTotal ?? (d.needs || []).filter((n) => n.listed).length;
+  const other = (d.needsTotal ?? (d.needs || []).length) - decisions;
   const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
-  return { decisions, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
+  return { decisions, other, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
 }
 
 /**
- * Your next steps: what to do first, then what it is for or covers, and why it matters where the line names a backlog
- * item. The record's whole line is on hover and behind "source". No answer box, since nothing is asked yet.
+ * Your next steps: what to do first, then what it is for or covers, and why it matters: the line's own "So what:", else
+ * the words of the backlog item it names. The record's whole line is on hover and behind "source". No answer box, since
+ * nothing is asked yet.
  */
 function nextStepsList(items, cls) {
   return h('ul', { class: 'plain next-ceo ' + (cls || '') }, items.map((x) => h('li', { class: 'wrap', title: x.text },
     h('span', { class: 'step' }, quiet(x.step || x.text)), ' ', srcLink(x.src, 'source'),
     (x.alsoIn || []).map((s) => [' \u00b7 ', srcLink(s, 'also here')]),
-    x.about ? h('div', { class: 'small muted' }, quiet(x.about)) : null,
+    x.about ? h('div', {}, quiet(x.about)) : null,
+    x.soWhat ? h('div', {}, h('b', {}, 'So what: '), quiet(x.soWhat)) : null,
     x.why ? h('div', { class: 'small muted' }, quiet(x.why.text), ' ', srcLink(x.why.src, x.why.said)) : null)));
 }
 
@@ -571,6 +577,8 @@ function roleName(kind) {
  * nothing; it is cleared once the step record shows the answer went. `store` is { ui, save, render }.
  */
 function answerBox(n, d, store) {
+  // Nothing is pressed for him on a question that is not said to wait.
+  const main = n.listed ? 'primary mini' : 'mini';
   const ui = store.ui;
   ui.answers = ui.answers || {};
   const a = ui.answers[n.id] || (ui.answers[n.id] = { text: '' });
@@ -608,8 +616,8 @@ function answerBox(n, d, store) {
     ta,
     h('div', { class: 'btns' },
       ask
-        ? btn('Copy', () => send('clipboard'), 'primary mini', 'Copies the question and your words, for you to paste into the ' + who + ' window. You see the whole text first.')
-        : btn('Send...', () => send(), 'primary mini', 'Delivers it as the atrio.delivery setting says. You see the whole text first.'),
+        ? btn('Copy', () => send('clipboard'), main, 'Copies the question and your words, for you to paste into the ' + who + ' window. You see the whole text first.')
+        : btn('Send...', () => send(), main, 'Delivers it as the atrio.delivery setting says. You see the whole text first.'),
       ask && d.trusted ? btn('Type into its terminal', () => send('terminal'), 'mini', 'Types it into the terminal that runs the ' + who + ' window, without Enter. You see the whole text first.') : null,
       btn('Cancel', close, 'mini')),
     h('div', { class: 'note' }, 'Nothing goes until you confirm the whole text, and you press Enter in the window yourself.'));
@@ -800,6 +808,8 @@ function needCard(n, d, store, opts) {
   const cited = read.feature && !n.inferred && (read.derived || []).indexOf('feature') >= 0 ? read.feature : null;
   const sm = cited ? Object.assign({}, read, { feature: undefined }) : read;
   const derived = (part) => (sm.derived || []).indexOf(part) >= 0;
+  // Only a decision on the board's list is said to wait: no other card has a button marked as the one to press.
+  const waits = !!n.listed;
   const g = d.glossary || [];
   const open = !!(ui.open && ui.open['need:' + n.id]);
   const answering = ui.answering === n.id;
@@ -834,14 +844,14 @@ function needCard(n, d, store, opts) {
       n.inferred ? h('span', { class: 'tag src', title: 'Read from the CTO\'s state file; no feature is named' }, 'inferred') : null));
 
   const options = (sm.options || []).map((o) =>
-    btn(o.label + (o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
+    btn(o.label + (waits && o.recommended ? ' (recommended)' : ''), () => startAnswer(o.label + '. '), (waits && o.recommended ? 'primary ' : '') + 'mini', 'Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.'));
   const nowWhat = h('div', {},
     sm.todo && !answering ? h('div', { class: 'todo' }, sm.todo) : null,
     sm.recordAdds ? h('div', { class: 'small muted' }, 'The record adds: \u201c' + sm.recordAdds + '\u201d') : null,
-    sm.recommendation && saysMore(sm) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), quiet(sm.recommendation, (x) => withTerms(x, g))) : null,
+    sm.recommendation && (!waits || saysMore(sm)) ? h('div', { class: 'small' }, h('span', { class: 'muted' }, 'Recommended: '), quiet(sm.recommendation, (x) => withTerms(x, g))) : null,
     answering ? answerBox(n, d, store) : h('div', { class: 'btns' },
       options,
-      btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
+      btn(options.length ? 'Other answer' : 'Answer the ' + roleName(n.askRole), () => startAnswer(), options.length || !waits ? 'mini' : 'primary mini', 'Type your answer here, under the question.'),
       d.settings.grillMe ? btn('Grill me first', () => post({ type: 'grill', needId: n.id }), 'mini', 'Asks the ' + roleName(n.askRole) + ' to question you on this decision, one hard question at a time, before you answer. You see the whole text first.') : null),
   );
 

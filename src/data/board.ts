@@ -799,7 +799,8 @@ export function decisionsForCeo(text: string): { text: string; line: number } | 
       body += ' ' + ls[j].text.trim();
     }
     const p = plain(body, 4000);
-    if (!p || /^none\b/i.test(p) || /^<.*>$/.test(body.trim())) {
+    // "None open." says so as prose or as the only item of a list; a list that also asks something is kept.
+    if (!p || (/^(?:(?:[-*]|\d+[.)])\s+)?none\b/i.test(p) && !decisionItems(text).length) || /^<.*>$/.test(body.trim())) {
       return undefined;
     }
     return { text: p, line: ls[i].line };
@@ -1046,7 +1047,13 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
 // have come since.
 const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his (?:go|call|answer|word))|the CEO decides|needs the CEO)/i;
 
-/** The decisions waiting for the CEO, from the records that hold them, most authoritative first. */
+/** A bullet that only says the list is empty ("None open."), not one that opens with "none" and asks something. */
+const NONE_OPEN = /^(?:none|nothing)(?: open| now| yet| waiting| right now)?\s*(?:$|[.;(])/i;
+
+/**
+ * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
+ * list are `listed`, and only they are said to wait: a brief or a state file may name one early, or after its answer.
+ */
 export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined, rows: BacklogRow[] = []): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
@@ -1065,11 +1072,11 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   if (board !== null) {
     const s = findSection(board, /^Decisions waiting\b/i);
     for (const b of s ? bullets(s.body) : []) {
-      if (/^<.*>$/.test(b.text.trim())) {
+      const q = plain(b.text, 4000);
+      if (/^<.*>$/.test(b.text.trim()) || NONE_OPEN.test(q)) {
         continue;
       }
-      const q = plain(b.text, 4000);
-      add({ id: `board:${b.line}`, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
+      add({ id: `board:${b.line}`, listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -1243,6 +1250,9 @@ export function toYou(q: string): string {
   return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
+/** "So what:" after the end of a sentence: what follows is the step's own reason. */
+const SO_WHAT = /(?<=[.!?;)\]\u2013\u2014]\s)So what:\s*(?=\S)/i;
+
 /** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
 const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;
 /**
@@ -1260,11 +1270,21 @@ export async function readCeoNext(root: string, rows: BacklogRow[] = []): Promis
       same.alsoIn = [...(same.alsoIn ?? []), src];
       continue;
     }
-    // One item named is what the step is for; several are a list, and no one of them says why.
+    // The step's own "So what:" is its reason, and it is not said again in the rest of the line.
+    const said = SO_WHAT.exec(text);
+    const line = said ? text.slice(0, said.index).trim() : text;
+    const soWhat = said ? text.slice(said.index + said[0].length).trim() : undefined;
+    // Else one item named says what the step is for; several are a list, and no one of them says why.
     const items = namedItems(text);
-    const w = items.length === 1 ? whyOfItem(items[0], rows) : undefined;
+    const w = !soWhat && items.length === 1 ? whyOfItem(items[0], rows) : undefined;
     // A line that opens "Done:" is shown as written: its colon does not part a step from what it is about.
-    open.push({ text, src, ...(SETTLED.test(text) ? { step: yours(text), saysDone: true } : stepOf(text)), why: w ? { ...w, said: `backlog item ${items[0]}` } : undefined });
+    open.push({
+      text,
+      src,
+      ...(SETTLED.test(line) ? { step: yours(line), saysDone: true } : stepOf(line)),
+      ...(soWhat ? { soWhat } : {}),
+      why: w ? { text: `Item ${items[0]}, which it names: ${w.text}`, src: w.src, said: `backlog item ${items[0]}` } : undefined,
+    });
   }
   return [...open.filter((o) => !o.saysDone), ...open.filter((o) => o.saysDone)];
 }

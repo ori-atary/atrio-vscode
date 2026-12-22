@@ -208,7 +208,8 @@ function tabBar() {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
-  bar.appendChild(tab('ceo', 'CEO page' + ((data.needsTotal ?? data.needs.length) ? ' (' + (data.needsTotal ?? data.needs.length) + ')' : '')));
+  const waiting = needsCounts(data).decisions;
+  bar.appendChild(tab('ceo', 'CEO page' + (waiting ? ' (' + waiting + ')' : '')));
   bar.appendChild(tab('help', '?'));
   bar.lastChild.setAttribute('title', 'Help: questions, tips, a bug report');
   bar.lastChild.setAttribute('aria-label', 'Help');
@@ -705,17 +706,25 @@ function ceoPage(page) {
   const c = needsCounts(data);
   page.appendChild(h('p', { class: 'lead' }, leadLine(c)));
   page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
-  if (!c.headline) {
+  if (!c.headline && !c.other) {
     page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
   }
-  if (c.decisions) {
-    page.appendChild(h('h3', {}, 'Decisions (' + c.decisions + ')'));
-    for (const n of data.needs) {
+  // The board's list waits; what a brief or a state file names comes after it, in a group of its own.
+  const group = (title, total, needs) => {
+    if (!total) {
+      return;
+    }
+    page.appendChild(h('h3', {}, title + ' (' + total + ')'));
+    for (const n of needs) {
       page.appendChild(needCard(n, data, store));
     }
-    if (c.decisions > data.needs.length) {
-      page.appendChild(h('p', { class: 'note' }, 'The first ' + data.needs.length + ' of ' + c.decisions + ' are shown here.'));
+    if (total > needs.length) {
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + needs.length + ' of ' + total + ' are shown here.'));
     }
+  };
+  group('Decisions', c.decisions, data.needs.filter((n) => n.listed));
+  group(NAMED_ELSEWHERE, c.other, data.needs.filter((n) => !n.listed));
+  if (c.decisions || c.other) {
     page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you see your words, quoted against the question, before they go to the window that asked.'));
   }
   if (c.next) {
@@ -726,7 +735,7 @@ function ceoPage(page) {
     if (steps.length) {
       page.appendChild(nextStepsList(steps));
     }
-    const bare = steps.filter((x) => !x.why && !x.about).length;
+    const bare = steps.filter((x) => !x.why && !x.soWhat).length;
     if (bare) {
       page.appendChild(h('p', { class: 'note' }, bare === steps.length ? 'The record gives no reason for these.' : 'The record gives no reason for ' + bare + ' of these.'));
     }
@@ -754,9 +763,14 @@ function ceoPage(page) {
 
 /** The page in one sentence: what waits on the CEO, counted from the records. */
 function leadLine(c) {
-  const d = c.decisions ? countOf(c.decisions, 'decision') + (c.decisions === 1 ? ' waits' : ' wait') + ' for your answer' : '';
+  if (!c.decisions && !c.next && !c.other) {
+    return 'Nothing needs you right now, as far as the records show.';
+  }
+  const d = c.decisions ? countOf(c.decisions, 'decision') + (c.decisions === 1 ? ' waits' : ' wait') + ' for your answer' : 'No decision waits for your answer';
   const n = c.next ? countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' on your list' : '';
-  return d || n ? (d && n ? d + ', and ' + n : d || n) + '.' : 'Nothing needs you right now, as far as the records show.';
+  const o = !c.decisions && c.other ? countOf(c.other, 'question') + ' from a brief or a state file ' + (c.other === 1 ? 'is' : 'are') + ' listed apart' : '';
+  const parts = [d, o, n].filter(Boolean);
+  return (parts.length > 1 ? parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1] : parts[0]) + '.';
 }
 
 /** A part folded to its title; whether it is open is kept across redraws and reloads. */
@@ -964,7 +978,7 @@ const FAQ = [
   ['Does the panel change my project?',
     'No. It reads the board, the role state files, the seat files, the gauge\'s state and, if you allow it, the transcripts and the git history on this machine. It writes none of them. Text for a role window goes only after you see it and choose how.'],
   ['Where does So what come from?',
-    'From the reason the decision states outright ("because ..."). When it states none, from its brief (the short version, else the first line of its Definition of Done) or from the backlog item it is about, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
+    'From the reason the decision states outright ("because ..."). When it states none, from its brief (the short version, else the first line of its Definition of Done) or from a backlog item its question names, or one a brief ties to it, and the card names which, with a link. What else the decision says is quoted under Now what, after "The record adds". When none of them gives a reason, it reads Not given, and Ask why starts that question for you.'],
   ['What does "inferred" mean on a decision?',
     'It was read from the wording of the CTO\'s state file, not from a decision on the board, so check it against the record before you answer.'],
   ['Why does the Board show tokens and not hours?',

@@ -269,6 +269,8 @@ export interface NeedItem {
   src: Source;
   /** Read out of a state file's prose, not a record of a decision; the view says so. */
   inferred?: boolean;
+  /** On the board's "Decisions waiting" list: only these are said to wait. */
+  listed?: boolean;
   /** The CEO's executive summary of it (feature and effect; What, So what, Now what). */
   summary?: NeedSummary;
 }
@@ -282,7 +284,9 @@ export interface NextStep {
   step: string;
   /** The rest of the line: what the step covers or is for. */
   about?: string;
-  /** Why it matters, read from the backlog item the line names. */
+  /** The line's own "So what:", in its words. */
+  soWhat?: string;
+  /** Where the line gives no "So what:": the words of the one backlog item it names. */
   why?: { text: string; said: string; src: Source };
   /** The line opens as done ("Done: ..."). It may still ask something, so it is shown, after the plain steps. */
   saysDone?: boolean;

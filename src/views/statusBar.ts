@@ -33,6 +33,11 @@ export function roleText(r: RoleView, heavyWorkAt = 55): string {
   return `${short} ${g.pct}%${mark}`;
 }
 
+/** The decisions said to wait: those on the board's own list. */
+function waiting(s: Snapshot): number {
+  return s.needs.filter((n) => n.listed).length;
+}
+
 export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   const parts = ['$(organization) ATRIO'];
   if (!s.ok) {
@@ -40,12 +45,12 @@ export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   }
   if (!s.roles.some((r) => r.sessionId)) {
     // No seat file on this machine names a window: one item, in words, rather than a dash per role.
-    const bell = s.needs.length ? `  |  $(bell) ${s.needs.length}` : '';
+    const bell = waiting(s) ? `  |  $(bell) ${waiting(s)}` : '';
     return `${parts[0]} · no seats on this machine${bell}`;
   }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
-  if (s.needs.length) {
-    parts.push(`$(bell) ${s.needs.length}`);
+  if (waiting(s)) {
+    parts.push(`$(bell) ${waiting(s)}`);
   }
   return parts.join('  |  ');
 }
@@ -59,7 +64,7 @@ function countOf(n: number, word: string): string {
  * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when both are empty.
  */
 export function needsLine(s: Snapshot): string {
-  const decisions = s.needs.length;
+  const decisions = waiting(s);
   const next = (s.ceoNext ?? []).length;
   if (!decisions && !next) {
     return 'No record shows anything waiting on you.';

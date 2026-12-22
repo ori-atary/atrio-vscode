@@ -114,8 +114,10 @@ export interface ViewData {
   roles: RoleDetail[];
   /** Every need on record; `needs` holds the first twelve. */
   needsTotal: number;
+  /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
+  waitingTotal: number;
   /** alsoIn: the other records that ask the same question, folded into this card. */
-  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
+  needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; listed: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
   /** boardKey: the card that shows this brief on the Board, which the sidebar opens. */
   inFlight: { id: string; title: string; state: string; consult: boolean; lanes: { name: string; state: string }[]; /** Its lanes the records say are finished, of `lanes`. */ finished: number; src: Source; latestLine?: number; laneFile?: string; boardKey?: string }[];
@@ -409,12 +411,14 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
         : undefined,
     })),
     needsTotal: s.needs.length,
+    waitingTotal: s.needs.filter((n) => n.listed).length,
     needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
       id: n.id,
       question: cut(n.question, 4000),
       detail: n.detail ? cut(n.detail, 1200) : undefined,
       askRole: n.askRole,
       inferred: !!n.inferred,
+      listed: !!n.listed,
       src: n.src,
       summary: n.summary,
       alsoIn: n.alsoIn?.length ? n.alsoIn.slice(0, 6) : undefined,

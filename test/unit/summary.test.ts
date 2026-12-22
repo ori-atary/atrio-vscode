@@ -345,7 +345,7 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.match(s.todo ?? '', /^Answer each of its 2 parts/);
     const w = summarise('The live check waits for the CEO\'s yes.', { briefs: [], inferred: true });
     assert.strictEqual(w.todo, 'Say yes or no.');
-    assert.match(summarise('Lane D needs the CEO to open a window.', { briefs: [], inferred: true }).todo ?? '', /says this waits on you/);
+    assert.match(summarise('Lane D needs the CEO to open a window.', { briefs: [], inferred: true }).todo ?? '', /Named in the CTO's state/);
   });
 
   test('no choice is read into a statement, an either-or, a rule number or an article', () => {
@@ -421,6 +421,78 @@ suite('So what from the brief\'s protocol and the backlog', () => {
       assert.strictEqual(n[0].why?.said, 'backlog item 137');
       assert.strictEqual(n[1].saysDone, true);
       assert.strictEqual(n[1].why, undefined, 'two items: no one of them says why');
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+// The lines below are shaped as ATRIO's own board, brief and CTO state were on 2026-12-22 (public).
+suite('only what waits is said to wait, and no reason is made up', () => {
+  const rows: BacklogRow[] = [{ num: '22', level: 'P2', title: 'A first outside user', size: 'M', said: 'A first outside user: someone who did not build it installs it.', accepted: false, src: { file: 'board/BACKLOG.md', line: 40 } }];
+  const project = (board: string) => {
+    const root = makeProject();
+    fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), board);
+    return root;
+  };
+
+  test('only the board\'s "Decisions waiting" list is listed as waiting; a brief\'s and a state file\'s questions are not', async () => {
+    const root = project('# Board\n\n## Decisions waiting\n\n- The unmerged remote branches: keep or delete. Recommendation after v2.7.1.\n');
+    try {
+      const needs = await readNeeds(root, await readBriefs(root), { file: 'board/state/cto.md', inFlight: [{ text: 'Open for the CEO: the AGENTS.md text.', line: 25 }], received: [], openChecklist: [] });
+      assert.deepStrictEqual(needs.map((n) => [n.id.split(':')[0], !!n.listed]), [['board', true], ['brief', false], ['cto', false]]);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('"None open." gives no card, on the board, in a brief\'s prose or as its list; a question that opens with "None" stays', async () => {
+    const root = project('# Board\n\n## Decisions waiting\n\n- None open.\n- None of the old branches is merged: delete them?\n');
+    try {
+      assert.deepStrictEqual((await readNeeds(root, [], undefined)).map((n) => n.question), ['None of the old branches is merged: delete them?']);
+      const section = async (body: string) => (await parseBrief(root, path.join(root, 'board', 'briefs', 'a-20261222-6.md'), `# Brief a-20261222-6: t\n\n**Decisions for the CEO.**${body}\n\n**Messages.** x\n`)).decisionsForCeo;
+      assert.strictEqual(await section(' None open. The one there was, he answered yes on 2026-12-22.'), undefined);
+      assert.strictEqual(await section('\n- None open.'), undefined);
+      assert.strictEqual(await section('\n1. None open. He applied it.'), undefined);
+      assert.ok(await section('\n- None open on lane A.\n- Ship lane B?'));
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('a sentence that opens "Default:" or "Recommended:" is never What', () => {
+    const s = summarise('Default: the CTO brings each one with a recommendation. Item 137\'s choice of where the records live stays open on the board.', { briefs: [] });
+    assert.strictEqual(s.what, 'Item 137\'s choice of where the records live stays open on the board.');
+    assert.strictEqual(summarise('Recommended: yes. The AGENTS.md text of PR 14.', { briefs: [] }).what, 'The AGENTS.md text of PR 14.');
+    const only = summarise('Default: yes. Recommended: after the tag.', { briefs: [] });
+    assert.strictEqual(only.what, 'No question is written: the record gives only a default.');
+    assert.match(only.recordAdds ?? '', /after the tag/, 'its words stay on the card');
+  });
+
+  test('a backlog item gives a card\'s So what only when the question\'s own sentence names it', () => {
+    const passing = summarise('Merge the wording now? The rest goes to item 22.', { briefs: [], rows });
+    assert.strictEqual(passing.soWhat, undefined);
+    assert.strictEqual(passing.soWhatMissing, true);
+    assert.match(summarise('Start item 22 now? It can wait.', { briefs: [], rows }).soWhat ?? '', /^Part of "A first outside user"/);
+  });
+
+  test('a step\'s own "So what:" is its reason, in its words, and is not said twice; else the named item, never "Part of"', async () => {
+    const root = project([
+      '# Board',
+      '',
+      '## Next for the CEO',
+      '',
+      '- A fresh `/bench-tl` window, and close the old one: its next brief is ready, 20M / 30M. So what: the benchmark stands still until it opens.',
+      '- The small mend to `check.yml` (item 22): the exact text comes to him. So what: releases stop waiting.',
+      '- At the tag: the first outside user (item 22).',
+      '',
+    ].join('\n'));
+    try {
+      const [bench, mend, tag] = await readCeoNext(root, rows);
+      assert.deepStrictEqual([bench.step, bench.about, bench.soWhat], ['A fresh /bench-tl window, and close the old one', 'Its next brief is ready, 20M / 30M.', 'the benchmark stands still until it opens.']);
+      assert.deepStrictEqual([mend.about, mend.soWhat, mend.why], ['The exact text comes to him.', 'releases stop waiting.', undefined], 'its own reason, not the item\'s');
+      assert.match(tag.why?.text ?? '', /^Item 22, which it names: "A first outside user"/);
+      assert.strictEqual(tag.soWhat, undefined);
     } finally {
       cleanup(root);
     }
