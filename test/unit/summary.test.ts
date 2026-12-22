@@ -52,14 +52,24 @@ suite('the CEO summary of a decision', () => {
     assert.strictEqual(summarise('Merge it? Otherwise the release waits.', { briefs: [] }).soWhat, 'Otherwise the release waits');
     assert.strictEqual(summarise('Merge it? So what: every user gets it.', { briefs: [] }).soWhat, 'Every user gets it');
     assert.strictEqual(summarise('Merge it, not because it is late? Recommended: yes.', { briefs: [] }).soWhat, undefined);
-    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
+    for (const no of ['Merge it because of cost?', 'Merge it, unless otherwise agreed?', 'Merge it? The CTO otherwise agrees.', 'Merge it? It is not mainly because it is late.', 'Buy it? Nobody left because it was late.', 'Is it slow because the disk is full?', 'Merge it? You can say otherwise by Friday.']) {
       assert.strictEqual(summarise(no, { briefs: [] }).soWhat, undefined, no);
     }
     // Never the ask's other words, and they stay on the card.
     for (const [ask, adds] of [
       ['Merge it? Option B costs $400 a month. The recommended path is untested on macOS.', 'Option B costs $400 a month. The recommended path is untested on macOS.'],
       ['Merge it? The default branch is unprotected.', 'The default branch is unprotected.'],
-      ['Merge it? The TL cannot start because the lab is down.', undefined],
+      ['Merge it? Because the lab is down.', undefined],
+      ['Merge it? Default: yes. Why: it saves a week.', undefined],
+      ['Merge it? Default: yes, because it saves a week.', undefined],
+      // A sentence of which the card shows only a part stays whole in the note.
+      ['Buy it? You must sign the invoice by Friday because the old licence ends.', 'You must sign the invoice by Friday because the old licence ends.'],
+      ['Pay it? The invoice is $400 and is due Friday, otherwise the service stops.', 'The invoice is $400 and is due Friday, otherwise the service stops.'],
+      ['Merge it? The build is red on macOS, so recommended: no.', 'The build is red on macOS, so recommended: no.'],
+      ['Merge it? The lab is down until Monday and the CTO recommends waiting.', 'The lab is down until Monday and the CTO recommends waiting.'],
+      ['Which plan? The vendor closes on Friday, so the options: keep it; drop it.', 'The vendor closes on Friday, so the options: keep it; drop it.'],
+      ['Which plan? Options: keep A; use the default branch, which costs $400 a month; drop it.', 'Options: keep A; use the default branch, which costs $400 a month; drop it.'],
+      ['Which plan? Options: keep A; drop it. Default: keep A.', undefined],
       ['Which one? Options: A; B; C; D; E; F; G.', 'Options: A; B; C; D; E; F; G.'],
       ['Keep it or drop it? Tests pass. Recommended: keep it. It costs a day.', 'Tests pass. It costs a day.'],
     ] as [string, string | undefined][]) {
@@ -351,6 +361,18 @@ suite('So what from the brief\'s protocol and the backlog', () => {
     assert.deepStrictEqual(labels('Do we ship on Friday or Monday?'), []);
     assert.deepStrictEqual(labels('Keep the page or not?'), ['Yes', 'No']);
     assert.deepStrictEqual(labels('Where the logs live (A here, B there). Recommended: b.'), ['A: here', 'B: there*']);
+  });
+
+  test('a long decision is read to its last word, on the board and in a brief', async () => {
+    const root = makeProject();
+    try {
+      const long = `Ship it? ${'word '.repeat(300)}end.`;
+      assert.strictEqual(decisionItems(`**Decisions for the CEO.**\n- ${long}\n`)[0].text, long);
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Decisions waiting\n\n- ${long}\n`);
+      assert.strictEqual((await readNeeds(root, [], undefined))[0].question, long);
+    } finally {
+      cleanup(root);
+    }
   });
 
   test('Next for the CEO: every line is kept whole, the plain steps first; only the same text is one line', async () => {

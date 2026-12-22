@@ -120,8 +120,8 @@ refresh button and **?** for help.
   `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
   in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
   that names no row is a card of its own. When the Backlog column is empty, it says why.
-- **The CEO page.** One sentence on what waits for you, then every decision in full and your next steps, the lines
-  the CTO marked done folded below them; how things stand (the briefs in flight with their lanes finished, what is blocked,
+- **The CEO page.** One sentence on what waits for you, then every decision in full and your next steps, the lines the CTO marked done
+  after them, in sight; how things stand (the briefs in flight with their lanes finished, what is blocked,
   the risks); the project's glossary, folded; and a link to the page the CTO keeps for you, on record in
   `board/BOARD.md` or the CTO's state file.
 - **Help.** Short answers to common questions, a few tips, and buttons to report a bug or ask for help in this

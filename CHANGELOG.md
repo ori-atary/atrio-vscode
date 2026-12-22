@@ -7,7 +7,8 @@
   type. Every line of "Next for the CEO" is shown whole, the plain steps first and those that open "Done:" after them,
   and two lines are one only when their text is the same. **How things stand** shows the briefs in flight with their lanes finished, and the
   page's own Blocked and Risks. A bracket that holds only references (files, ids, branches, commits) is set small and
-  quiet, not removed. A long text ends in "...", and a decision's whole text is under **Details**.
+  quiet, not removed. A long text ends in "...", and the whole text of a decision on the board or in
+  a brief is under **Details**.
 - **So what is a reason or it is *Not given*.** It is the reason the ask states outright ("because ..."). When it states
   none, it is read from the brief's short version, else the first line of its Definition of Done; then from the backlog
   item the ask names, or one a brief ties to it in the same words, and the card says which. The ask's other words are

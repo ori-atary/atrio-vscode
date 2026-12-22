@@ -112,7 +112,7 @@ export interface ViewData {
   trusted: boolean;
   settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  /** Every need on record; `needs` holds the first forty. */
+  /** Every need on record; `needs` holds the first twelve. */
   needsTotal: number;
   /** alsoIn: the other records that ask the same question, folded into this card. */
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
