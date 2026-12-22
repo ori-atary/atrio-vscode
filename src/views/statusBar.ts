@@ -44,6 +44,17 @@ function atWork(r: RoleView, now: number): boolean {
 }
 
 /**
+ * Whether a seat's records cannot say if its Team Lead is at work: no window or reading, or no transcript read where
+ * the gauge alone does not tell (idle is then only the lack of one, and past a line says nothing of work).
+ */
+function notKnown(r: RoleView): boolean {
+  if (r.activity === 'no seat' || r.activity === 'no reading' || r.activity === 'gauge fault') {
+    return true;
+  }
+  return !r.transcript?.found && (r.activity === 'idle' || r.activity === 'past the short-step line' || r.activity === 'at the hand-over line');
+}
+
+/**
  * "1 of 3 TLs at work, 1 not known", when there is more than one Team Lead; a sub-project's has no gauge, so no entry
  * of its own. Not known: no window to read, or nothing read from it.
  */
@@ -55,7 +66,7 @@ function teamText(s: Snapshot): string | undefined {
     return undefined;
   }
   const busy = seats.filter((r) => atWork(r, s.builtAt)).length + leads.filter((p) => p.activity === 'working' || p.activity === 'supervising').length;
-  const unread = seats.filter((r) => r.activity === 'no seat' || r.activity === 'no reading' || r.activity === 'gauge fault').length + leads.filter((p) => !p.activity).length;
+  const unread = seats.filter(notKnown).length + leads.filter((p) => !p.activity).length;
   return `${busy} of ${all} TLs at work${unread ? `, ${unread} not known` : ''}`;
 }
 

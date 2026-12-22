@@ -227,7 +227,9 @@ function nodeState(id) {
     if (!r) {
       return { cls: '', sub: '' };
     }
-    return { cls: ACTIVITY_CLASS[r.activity] || '', sub: nodeWords(r), role: r };
+    const sub = nodeWords(r);
+    const whole = (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r);
+    return { cls: ACTIVITY_CLASS[r.activity] || '', sub, full: sub === whole ? '' : whole, role: r };
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
@@ -247,7 +249,7 @@ function nodeWords(r) {
   if (!/inferred\)/.test(activityWord(r))) {
     return (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r);
   }
-  const short = r.subAgents.length + ' subs' + inferredCount(r.subAgents, r.subAgents.length);
+  const short = r.subAgents.length + (r.subAgents.length === 1 ? ' sub' : ' subs') + inferredCount(r.subAgents, r.subAgents.length);
   const both = reading ? reading + ' \u00b7 ' + short : short;
   return both.length <= 24 ? both : short;
 }
@@ -340,7 +342,7 @@ function map(page) {
   svg.appendChild(edgeLayer);
   for (const [id, p] of Object.entries(NODE)) {
     const st = nodeState(id);
-    const hover = st.live && st.live.length ? st.live.map((a) => a.title).join('\n') : st.role ? st.role.status : '';
+    const hover = st.live && st.live.length ? st.live.map((a) => a.title).join('\n') : st.role ? [st.full, st.role.status].filter(Boolean).join('\n') : '';
     const g = s('g', { class: 'node ' + st.cls + (sel && (sel.from === id || sel.to === id) ? ' sel' : ''), transform: 'translate(' + (p.x - NW / 2) + ' ' + (p.y - NH / 2) + ')', style: { cursor: st.role ? 'pointer' : 'default' },
       ...(st.role ? pressable(() => openTab('role:' + id), 'Open the ' + p.label + ' tab') : id === 'ceo' ? pressable(() => openTab('ceo'), 'Open the CEO page') : {}) },
     s('rect', { width: NW, height: NH, rx: '7' }),

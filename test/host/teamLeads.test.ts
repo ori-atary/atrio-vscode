@@ -131,7 +131,10 @@ suite('several Team Leads', function () {
     const tl = seat.roles.find((r: { seat: string }) => r.seat === 'tl');
     tl.subAgents = tool.subAgents;
     tl.activityLabel = 'supervising 1 worker, 1 reviewer (inferred)';
-    const map = draw('main.js', { type: 'data', data: seat, tab: 'map' }).doc.querySelector('svg')?.textContent ?? '';
+    const svg = draw('main.js', { type: 'data', data: seat, tab: 'map' }).doc.querySelector('svg');
+    const map = svg?.textContent ?? '';
+    // What the node has no room for is in its hover.
+    assert.ok([...(svg?.querySelectorAll('.node title') ?? [])].some((x) => /57% \u00b7 supervising 1 worker, 1 reviewer \(inferred\)/.test(x.textContent ?? '')));
     assert.match(map, /1 running \(inferred\)/);
     assert.match(map, /2 subs \(1 inferred\)/);
   });
@@ -143,6 +146,9 @@ suite('several Team Leads', function () {
     assert.match(statusText(s), /\| {2}2 of 4 TLs at work, 2 not known/);
     assert.match(statusTooltip(s).value, /2 of 4 TLs at work, 2 not known/);
     assert.match(statusTooltip(s).value, /The tool/);
+    // With no transcript read for the seat, an earlier gauge's "idle" is not knowledge that it is idle.
+    const unread = { ...s, roles: s.roles.map((r) => (r.seat === 'tl' ? { ...r, activity: 'idle' as const, transcript: undefined } : r)) };
+    assert.match(statusText(unread), /1 of 4 TLs at work, 3 not known/);
   });
 
   test('its tab: context in tokens, the window inferred, no step and nothing to send', async () => {
@@ -209,18 +215,28 @@ suite('several Team Leads', function () {
     const inside = path.join(org.sub, 'other');
     fs.mkdirSync(inside);
     fs.writeFileSync(path.join(inside, 'tl.md'), 'Last event covered: another file.\n');
-    // The snapshot still names the file; the folder is looked at again at the press.
+    // No view in sight, so no rebuild drops the file from the snapshot while a junction stands: what refuses the press is
+    // the look at the folder again.
+    view.hide();
+    for (const panel of host.panels as FakePanel[]) {
+      panel.visible = false;
+      panel.viewState.fire(undefined);
+    }
+    await api.refresh();
+    const named = () => assert.ok(api.snapshot()?.subprojects?.some((p) => p.state?.file === tool.state?.file), 'the snapshot names the file');
     for (const [at, to] of [['board', elsewhere], [path.join('board', 'state'), path.join(elsewhere, 'state')], [path.join('board', 'state'), inside]]) {
       const real = path.join(org.sub, at);
       fs.renameSync(real, `${real}-kept`);
       fs.symlinkSync(to, real, 'junction');
       try {
+        named();
         assert.deepStrictEqual(await send(ask), [], `${at} to ${path.basename(to)}`);
       } finally {
         fs.unlinkSync(real);
         fs.renameSync(`${real}-kept`, real);
       }
     }
+    named();
     assert.strictEqual((await send(ask, true)).length, 1);
   });
 
