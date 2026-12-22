@@ -121,7 +121,8 @@ First, in the reader, before a screen shows it:
 - A Team Lead that waits on a working sub-agent keeps its own latest line; "another window is active" stands beside it.
 - A test that only a **later** session raises that doubt: add an older one to the case of a window alone.
 - Two windows started with the same command: say so, in place of "not known whose".
-- A row counts as seen only once its window is found; the project's own folder is compared by its real path.
+- A repeated folder and command is one Team Lead, whether or not a window was found. Two rows that find one session are
+  one too, and the row whose command was typed later has the window. The project's own folder is compared by its real path.
 
 Filed: the scheme-limit test needs a longer word to prove anything; small dead code in `subprojects.ts`.
 
