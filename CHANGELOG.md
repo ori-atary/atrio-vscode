@@ -11,7 +11,8 @@
 - **A general agent that reviews counts as a reviewer** when its title says so, marked *inferred*, on the
   activity map too.
 - **Another window in a sub-project's folder** no longer replaces the line of a Team Lead that waits on a working
-  sub-agent, and two windows started with the same command are said to be.
+  sub-agent. When the window shown has been quiet for 30 minutes and another, started with the same command, was
+  written to after it, the panel says so.
 - **One Team Lead's window is never shown as another's.** A role with no seat file takes the newest gauge state of its
   command, but never a session a seat file names, as its holder or as replaced, nor one the gauge marks as another
   seat's. With a named Team Lead's seat file, or a seat file that cannot be read, the plain Team Lead gets no window that

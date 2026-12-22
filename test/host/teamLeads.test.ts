@@ -271,7 +271,7 @@ suite('several Team Leads', function () {
   });
 
   test('a state file with none of the sections the panel reads says so on the tab', () => {
-    const said = 'The panel found nothing to show in it: no last event, and no open list item under Work in flight, Messages received or Checklist.';
+    const said = 'The panel read nothing from it. It looks for a line that opens "Last event covered", and for list items right under Work in flight, Messages received and Checklist.';
     const text = (state: object) => {
       const changed = JSON.parse(JSON.stringify(data)) as { teamLeads: { seat: string; state?: object }[] };
       const lead = changed.teamLeads.find((r) => r.seat === tool.seat);
@@ -281,6 +281,8 @@ suite('several Team Leads', function () {
     };
     assert.ok(text({}).includes(said));
     assert.ok(!text({ lastEvent: { text: 'one event', line: 2 } }).includes(said));
+    assert.ok(!text({ inFlight: [{ text: 'one lane', line: 4 }] }).includes(said));
+    assert.ok(!text({ received: [{ text: 'one message', line: 5 }] }).includes(said));
     assert.ok(!text({ openChecklist: [{ text: 'one thing', line: 3 }] }).includes(said));
   });
 });
