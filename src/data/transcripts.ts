@@ -6,6 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { isPrepareNotice } from '../actions/stepRules';
 import { isRecord, listDir, readJson, readTail, statOrNull, str } from './fsutil';
 import { briefFromPrompt, laneFromTitle, readCap, readSubDetail } from './subagents';
 import { EndedSubAgent, SubAgent, SubAgentEnd, SubAgentKind, TranscriptMessage, TranscriptView } from './types';
@@ -145,7 +146,44 @@ function asksBackground(input: Record<string, unknown>): boolean {
   return input.run_in_background === true || input.run_in_background === 'true';
 }
 
+export type Notice = NonNullable<TranscriptView['notice']>;
+
+/**
+ * The newest Prepare notice after this line: a line a person typed (or one queued while the window was busy) that is
+ * the notice starts it again, and the first turn that ends after it answers it.
+ */
+export function noticeAfter(rec: Record<string, unknown>, notice: Notice | undefined): Notice | undefined {
+  if (rec.isSidechain === true || rec.isMeta === true) {
+    return notice;
+  }
+  const at = Date.parse(str(rec.timestamp) ?? '');
+  if (Number.isNaN(at)) {
+    return notice;
+  }
+  const msg = isRecord(rec.message) ? rec.message : undefined;
+  if (rec.type === 'assistant') {
+    // Claude Code writes its own lines as the assistant's (an API error, a usage or login limit): the model did not
+    // answer, so they do not end the turn the notice waits for.
+    if (rec.isApiErrorMessage === true || msg?.model === '<synthetic>') {
+      return notice;
+    }
+    const over = msg?.stop_reason === 'end_turn' || msg?.stop_reason === 'stop_sequence';
+    return over && notice && notice.answeredAt === undefined && at >= notice.at ? { at: notice.at, answeredAt: at } : notice;
+  }
+  let typed: unknown;
+  if (rec.type === 'user') {
+    typed = msg?.content;
+  } else if (rec.type === 'attachment' && isRecord(rec.attachment)) {
+    const a = rec.attachment;
+    // A peer's message is queued the same way; it is marked as one.
+    const person = a.isMeta !== true && !(isRecord(a.origin) && a.origin.kind !== 'human');
+    typed = a.type === 'queued_command' && a.commandMode === 'prompt' && person ? a.prompt : undefined;
+  }
+  return isPrepareNotice(visibleText(typed)) ? { at } : notice;
+}
+
 export interface ParsedTail {
+  notice?: Notice;
   messages: TranscriptMessage[];
   toolUses: ToolUse[];
   results: Set<string>;
@@ -183,6 +221,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
   let compactions = 0;
   let lastAt: number | undefined;
   let model: string | undefined;
+  let notice: Notice | undefined;
   for (const raw of text.split('\n')) {
     lineNo++;
     if (!raw.trim()) {
@@ -197,6 +236,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
     if (!isRecord(rec)) {
       continue;
     }
+    notice = noticeAfter(rec, notice);
     const ts = str(rec.timestamp);
     const at = ts ? Date.parse(ts) : NaN;
     if (!Number.isNaN(at)) {
@@ -273,7 +313,7 @@ export function parseLines(text: string, maxMessages = 40, knownBackground: Read
       }
     }
   }
-  return { messages: messages.slice(-maxMessages), toolUses, results, resultLine, sends, background, ended, endStatus, compactions, lastAt, model };
+  return { messages: messages.slice(-maxMessages), toolUses, results, resultLine, sends, background, ended, endStatus, compactions, lastAt, model, notice };
 }
 
 export function agentKind(type: string | undefined): SubAgentKind {
@@ -430,6 +470,10 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   const parsed = parseLines(tail.text, 40, metaBackground);
   // End notifications that have left the tail: what the incremental scan of this file has found so far.
   const scanned = await scanEnds(file);
+  // The notice can have left the tail: the same scan keeps the newest one it has seen.
+  const scan = endScans.get(file);
+  const notice = newerNotice(parsed.notice, scan?.notice);
+  const readSince = tail.size <= TAIL_BYTES ? 0 : (scan?.since ?? opts.now);
   for (const [id, e] of scanned) {
     if (!parsed.ended.has(id) || (parsed.ended.get(id) ?? 0) < e.at) {
       parsed.ended.set(id, e.at);
@@ -540,7 +584,19 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     recentSubAgentFiles: files.length,
     compactions: parsed.compactions,
     model: parsed.model,
+    notice,
+    readSince,
   };
+}
+
+function newerNotice(a: Notice | undefined, b: Notice | undefined): Notice | undefined {
+  if (!a || !b) {
+    return a ?? b;
+  }
+  if (a.at !== b.at) {
+    return a.at > b.at ? a : b;
+  }
+  return a.answeredAt !== undefined ? a : b;
 }
 
 /**
@@ -621,6 +677,10 @@ interface EndScan {
   /** Where the next scan starts: the end of the last whole line read. Bytes before the first scan's start are never read. */
   offset: number;
   ends: Map<string, EndSeen>;
+  /** The newest Prepare notice seen, and whether a turn has ended since. */
+  notice?: Notice;
+  /** 0 when the scan began at the file's start, else the time of the first line it read. */
+  since?: number;
 }
 
 /**
@@ -648,12 +708,12 @@ export async function scanEnds(file: string): Promise<Map<string, EndSeen>> {
       scan = { offset: 0, ends: new Map() };
       endScans.set(file, scan);
       const start = Math.max(0, size - END_SCAN_BACK);
-      scan.offset = start + (await scanRange(handle, start, size, start > 0, scan.ends, true));
+      scan.offset = start + (await scanRange(handle, start, size, start > 0, scan, true));
       return scan.ends;
     }
     if (size > scan.offset) {
       const end = Math.min(size, scan.offset + END_SCAN_STEP);
-      const taken = await scanRange(handle, scan.offset, end, false, scan.ends, true);
+      const taken = await scanRange(handle, scan.offset, end, false, scan, true);
       // A step with no line end in it at all (never in a real transcript) is passed over, not read for ever.
       scan.offset = taken === 0 && end < size ? end : scan.offset + taken;
     }
@@ -669,7 +729,7 @@ export async function scanEnds(file: string): Promise<Map<string, EndSeen>> {
  * Reads [start, end) and records the end notifications in it. `cutHead`: the first line is partial, skip it.
  * `wholeLines`: stop at the last full line and return the bytes taken, so a line still being written is read next time.
  */
-async function scanRange(handle: fs.promises.FileHandle, start: number, end: number, cutHead: boolean, ends: Map<string, EndSeen>, wholeLines = false): Promise<number> {
+async function scanRange(handle: fs.promises.FileHandle, start: number, end: number, cutHead: boolean, scan: EndScan, wholeLines = false): Promise<number> {
   const buf = Buffer.alloc(end - start);
   const { bytesRead } = await handle.read(buf, 0, buf.length, start);
   let data = buf.subarray(0, bytesRead);
@@ -684,8 +744,16 @@ async function scanRange(handle: fs.promises.FileHandle, start: number, end: num
     const nl = text.indexOf('\n');
     text = nl >= 0 ? text.slice(nl + 1) : '';
   }
+  const ends = scan.ends;
+  if (scan.since === undefined) {
+    const first = cutHead ? Date.parse(/"timestamp":"([^"]+)"/.exec(text)?.[1] ?? '') : 0;
+    scan.since = Number.isNaN(first) ? undefined : first;
+  }
   for (const raw of text.split('\n')) {
-    if (!raw.includes('task-notification')) {
+    const asks = raw.includes('the ATRIO panel in VS Code');
+    const turn = !!scan.notice && scan.notice.answeredAt === undefined && (raw.includes('"end_turn"') || raw.includes('"stop_sequence"'));
+    const note = raw.includes('task-notification');
+    if (!asks && !turn && !note) {
       continue;
     }
     let rec: unknown;
@@ -695,6 +763,10 @@ async function scanRange(handle: fs.promises.FileHandle, start: number, end: num
       continue;
     }
     if (!isRecord(rec) || rec.isSidechain === true) {
+      continue;
+    }
+    scan.notice = noticeAfter(rec, scan.notice);
+    if (!note) {
       continue;
     }
     const info = queuedNotification(rec) ?? (rec.type === 'user' && isRecord(rec.message) ? taskEndInfo(visibleText(rec.message.content).trim()) : undefined);

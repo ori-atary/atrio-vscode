@@ -143,3 +143,15 @@ What each minor was, and what is filed for 0.5.0, is in `docs/plans/2026-12-18-0
 
 Filed: a few rare wordings still fold a lane ("done (build); review next.", "folded into Lane B for its text; the code
 part goes on here."), and a later "waits for" after a merge keeps a finished lane open.
+
+## Reviews of the hand-over steps (compact-roleopt)
+
+| Head | Verdict |
+|---|---|
+| `587f756` | FAIL |
+| `134bb50` | FAIL (work listed under sub-headings read as nothing in flight) |
+| `27c4c72` | FAIL (after a refusal, the window's buttons stayed locked until the notification was closed) |
+| `6c2ac72` | PASS-WITH-MINORS (a slow process id could let another terminal be matched by its name; fixed next) |
+| `75fe882` | PASS-WITH-MINORS |
+
+What is filed is at the end of `docs/plans/2026-12-22-hand-over-steps.md`.

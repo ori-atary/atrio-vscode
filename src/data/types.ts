@@ -177,6 +177,10 @@ export interface TranscriptView {
   recentSubAgentFiles: number;
   compactions: number;
   model?: string;
+  /** The newest Prepare notice typed into this window, and when the turn after it ended. */
+  notice?: { at: number; answeredAt?: number };
+  /** How far back the notice was looked for: 0 for the whole transcript, else the time of the first line read. */
+  readSince?: number;
 }
 
 export type RoleActivity =
@@ -203,7 +207,22 @@ export interface StateFileSummary {
   lastEvent?: { text: string; line: number };
   inFlight: { text: string; line: number }[];
   received: { text: string; line: number }[];
+  /** The section holds words and no list item, so an empty list above says nothing about it. */
+  inFlightUnread?: boolean;
+  receivedUnread?: boolean;
+  /** The section holds list items and also words that belong to none, so the list above is not all of it. */
+  inFlightOutside?: boolean;
+  receivedOutside?: boolean;
   openChecklist: { text: string; line: number }[];
+}
+
+/** What git says about a role's state file, read only; the upstream as last known here (the panel never fetches). */
+export interface StateCommit {
+  /** The path as the project names it. */
+  file: string;
+  status: 'ok' | 'uncommitted' | 'unpushed' | 'missing' | 'ignored' | 'no-remote' | 'no-upstream' | 'detached' | 'no-git' | 'untrusted' | 'bad-path';
+  /** The file's newest commit, where the push cannot be checked: the CEO's "it is pushed" holds for this one only. */
+  commit?: string;
 }
 
 export interface RoleView {
@@ -229,6 +248,10 @@ export interface RoleView {
   gaugeNote?: string;
   statusSrc?: Source;
   state?: StateFileSummary;
+  /** The state file's commit, for the Save step. */
+  stateCommit?: StateCommit;
+  /** Team Lead seats: git holds MERGE_HEAD in the project's checkout, so a merge is not finished. */
+  mergeInFlight?: boolean;
   transcript?: TranscriptView;
   seatSrc?: Source;
 }

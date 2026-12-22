@@ -5,7 +5,8 @@ import * as path from 'path';
 import { inFlight } from '../data/board';
 import { finishedLanes } from '../data/queue';
 import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source } from '../data/types';
-import type { StepRecord } from '../actions/stepRules';
+import { stepStates } from '../actions/stepRules';
+import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
   barScale,
@@ -79,9 +80,6 @@ export interface RoleCard {
   gaugeHead?: string;
   /** The hand-over line in words, for the role's page: "60% (notice at 55%)", or the named line in tokens. */
   lineText: string;
-  /** v2.7: the hover of the Prepare and Save buttons, naming the lines rather than a percent. */
-  prepareHint?: string;
-  saveHint?: string;
   /** v2.7: the cycle's state and its word. */
   cycle?: string;
   cycleWord?: string;
@@ -92,6 +90,8 @@ export interface RoleCard {
 }
 
 export interface RoleDetail extends RoleCard {
+  /** The compact-roleopt steps, worked out from the records at this refresh. */
+  compact: StepStates;
   messages: { who: string; text: string; at?: number }[];
   transcriptNote?: string;
   lastActivity?: number;
@@ -110,7 +110,7 @@ export interface ViewData {
   builtAt: number;
   project: { name: string; version?: string; prefix: string; branch: string; folder: string; others: number };
   trusted: boolean;
-  settings: { safeReset: boolean; claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
+  settings: { claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
   /** Every need on record; `needs` holds the first twelve. */
   needsTotal: number;
@@ -351,8 +351,6 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
       .filter((x): x is string => !!x)
       .map((x, i) => (i === 0 ? x[0].toUpperCase() + x.slice(1) : x))
       .join('; ') + (ln.belowFloor ? '. Below the floor: the gauge keeps the lines as far as the setting allows' : '') || 'No lines yet: the gauge places them at its first reading',
-    prepareHint: `The short-step line's notice by hand: start no long step. Shows the text before it goes.`,
-    saveHint: `Sends /${r.oldtonew}: the hand-over, as at the hand-over line. Shows the text before it goes.`,
     cycle: g.cycle,
     cycleWord: g.cycle ? CYCLE_WORDS[g.cycle] : undefined,
     moves: (g.moves ?? []).map((m) => ({ at: m.at, to: m.to, word: CYCLE_WORDS[m.to] ?? m.to, event: m.event })),
@@ -361,7 +359,23 @@ function namedCard(r: RoleView, g: GaugeReading): RoleCard {
   };
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1): ViewData {
+/** What the step rules are told besides the role itself: in one place, for the views and for the steps. */
+export function evidenceFor(role: RoleView, s: Pick<Snapshot, 'trusted'>, settings: Pick<Settings, 'readTranscripts'>, sent: StepRecord[], confirmed?: Confirmation, pushed?: PushConfirmation): StepEvidence {
+  const transcript = role.transcript?.found ? 'read' : !settings.readTranscripts ? 'off' : !s.trusted ? 'untrusted' : 'missing';
+  return { transcript, sent, confirmed, pushed };
+}
+
+/** A role's reading against its lines, in a sentence, for step 1's box. */
+export function readingWords(r: RoleView): string {
+  const c = roleCard(r);
+  if (!r.gauge) {
+    return 'Context: the gauge has no state for this window.';
+  }
+  const now = c.form === 'v2.7' ? (c.tokens ?? c.noReadingText ?? 'no reading') : c.pct === null ? 'no reading' : `${c.pct}% of the window in use`;
+  return `Context: ${now}. ${c.form === 'v2.7' ? c.lineText : `Hand-over line ${c.lineText}`}.${c.past ? ` ${c.past}.` : ''}`;
+}
+
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}): ViewData {
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {
@@ -371,7 +385,6 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     project: { name: s.project.name, version: s.project.version, prefix: s.project.prefix, branch: s.project.integrationBranch, folder: path.basename(s.project.root), others: Math.max(0, projects - 1) },
     trusted: s.trusted,
     settings: {
-      safeReset: settings.safeReset,
       claudePanelLink: settings.claudePanelLink,
       modelSummaries: settings.modelSummaries,
       readTranscripts: settings.readTranscripts,
@@ -381,6 +394,7 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     },
     roles: s.roles.map((r) => ({
       ...withLanes(roleCard(r, settings.heavyWorkAt), s.board ?? []),
+      compact: stepStates(r, evidenceFor(r, s, settings, steps, confirmed[r.seat], pushed[r.seat]), Date.now()),
       messages: (r.transcript?.messages ?? []).slice(-MAX_MESSAGES).map((m) => ({ who: m.who, text: cut(m.text), at: m.at })),
       transcriptNote: r.transcript?.note,
       lastActivity: r.transcript?.lastActivity,

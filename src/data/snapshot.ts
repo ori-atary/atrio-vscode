@@ -4,9 +4,9 @@
 import * as path from 'path';
 import { readActivity } from './activity';
 import { boardList, readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
-import { isRecord, readJson, readText, str } from './fsutil';
+import { exists, isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
-import { worktrees } from './git';
+import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
@@ -14,6 +14,7 @@ import { readSeats, Seat } from './seats';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
+import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { GaugeReading, GuardView, RoleActivity, RoleKind, RoleView, Snapshot } from './types';
 
 export interface SnapshotOptions {
@@ -171,6 +172,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     }
   }
   const out: RoleView[] = [];
+  const merging = opts.trusted && (await mergeInFlight(opts.root));
   for (const { seat, kind } of order) {
     const skill = `${project.prefix}-${kind}`;
     const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
@@ -210,7 +212,14 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
         role.transcript = await readTranscriptView(file, { now, activeMinutes: opts.subAgentActiveMinutes ?? 5, projectRoot: opts.root });
       }
     }
-    const a = activityOf(role, now, opts.workingSeconds ?? 90);
+    if (sessionId) {
+      // Git is asked only once a hand-over is on record: until then step 2 waits for that anyway.
+      if (role.gauge?.handedOff) {
+        role.stateCommit = await checkState(opts, spec.stateFile, seat, kind);
+      }
+      role.mergeInFlight = kind === 'tl' && merging ? true : undefined;
+    }
+    const a = activityOf(role, now, opts.workingSeconds ?? WORKING_SECONDS);
     role.activity = a.activity;
     role.gaugeNote = a.note;
     role.status = a.status;
@@ -218,6 +227,16 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     out.push(role);
   }
   return out;
+}
+
+/**
+ * The seat's state file: the role's `state_file` in .claude/roleopt.json, else board/state/<seat>.md. A named Team
+ * Lead seat (tl-<name>) with a file of its own under board/state is read by that one, not by the plain seat's.
+ */
+async function checkState(opts: SnapshotOptions, named: string | undefined, seat: string, kind: RoleKind): Promise<RoleView['stateCommit']> {
+  const own = `board/state/${seat}.md`;
+  const file = named && !(seat !== kind && (await exists(path.join(opts.root, 'board', 'state', `${seat}.md`)))) ? named : own;
+  return opts.trusted ? stateCommit(opts.root, file) : { file, status: 'untrusted' };
 }
 
 export function activityOf(role: RoleView, now: number, workingSeconds: number): Activity {
@@ -256,7 +275,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
     return { activity: 'no reading', status: r.status, src: r.src };
   }
   const r = fromRecord();
-  if (t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000) {
+  if (writingNow(t, now, workingSeconds)) {
     return { activity: 'working', status: r.status, src: r.src };
   }
   // The window is quiet but has sub-agents not yet finished: it is waiting on its own workers, not idle.
@@ -289,7 +308,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
     const m = lastMove(to);
     return m ? ` at ${whenText(m.at, now)}` : '';
   };
-  const active = !!(t?.found && t.lastActivity && now - t.lastActivity < workingSeconds * 1000);
+  const active = writingNow(t, now, workingSeconds);
   const byTranscript = (note?: string): Activity => {
     const r = fromRecord();
     if (active) {

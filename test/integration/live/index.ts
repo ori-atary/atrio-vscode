@@ -131,6 +131,14 @@ export async function run(): Promise<void> {
       log(`  warned: ${m} ${d.replace(/\n/g, ' ')}`);
       return true;
     },
+    async yesNo(m: string, d: string) {
+      log(`  asked: ${m} ${d.replace(/\n/g, ' ')}`);
+      return true;
+    },
+    async choose(m: string, d: string) {
+      log(`  notice: ${m} ${d.replace(/\n/g, ' ')}`);
+      return 'Go on anyway';
+    },
     async refuse(m: string) {
       log(`  refused: ${m}`);
       return false;
@@ -161,8 +169,7 @@ export async function run(): Promise<void> {
   await seen('the TL card shows the hand-over', (d) => d.roles.find((r) => r.seat === 'tl')?.handedOff === true);
   await snap('23-save-recorded');
 
-  log('Safe reset for the TL (experimental setting on)');
-  await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', true, vscode.ConfigurationTarget.Workspace);
+  log('Compact for the TL (step 3; its state file must be committed and pushed)');
   await sleep(500);
   api.setDeliveryUi(picker(/^Type it into terminal 'tl window'/));
   const before = typed().length;
@@ -172,7 +179,7 @@ export async function run(): Promise<void> {
   term.sendText('', true);
   const resetAt = Date.now();
   let reset;
-  while (Date.now() - resetAt < 30_000 && !(reset = api.steps()?.history.find((h) => h.kind === 'safeReset' && h.outcome === 'recorded'))) {
+  while (Date.now() - resetAt < 30_000 && !(reset = api.steps()?.history.find((h) => h.kind === 'compact' && h.outcome === 'recorded'))) {
     await sleep(50);
   }
   log(`  after Enter: ${reset ? `recorded in ${Date.now() - resetAt} ms: ${reset.note}` : `not recorded in 30 s: ${JSON.stringify(api.steps()?.history[0])}`}`);
@@ -180,7 +187,6 @@ export async function run(): Promise<void> {
   log(`    ${describe(api.sidebarData() as ViewData)}`);
   dump('30-after-reset');
   await snap('24-after-safe-reset');
-  await vscode.workspace.getConfiguration('atrio').update('experimental.safeReset', undefined, vscode.ConfigurationTarget.Workspace);
   term.dispose();
   log('done');
 }

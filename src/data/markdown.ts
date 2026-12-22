@@ -74,20 +74,45 @@ export function findSection(text: string, pattern: RegExp): Section | undefined 
   return sections(text).find((s) => pattern.test(s.heading));
 }
 
+const ITEM = /^([-*]|\d+[.)])\s+(.*)$/;
+const CONTINUATION = /^\s{2,}\S/;
+
 /** Top-level list items of a section body, with wrapped continuation lines joined to their item. */
 export function bullets(body: Line[]): Line[] {
   const out: Line[] = [];
   for (const l of body) {
-    const m = /^([-*]|\d+[.)])\s+(.*)$/.exec(l.text);
+    const m = ITEM.exec(l.text);
     if (m) {
       out.push({ text: m[2], line: l.line });
-    } else if (out.length && /^\s{2,}\S/.test(l.text)) {
+    } else if (out.length && CONTINUATION.test(l.text)) {
       out[out.length - 1].text += ' ' + l.text.trim();
     } else if (l.text.trim() === '') {
       continue;
     }
   }
   return out;
+}
+
+/**
+ * The lines of a section body with words that `bullets` leaves out: neither a list item nor an item's continuation
+ * line. HTML comments, also over several lines, and lines of tags or marks only (a rule) hold no words.
+ */
+export function outsideBullets(body: Line[]): Line[] {
+  const bare = body
+    .map((l) => l.text)
+    .join('\n')
+    .replace(/<!--[\s\S]*?-->/g, (c) => c.replace(/[^\n]/g, ''))
+    .split('\n');
+  let item = false;
+  return body.flatMap((l, i) => {
+    const t = bare[i];
+    if (ITEM.test(t)) {
+      item = true;
+      return [];
+    }
+    const words = /[\p{L}\p{N}]/u.test(t) && !/^\s*<.*>\s*$/.test(t);
+    return words && !(item && CONTINUATION.test(t)) ? [{ text: t, line: l.line }] : [];
+  });
 }
 
 export interface Table {

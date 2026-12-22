@@ -18,7 +18,8 @@ export type Intent =
   | { type: 'open'; src: Source }
   | { type: 'openSubAgent'; seat: string; id: string }
   | { type: 'step'; kind: StepKind; seat: string }
-  | { type: 'message'; seat: string; text?: string }
+  | { type: 'confirmPrepare'; seat: string }
+  | { type: 'confirmPush'; seat: string }
   | { type: 'answer'; needId: string; text?: string; via?: string }
   | { type: 'grill'; needId: string }
   | { type: 'openTab'; tab: string; focus?: string }
@@ -30,7 +31,7 @@ export type Intent =
   | { type: 'chooseWindow'; seat: string }
   | { type: 'help'; what: string };
 
-const STEP_KINDS: StepKind[] = ['prepare', 'save', 'safeReset'];
+const STEP_KINDS: StepKind[] = ['prepare', 'save', 'compact'];
 /** The longest answer taken from the view; the CEO sees the whole text before it goes. */
 const MAX_ANSWER = 4000;
 const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
@@ -78,9 +79,14 @@ export class Controller {
             await this.steps.run(m.kind, m.seat);
           }
           return;
-        case 'message':
+        case 'confirmPrepare':
           if (SEAT_RE.test(m.seat)) {
-            await this.message(m.seat, typeof m.text === 'string' ? m.text : undefined);
+            await this.steps.confirmPrepare(m.seat);
+          }
+          return;
+        case 'confirmPush':
+          if (SEAT_RE.test(m.seat)) {
+            await this.steps.confirmPush(m.seat);
           }
           return;
         case 'answer':
@@ -185,7 +191,8 @@ export class Controller {
     }
   }
 
-  async message(seat: string, text?: string): Promise<void> {
+  /** The palette's "Write to a role window"; no view asks for it. */
+  async message(seat: string): Promise<void> {
     const role = this.model.snapshot?.roles.find((r) => r.seat === seat);
     if (!role) {
       return;
@@ -195,13 +202,11 @@ export class Controller {
       void vscode.window.showInformationMessage(`The ${role.label} has no window on this machine, so it cannot take a message here.`);
       return;
     }
-    const body =
-      text?.trim() ||
-      (await vscode.window.showInputBox({
-        title: `A message to the ${role.label} window`,
-        prompt: 'Nothing is sent until you choose how, on the next step. You press Enter in the window yourself.',
-        ignoreFocusOut: true,
-      }));
+    const body = await vscode.window.showInputBox({
+      title: `A message to the ${role.label} window`,
+      prompt: 'Nothing is sent until you choose how, on the next step. You press Enter in the window yourself.',
+      ignoreFocusOut: true,
+    });
     if (body?.trim()) {
       await this.steps.run('message', seat, body.trim());
     }

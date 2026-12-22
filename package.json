@@ -159,17 +159,17 @@
       },
       {
         "command": "atrio.prepareReset",
-        "title": "Prepare to reset (the 55% step, now)",
+        "title": "compact-roleopt 1: Prepare to reset (the short-step notice, now)",
         "category": "ATRIO"
       },
       {
         "command": "atrio.saveBeforeReset",
-        "title": "Save before reset (the 60% step, now)",
+        "title": "compact-roleopt 2: Save before reset (the hand-over, now)",
         "category": "ATRIO"
       },
       {
         "command": "atrio.safeReset",
-        "title": "Safe reset (compact now; experimental)",
+        "title": "compact-roleopt 3: Compact (not yet proven by hand)",
         "category": "ATRIO"
       },
       {
@@ -323,11 +323,6 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "**Experimental.** Allow the Claude Code panel link (`vscode://anthropic.claude-code/open` with the role's session and the text). Documented by Claude Code: the text arrives typed, not sent. Not verified: what happens when that conversation is already open in another tab. Claude Code warns that one conversation open in two places can mix its messages, so close the role's other tab first, or use the clipboard."
-        },
-        "atrio.experimental.safeReset": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "**Experimental.** Show the Safe reset button, which types `/compact` into the role's window after its hand-over is recorded. Not verified: that a manual compaction fires the gauge's hooks as an automatic one does, so the role may not boot again on its own. Watch the role after you send it."
         },
         "atrio.experimental.modelSummaries": {
           "type": "boolean",

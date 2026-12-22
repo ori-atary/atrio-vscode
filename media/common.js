@@ -276,21 +276,58 @@ function pctSpan(r) {
   return h('span', { class: 'pct ' + pctClass(r), title: r.session ? gaugeTitle(r) : null }, pctText(r));
 }
 
-/** The three reset buttons and the message button, the same in the sidebar and on a role's page. */
-function roleButtons(r, settings, mini) {
+const STEP_NAMES = { prepare: 'Prepare to reset', save: 'Save before reset', compact: 'Compact' };
+
+/** What a press of an open step does, for its hover. */
+function stepHint(r, kind) {
+  if (kind === 'prepare') {
+    return (r.form === 'v2.7' ? 'The short-step line\'s notice by hand' : 'The ' + r.soonAt + '% notice by hand') + ': start no long step. Asks yes or no first, then shows the text before it goes.';
+  }
+  return kind === 'save' ? 'Sends /' + r.oldtonew + ': the hand-over, as at the hand-over line. Shows the text before it goes.' : 'Sends /compact: the window compacts and boots again as the same role. Shows the text before it goes. Not yet proven by hand.';
+}
+
+/**
+ * The compact-roleopt set, the same in the sidebar and on a role's page: three steps in order, each ticked only on a
+ * record (the host works it out; this only draws it). A step that may not be pressed stays reachable by the keyboard,
+ * says why on hover and to a screen reader, and does nothing.
+ */
+function compactSet(r, mini) {
+  const c = r.compact;
+  if (!c) {
+    return null;
+  }
   const m = mini ? ' mini' : '';
-  const noSeat = !r.session;
-  const why = noSeat ? 'No seat file names a window for this role.' : undefined;
-  const safeOff = !settings.safeReset;
-  const safeTitle = noSeat ? why : safeOff
-    ? 'Experimental and off: turn on atrio.experimental.safeReset. Sends /compact, only after a recorded hand-over.'
-    : !r.handedOff ? 'Needs a recorded hand-over first (Save before reset).' : 'Sends /compact to this window, after its recorded hand-over. Experimental.';
-  return h('div', { class: 'btns' },
-    btn('Prepare to reset', () => post({ type: 'step', kind: 'prepare', seat: r.seat }), m, why || r.prepareHint || 'The ' + r.soonAt + '% notice by hand: start no long step. Shows the text before it goes.', noSeat),
-    btn('Save before reset', () => post({ type: 'step', kind: 'save', seat: r.seat }), m, why || r.saveHint || 'Sends /' + r.oldtonew + ': the hand-over, as at the ' + r.lineAt + '% line. Shows the text before it goes.', noSeat),
-    mini && safeOff ? null : btn('Safe reset', () => post({ type: 'step', kind: 'safeReset', seat: r.seat }), 'danger' + m + (safeOff ? ' off' : ''), safeTitle, noSeat),
-    // A role with no window cannot take a message, so it has no Message button at all.
-    noSeat ? null : btn('Message', () => post({ type: 'message', seat: r.seat }), m, 'Your own words to this window. Shows them before they go.'));
+  const items = c.steps.map((st, i) => {
+    const id = 'step-' + r.seat + '-' + st.kind;
+    const locked = st.state === 'locked';
+    const done = st.state === 'done';
+    const press = () => post({ type: 'step', kind: st.kind, seat: r.seat });
+    const button = h('button', {
+      class: 'btn step' + m + (locked ? ' off' : ''),
+      'data-key': id,
+      title: locked ? st.why : stepHint(r, st.kind),
+      'aria-disabled': locked ? 'true' : undefined,
+      'aria-describedby': id + (locked ? '-why ' + id + '-say' : '-say'),
+      onclick: locked ? undefined : press,
+    }, String(i + 1) + ' ' + STEP_NAMES[st.kind], st.kind === 'compact' ? h('span', { class: 'unproven' }, ' (not yet proven by hand)') : null);
+    return h('li', { class: 'cstep ' + st.state },
+      h('div', { class: 'cstep-head' },
+        h('span', { class: 'tick', 'aria-hidden': 'true' }, done ? '\u2713' : ''),
+        button),
+      h('div', { class: 'small cstep-say' + (done ? '' : ' muted'), id: id + '-say' }, st.say),
+      locked ? h('span', { class: 'sr-only', id: id + '-why' }, st.why) : null,
+      st.note ? h('div', { class: 'small muted cstep-say' }, st.note) : null,
+      st.confirm ? h('button', {
+        class: 'link small cstep-confirm',
+        'data-key': id + '-confirm',
+        title: (st.kind === 'save' ? 'Only if you know the file is pushed, or needs no push.' : 'Only if you saw the window take the notice.') + ' You are asked once more.',
+        onclick: () => post({ type: st.kind === 'save' ? 'confirmPush' : 'confirmPrepare', seat: r.seat }),
+      }, st.kind === 'save' ? 'Confirm it yourself' : 'It answered: confirm') : null);
+  });
+  return h('div', { class: 'compact-set', role: 'group', 'aria-label': 'compact-roleopt for the ' + r.label },
+    h('div', { class: 'compact-title' }, 'compact-roleopt'),
+    h('ol', { class: 'csteps' }, items),
+    c.last ? h('div', { class: 'note' }, c.last) : null);
 }
 
 function subAgentLine(r) {
@@ -472,7 +509,7 @@ function subAgentSection(r, now, store) {
 }
 
 function stepLine(st) {
-  const label = { prepare: 'Prepare to reset', save: 'Save before reset', safeReset: 'Safe reset', message: 'Message' }[st.kind] || st.kind;
+  const label = STEP_NAMES[st.kind] || (st.kind === 'message' ? 'Your answer' : st.kind);
   const cls = st.outcome === 'recorded' ? 'ok' : st.outcome === 'not recorded' || st.outcome === 'not sent' ? 'warn' : '';
   return h('li', { class: cls }, h('b', {}, label), ' for the ', st.role, ' (' + clock(st.sentAt) + '): ', st.note);
 }

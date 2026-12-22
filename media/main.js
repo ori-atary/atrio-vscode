@@ -1,9 +1,9 @@
 // The editor panel: Activity map, Timeline, CEO page and one tab per role. State kept across reloads: the open tab,
-// the open role tabs, the selected event, and a draft message per role.
+// the open role tabs and the selected event.
 'use strict';
 
 const app = document.getElementById('app');
-const ui = Object.assign({ tab: 'map', roles: [], sel: null, drafts: {} }, vscodeApi.getState() || {});
+const ui = Object.assign({ tab: 'map', roles: [], sel: null }, vscodeApi.getState() || {});
 let data = null;
 const explanations = {};
 
@@ -137,8 +137,7 @@ function render() {
   }
   // Each data message redraws the page; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
-  clearSentDrafts();
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
   clearSentAnswers(data, ui, save);
   // A redraw keeps where the CEO had scrolled each Board column and the page.
   const same = drawnTab === ui.tab;
@@ -158,7 +157,9 @@ function render() {
     const again = app.querySelector('[data-key="' + keep.key + '"]');
     if (again) {
       again.focus();
-      again.setSelectionRange(keep.a, keep.b);
+      if (again.setSelectionRange) {
+        again.setSelectionRange(keep.a, keep.b);
+      }
     }
   }
   focusAnswer(app, ui, save);
@@ -169,25 +170,6 @@ function render() {
 }
 
 const asked = {};
-
-/** A draft is cleared once a record shows it went; until then Escape on the choice keeps it. */
-function clearSentDrafts() {
-  const pend = ui.pending || {};
-  for (const seat of Object.keys(pend)) {
-    const p = pend[seat];
-    const went = (data.steps || []).some((r) => r.seat === seat && r.kind === 'message' && r.text === p.text && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent');
-    if (went) {
-      if ((ui.drafts[seat] || '').trim() === p.text) {
-        ui.drafts[seat] = '';
-      }
-      delete pend[seat];
-      save();
-    } else if (Date.now() - p.at > 10 * 60 * 1000) {
-      delete pend[seat];
-      save();
-    }
-  }
-}
 
 function draw() {
   app.appendChild(tabBar());
@@ -618,10 +600,9 @@ function rolePage(page, seat) {
   if (subs && r.subAgents.length) {
     page.appendChild(subs);
   }
-  page.appendChild(roleButtons(r, data.settings, false));
+  page.appendChild(compactSet(r, false));
   page.appendChild(h('div', { class: 'btns' },
-    btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery'),
-    !data.settings.safeReset ? btn('Safe reset settings', () => post({ type: 'openSettings', key: 'atrio.experimental.safeReset' }), 'mini') : null));
+    btn('Choose its terminal', () => post({ type: 'chooseWindow', seat: r.seat }), 'mini', 'Bind a VS Code terminal to this window for typed delivery')));
 
   const steps = data.steps.filter((x) => x.seat === r.seat);
   if (steps.length) {
@@ -643,19 +624,6 @@ function rolePage(page, seat) {
     msgs.appendChild(h('div', { class: 'msg ' + m.who }, h('div', { class: 'who' }, (m.who === 'user' ? 'Typed into the window' : r.label) + (m.at ? ' \u00b7 ' + clock(m.at) : '')), h('div', { class: 'wrap' }, m.text)));
   }
   left.appendChild(msgs);
-  const ta = h('textarea', { 'data-key': 'draft-' + r.seat, placeholder: 'A message to the ' + r.label + ' window. Nothing goes until you choose how, and you press Enter in the window.', 'aria-label': 'Message to the ' + r.label, oninput: (e) => { ui.drafts[r.seat] = e.target.value; save(); } });
-  ta.value = ui.drafts[r.seat] || '';
-  // A role with no window on this machine cannot take a message: no box, one sentence saying why.
-  left.appendChild(!r.session ? h('p', { class: 'note no-compose' }, 'No seat file on this machine names a window for the ' + r.label + ', so there is nowhere to send a message from here.') : h('div', { class: 'compose' }, ta,
-    btn('Send...', () => {
-      const text = ta.value.trim();
-      if (text) {
-        post({ type: 'message', seat: r.seat, text });
-        ui.pending = ui.pending || {};
-        ui.pending[r.seat] = { text, at: Date.now() };
-        save();
-      }
-    }, 'primary', 'Shows the text and asks how to deliver it', !r.session)));
   cols.appendChild(left);
 
   const right = h('div', {});
