@@ -10,7 +10,7 @@ import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
-import { namedSessions, plainTlUnsure, readSeats, Seat } from './seats';
+import { namedSessions, plainTlUnsure, readSeats, Seat, unreadableSeat } from './seats';
 import { readSubProjects, transcriptActivity } from './subprojects';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
@@ -198,10 +198,11 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     };
     role.state = await readStateFile(opts.root, seat);
     let sessionId = role.sessionId;
-    // The newest window of the command, never one a seat file names; none for the plain Team Lead where it could be another's.
-    role.noWindow = seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
+    // The newest window of the command, never one a seat file or its own state gives to another seat; none for the plain
+    // Team Lead where it could be another's.
+    role.noWindow = s?.problem ? unreadableSeat(s) : seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
     if (!sessionId && !s && !role.noWindow) {
-      const g = await newestForRole(opts.machine.gaugeDir, skill, namedSessions(seats));
+      const g = await newestForRole(opts.machine.gaugeDir, skill, seat, namedSessions(seats));
       if (g) {
         sessionId = g.sessionId;
         role.sessionId = sessionId;

@@ -150,7 +150,8 @@ of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); t
 Where the board has a "Sub-projects" table, the panel also reads in the folder beside the project's own that a row
 names, only in a trusted folder with `atrio.readTranscripts` on: its `board/state/tl.md`, its `.claude/agents`
 definitions and Claude Code's transcripts of the sessions that ran there; it reads no other file of it, follows no link
-out of it, and keeps no more of those windows' messages than each one's latest line.
+out of it. Of those windows' text it keeps each one's latest line, and the title and latest step of each of its
+sub-agents.
 
 ## compact-roleopt: the three steps
 

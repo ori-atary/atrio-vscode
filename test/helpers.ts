@@ -192,10 +192,10 @@ export function makeMachine(opts: MachineOptions = {}): string {
 /** A second Team Lead window, a made-up one: the same command as the plain Team Lead, and the newest gauge state. */
 export const OTHER = '44444444-aaaa-4bbb-8ccc-000000000004';
 
-export function secondTl(machine: string): void {
+export function secondTl(machine: string, seat = 'tl-backend'): void {
   const dir = path.join(machine, 'roleopt-state');
   const first = JSON.parse(fs.readFileSync(path.join(dir, `${SID.tl}.json`), 'utf8'));
-  fs.writeFileSync(path.join(dir, `${OTHER}.json`), JSON.stringify({ ...first, seat: 'tl-backend', pct: 31, fired: [] }));
+  fs.writeFileSync(path.join(dir, `${OTHER}.json`), JSON.stringify({ ...first, seat, pct: 31, fired: [] }));
   // Older than the second window's, whatever the file system's clock made of writes so close together.
   const before = new Date(Date.now() - 60_000);
   for (const id of Object.values(SID)) {

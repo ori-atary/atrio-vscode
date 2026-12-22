@@ -113,3 +113,18 @@ The review passed the reader with minors. It lands on top of part D (`design/0.6
 
 Tests: each change; and the five gaps the review found: another folder's active session, the early stop, the five-session
 limit, cutting the known folders, a partial first line.
+
+## For part B, from the review of `082a5a4`
+
+First, in the reader, before a screen shows it:
+
+- A Team Lead that waits on a working sub-agent keeps its own latest line; "another window is active" stands beside it.
+- A test that only a **later** session raises that doubt: add an older one to the case of a window alone.
+- Two windows started with the same command: say so, in place of "not known whose".
+- A row counts as seen only once its window is found; the project's own folder is compared by its real path.
+
+Filed: the scheme-limit test needs a longer word to prove anything; small dead code in `subprojects.ts`.
+
+**Speed, not this reader's:** a whole reading can take over 15 s after a branch moves, because `isReport` in
+`src/data/activity.ts` runs one `git show` for each commit of a lane file, one after another. One call for all of them would
+do. It is a lane of its own.
