@@ -5,17 +5,17 @@ paths. In git since 2026-12-22, on the CEO's yes.
 
 ## Work in flight
 
-- **Brief `atrio-20261222-4`.** Last ruling: cto/10 (ack owed with the next message). The overrun and item 144 are accepted;
-  part D moved to the brief for A and B (23M / 35M together, waiting for the CEO's grant). Ceiling 129M, no new lane here.
-  Left: the CEO's yes for 0.5.0 and for the CEO page's push, its public check, the merge, the closing report.
-- **The CEO page (item 146, PR 13 and our fix round):** passed review at `cc2d0f4`. The CEO said yes on 2026-12-22: push it to
-  PR 13, and merge to main once its public checks are green. It ships in the version after 0.5.0.
+- **Brief `atrio-20261222-13`** (several Team Leads; 23M / 35M; last ruling cto/2). Order D, A, B. A lane past its buffered size
+  stops and tells the CTO before its next round.
+  - **D**, a Team Lead's window is never shown as another's: branch `design/0.6.0-named-seats`, head `d57705e`, in review.
+  - **A**, the built reader on `design/0.5.0-tls`: in review; it merges after D (both change `src/data/snapshot.ts`).
+  - **B**, the screens: after A. Sizes at the end of `docs/plans/2026-12-22-several-team-leads.md` on that branch.
+- **Brief `atrio-20261222-4`:** all merged; the closing report goes to the CTO.
+- **The CEO page (item 146, PR 13): merged to main** on 2026-12-22 with its seven public checks green. It ships in the version
+  after 0.5.0. What is filed: the end of `docs/plans/2026-12-22-ceo-page-fix-round.md`.
 - **Item 144, the hand-over steps: merged to main** on 2026-12-22, after two passing reviews (`6c2ac72`, `75fe882`). What is
   filed is at the end of `docs/plans/2026-12-22-hand-over-steps.md`.
   - One live run by the CEO on a quiet role settles the "not yet proven by hand" label on step 3.
-- **Several Team Leads:** branch `design/0.5.0-tls`, pushed on the CEO's yes. Parts A, B and D (23M / 35M) wait for the CEO's
-  grant, as a brief of their own.
-
 ## Waiting on others
 
 - **PR 11** (Install ATRIO): failed at `dc9e407`; its author fixes it. It gets a release of its own, not in the next two.
@@ -24,7 +24,7 @@ paths. In git since 2026-12-22, on the CEO's yes.
 ## Released
 
 - **0.5.0** (the hand-over steps): main and tag `v0.5.0`, on the CEO's yes of 2026-12-22. The CEO attaches the `.vsix` to the
-  GitHub release (SHA-256 begins `94f002b8`): compare it once it is there. Read the public checks on the tagged commit.
+  GitHub release (SHA-256 begins `94f002b8`): compare it once it is there. Its seven public checks are green.
 - **0.4.1:** tag `v0.4.1` at `76e9819`, a pre-release on GitHub with the `.vsix`, compared and identical.
 
 ## Open checklist
