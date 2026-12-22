@@ -330,6 +330,22 @@ export function agentKind(type: string | undefined): SubAgentKind {
   return 'other';
 }
 
+// A title that says the sub-agent reviews: it opens with "Review" (or "Fresh review", "Delta re-review", ...) or ends
+// as one ("Item 12 delta review", "review of the fix"). One that opens with a doing word ("Fix after review") does not.
+const DOES = /^(?:fix|address|apply|answer|build|write|add|implement|update|record|merge|prepare|act|respond)\b/i;
+const REVIEWS = /^(?:(?:fresh|delta|second|final|independent)\s+)*(?:re-?)?review(?:er)?\b(?!\s+(?:fix|findings|comments|feedback|notes|page))|\b(?:re-?)?review(?:er)?(?:\s+(?:of|at)\b.*|(?:\s+round)?\s+\d+)?$/i;
+/** Agent types that say nothing of what the sub-agent is for. */
+const GENERAL = new Set(['', 'general-purpose', 'claude', 'fork']);
+
+/** The kind by the agent's type; where the type says nothing, a reviewer by its title, which is then inferred. */
+export function kindOf(type: string | undefined, title: string): { kind: SubAgentKind; kindFrom?: 'title' } {
+  const kind = agentKind(type);
+  if (kind === 'other' && GENERAL.has((type ?? '').toLowerCase()) && !DOES.test(title) && REVIEWS.test(title)) {
+    return { kind: 'reviewer', kindFrom: 'title' };
+  }
+  return { kind };
+}
+
 interface SubFile {
   file: string;
   mtimeMs: number;
@@ -532,7 +548,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     const title = (str(u.input.description) ?? '').trim() || 'No title in the record';
     const sub: SubAgent = {
       id: u.id,
-      kind: agentKind(type),
+      ...kindOf(type, title),
       title,
       agentType: type,
       startedAt: u.at ?? f?.firstAt,
@@ -562,7 +578,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     const title = (f.description ?? '').trim() || 'No title in the record';
     const sub: SubAgent = {
       id: f.toolUseId,
-      kind: agentKind(f.agentType),
+      ...kindOf(f.agentType, title),
       title,
       agentType: f.agentType,
       startedAt: f.firstAt,
@@ -654,7 +670,7 @@ function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>,
     out.push({
       id: f.toolUseId ?? f.agentId ?? path.basename(f.file),
       agentId: f.agentId,
-      kind: agentKind(type),
+      ...kindOf(type, title),
       title,
       agentType: type,
       lane: laneFromTitle(title),

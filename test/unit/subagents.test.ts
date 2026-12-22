@@ -6,7 +6,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { briefFromPrompt, laneFromTitle, noFullPaths, parseSubTail, readCap, toolStep, usageTokens } from '../../src/data/subagents';
-import { MAX_ENDED, TAIL_BYTES, readTranscriptView, resetEndScans, scanEnds } from '../../src/data/transcripts';
+import { MAX_ENDED, TAIL_BYTES, readTranscriptView, resetEndScans, scanEnds, kindOf } from '../../src/data/transcripts';
 import { SubAgentCard, withLanes } from '../../src/views/viewModel';
 import { BoardCard } from '../../src/data/types';
 import { cleanup, tmp } from '../helpers';
@@ -245,5 +245,24 @@ suite('sub-agents', () => {
       assert.ok(!shown.includes(SECRET), 'no prompt text');
       assert.ok(!/someone|echo /.test(shown), 'no command and no full path');
     });
+  });
+});
+
+suite('sub-agents: a reviewer run as a general agent', () => {
+  test('its title says so, and the kind is marked as read from it', () => {
+    for (const title of ['Review lane E1', 'Fresh review of the fix round', 'Delta re-review', 'Item 12 delta review', 'Lane E1 review round 2']) {
+      for (const type of [undefined, 'general-purpose']) {
+        assert.deepStrictEqual(kindOf(type, title), { kind: 'reviewer', kindFrom: 'title' }, title);
+      }
+    }
+  });
+
+  test('a title that only mentions a review, or a type that says something, is left as it is', () => {
+    for (const title of ['Fix round after the review', 'Address the review', 'Review findings fix', 'Build the review page', 'Build the parser']) {
+      assert.deepStrictEqual(kindOf('general-purpose', title), { kind: 'other' }, title);
+    }
+    assert.deepStrictEqual(kindOf('Explore', 'Review the parser'), { kind: 'other' });
+    assert.deepStrictEqual(kindOf('sample-worker', 'Review the parser'), { kind: 'worker' });
+    assert.deepStrictEqual(kindOf('sample-reviewer', 'Look at it'), { kind: 'reviewer' });
   });
 });

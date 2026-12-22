@@ -3,6 +3,7 @@
 // is said about it is inferred and marked so. Nothing outside the project is read unless the caller allows it, and no
 // absolute path leaves this file in what it returns.
 
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -453,6 +454,25 @@ export interface SubProjectOptions {
   warnings?: string[];
 }
 
+/** The same row gives the same id at every reading; a row written twice gets a number after it. */
+function rowId(row: SubProjectRow, taken: Set<string>): string {
+  const base = `sub-${createHash('sha1').update(`${row.repository ?? ''}\n${row.command ?? ''}\n${row.name}`).digest('hex').slice(0, 10)}`;
+  let id = base;
+  for (let n = 2; taken.has(id); n++) {
+    id = `${base}-${n}`;
+  }
+  taken.add(id);
+  return id;
+}
+
+/**
+ * The rows that are a Team Lead of their own. A row that names the project's own folder is the project's own Team
+ * Lead, and one that repeats an earlier row is that row's: neither is counted a second time.
+ */
+export function teamRows(rows: SubProject[] | undefined): SubProject[] {
+  return (rows ?? []).filter((p) => p.folder !== 'the project\'s own folder' && p.sameAs === undefined);
+}
+
 /** The sub-projects of the board's table, each with what this machine shows of its Team Lead. */
 export async function readSubProjects(opts: SubProjectOptions): Promise<SubProject[]> {
   const text = await readText(path.join(opts.root, 'board', 'BOARD.md'));
@@ -460,7 +480,9 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
   const out: SubProject[] = [];
   // The folder and command of each row so far, with the name of the first row that gave them: one window, one row.
   const seen = new Map<string, string>();
+  const ids = new Set<string>();
   for (const row of rows) {
+    const id = rowId(row, ids);
     const key = row.repository && row.command ? `${fold(row.repository)} ${row.command}` : undefined;
     try {
       const read = await readOne(opts, row, key ? seen.get(key) : undefined);
@@ -468,20 +490,20 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
       if (key && read.window.found && !seen.has(key)) {
         seen.set(key, row.name);
       }
-      out.push(read);
+      out.push({ id, ...read });
     } catch (e) {
       const folders = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
       const why = 'This row could not be read.';
-      out.push(withoutPaths({ name: row.name, repository: row.repository, command: row.command, src: row.src, folder: 'not read' as const, window: { found: false, why }, status: why }, folders));
+      out.push(withoutPaths({ id, name: row.name, repository: row.repository, command: row.command, src: row.src, folder: 'not read' as const, window: { found: false, why }, status: why }, folders));
       opts.warnings?.push(withoutPaths(`The sub-project "${row.name}" could not be read: ${(e as Error).message}`, folders));
     }
   }
   return out;
 }
 
-async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: string): Promise<SubProject> {
+async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: string): Promise<Omit<SubProject, 'id'>> {
   const base = { name: row.name, repository: row.repository, command: row.command, src: row.src };
-  const none = (folder: SubProject['folder'], why: string): SubProject => withoutPaths({ ...base, folder, window: { found: false, why }, status: why }, [path.resolve(opts.root)]);
+  const none = (folder: SubProject['folder'], why: string): Omit<SubProject, 'id'> => withoutPaths({ ...base, folder, window: { found: false, why }, status: why }, [path.resolve(opts.root)]);
   if (!row.repository) {
     return none('no repository named', row.badRepository ? 'The table\'s repository is not a plain folder name.' : 'The table names no repository.');
   }
@@ -509,7 +531,7 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
       : none('not on this machine', 'There is no folder of this name beside the project on this machine.');
   }
   if (sameAs !== undefined) {
-    return none('found', `The same window as the row "${sameAs}": the same folder and command.`);
+    return { ...none('found', `The same window as the row "${sameAs}": the same folder and command.`), sameAs };
   }
 
   const state = (await liesInside(folder, path.join(folder, 'board', 'state', 'tl.md'))) ? await readStateFile(folder, 'tl') : undefined;

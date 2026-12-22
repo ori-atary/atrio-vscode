@@ -120,6 +120,8 @@ export interface SubAgentContext {
 export interface SubAgent {
   id: string;
   kind: SubAgentKind;
+  /** 'title': the agent type says nothing and the kind is read from the title, so the views say it is inferred. */
+  kindFrom?: 'title';
   /** The short description the Team Lead gave the call: the "what it is doing now" line. */
   title: string;
   agentType?: string;
@@ -153,6 +155,7 @@ export interface EndedSubAgent {
   id: string;
   agentId?: string;
   kind: SubAgentKind;
+  kindFrom?: 'title';
   title: string;
   agentType?: string;
   lane?: string;
@@ -278,6 +281,10 @@ export interface SubProjectWindow {
  * address, and encoded forms (%5C, Claude Code's folder names with "-").
  */
 export interface SubProject {
+  /** "sub-" and a mark of the row's repository, command and name: how a view names this row to the host. */
+  id: string;
+  /** The row has the same folder and command as this earlier row, whose window is then not read twice. */
+  sameAs?: string;
   name: string;
   /** The folder's name beside the project's own; absent when the row gives none that can be a folder's name. */
   repository?: string;
