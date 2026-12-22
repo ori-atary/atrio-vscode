@@ -299,6 +299,8 @@ export interface SubProject {
   /** One line: what it is doing, from its own records, or why there is nothing to say. */
   status: string;
   statusSrc?: Source;
+  /** Another window of the folder was written after the one matched: said in place of the status, or beside it. */
+  doubt?: string;
   /** The tokens its context holds, by its own last message; absent when not known. */
   context?: { tokens: number; at?: number };
   /** The window's sub-agents and counts; its messages are not kept. */

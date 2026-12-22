@@ -259,6 +259,8 @@ export interface Search {
    * written lately. Which of the two is the Team Lead's is then not known.
    */
   newer?: 'active' | 'written';
+  /** That later session was started with the same command. */
+  newerSame?: boolean;
 }
 
 /**
@@ -289,7 +291,7 @@ export async function searchWindows(claudeDir: string, folder: string, command: 
     }
   }
   const out: Search = { starts: 0, otherActive: false };
-  const here: { file: string; mtimeMs: number }[] = [];
+  const here: { file: string; mtimeMs: number; started: boolean }[] = [];
   // Last written first: a file last written before the best so far cannot hold a later command.
   for (const f of files.sort((a, b) => b.mtimeMs - a.mtimeMs)) {
     if (out.window && f.mtimeMs < out.window.startedAt) {
@@ -300,7 +302,7 @@ export async function searchWindows(claudeDir: string, folder: string, command: 
     const hits = head.commands.filter((c) => c.name === command && inFolder(c.cwd));
     const ranHere = hits.length > 0 || (!!head.cwd && inFolder(head.cwd));
     if (ranHere) {
-      here.push(f);
+      here.push({ file: f.file, mtimeMs: f.mtimeMs, started: hits.length > 0 });
     }
     if (!hits.length) {
       if (now - f.mtimeMs < QUIET_MINUTES * 60_000 && ranHere) {
@@ -316,8 +318,13 @@ export async function searchWindows(claudeDir: string, folder: string, command: 
   const chosen = out.window;
   if (chosen && now - chosen.writtenAt >= QUIET_MINUTES * 60_000) {
     // Sessions written after the chosen one are all read before the loop can stop.
-    const later = Math.max(0, ...here.filter((f) => f.file !== chosen.file && f.mtimeMs > chosen.writtenAt).map((f) => f.mtimeMs));
-    out.newer = later ? (now - later < QUIET_MINUTES * 60_000 ? 'active' : 'written') : undefined;
+    const active = (at: number) => now - at < QUIET_MINUTES * 60_000;
+    const later = here.filter((f) => f.file !== chosen.file && f.mtimeMs > chosen.writtenAt);
+    if (later.length) {
+      out.newer = later.some((f) => active(f.mtimeMs)) ? 'active' : 'written';
+      // Said of the same command only where such a window is as live as the word above says.
+      out.newerSame = later.some((f) => f.started && (out.newer === 'written' || active(f.mtimeMs)));
+    }
   }
   return out;
 }
@@ -455,12 +462,13 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
   const seen = new Map<string, string>();
   for (const row of rows) {
     const key = row.repository && row.command ? `${fold(row.repository)} ${row.command}` : undefined;
-    const sameAs = key ? seen.get(key) : undefined;
-    if (key && sameAs === undefined) {
-      seen.set(key, row.name);
-    }
     try {
-      out.push(await readOne(opts, row, sameAs));
+      const read = await readOne(opts, row, key ? seen.get(key) : undefined);
+      // Seen only once its window is found: until then a later row with the same folder and command is read by itself.
+      if (key && read.window.found && !seen.has(key)) {
+        seen.set(key, row.name);
+      }
+      out.push(read);
     } catch (e) {
       const folders = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
       const why = 'This row could not be read.';
@@ -477,11 +485,18 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
   if (!row.repository) {
     return none('no repository named', row.badRepository ? 'The table\'s repository is not a plain folder name.' : 'The table names no repository.');
   }
+  const own = () => none('the project\'s own folder', 'The row names the project\'s own folder, whose windows are the project\'s roles, so it is not read as a sub-project.');
   if (fold(row.repository) === fold(path.basename(path.resolve(opts.root)))) {
-    return none('the project\'s own folder', 'The row names the project\'s own folder, whose windows are the project\'s roles, so it is not read as a sub-project.');
+    return own();
   }
   if (!opts.trusted || !opts.readTranscripts) {
     return none('not read', !opts.trusted ? 'This folder is not trusted, so nothing outside the project is read.' : 'Reading transcripts is off, so nothing outside the project is read.');
+  }
+  // The project's folder may have been opened through a link, under another name: compared by where both lead.
+  const real = (f: string) => fs.promises.realpath(f).then(fold, () => undefined);
+  const ownReal = await real(path.resolve(opts.root));
+  if (ownReal !== undefined && ownReal === (await real(path.join(path.dirname(path.resolve(opts.root)), row.repository)))) {
+    return own();
   }
   const folder = await siblingFolder(opts.root, row.repository);
   if (folder === 'link') {
@@ -525,13 +540,17 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
   const latest = last ? { status: firstSentence(last.text, 140), statusSrc: { file: 'transcript (this machine)' } as Source } : fromState;
   const activity = transcriptActivity(transcript, opts.now, opts.workingSeconds ?? 90);
   const lastWrite = transcript.lastActivity;
-  // An older window is not passed off as the live one: its latest line gives way to the warning.
-  const doubt =
-    search?.newer === 'active'
-      ? 'Another window is active in this folder, and it is not known whose.'
-      : search?.newer === 'written'
-        ? 'Another window of this folder was written after this one, and it is not known whose.'
-        : undefined;
+  // An older window is not passed off as the live one: its latest line gives way to the warning. One that waits on a
+  // working sub-agent is at work, so it keeps its line and the warning stands beside it.
+  const newer = search?.newer;
+  const doubt = !newer
+    ? undefined
+    : search?.newerSame
+      ? `Another window of this folder, started with the same command, ${newer === 'active' ? 'is active' : 'was written after this one'}, and which of the two is the Team Lead's is not known.`
+      : newer === 'active'
+        ? 'Another window is active in this folder, and it is not known whose.'
+        : 'Another window of this folder was written after this one, and it is not known whose.';
+  const replaced = doubt !== undefined && activity !== 'supervising';
   return withoutPaths(
     {
       ...base,
@@ -545,8 +564,9 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
       },
       activity,
       activityNote: activity === 'idle' && lastWrite && opts.now - lastWrite >= QUIET_MINUTES * 60_000 ? `last seen ${agoText(lastWrite, opts.now)}` : undefined,
-      status: doubt ?? latest?.status ?? 'No record of its current work.',
-      statusSrc: doubt ? undefined : latest?.statusSrc,
+      status: replaced ? doubt : latest?.status ?? 'No record of its current work.',
+      statusSrc: replaced ? undefined : latest?.statusSrc,
+      doubt,
       context: await readContext(window.file),
       // The snapshot is also the extension's API: the window's messages do not go into it.
       transcript: { ...transcript, messages: [] },

@@ -287,8 +287,10 @@ suite('sub-projects: the rows as read', () => {
     const f = sibling('sample-tool');
     board(['sample-tool', '/a-tl']);
     writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(180)], 180);
+    // A session written before the window chosen raises no doubt: only a later one does.
+    writeSession(dir, f, 'dddddddd-4', [commandLine(f, '/clear', 500)], 450);
     const alone = (await read())[0];
-    assert.deepStrictEqual([alone.status, alone.window.why.includes('not known whose')], ['Reviewing.', false]);
+    assert.deepStrictEqual([alone.status, alone.doubt, alone.window.why.includes('not known whose')], ['Reviewing.', undefined, false]);
     assert.match(alone.window.why, /in which \/a-tl was found, the one where it is latest\.$/);
     // Another folder's session that shares the slug is not this folder's.
     writeSession(dir, f, 'cccccccc-3', [commandLine(f.replace(/sample-tool$/, 'sample_tool'), '/other', 5)], 5);
@@ -305,6 +307,52 @@ suite('sub-projects: the rows as read', () => {
     // A window written a moment ago is not doubted for another written after it.
     writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(10)], 10);
     assert.strictEqual((await read())[0].status, 'Reviewing.');
+  });
+
+  test('a window that waits on a working sub-agent keeps its line, with the other window beside it', async () => {
+    const f = sibling('sample-tool');
+    board(['sample-tool', '/a-tl']);
+    const file = writeSession(dir, f, 'aaaaaaaa-1', [
+      commandLine(f, '/a-tl', 400),
+      say(180, 5, [{ type: 'text', text: 'Waiting on the build.' }, { type: 'tool_use', id: 't1', name: 'Agent', input: { description: 'Build', prompt: 'p' } }]),
+    ], 180);
+    const subs = path.join(file.slice(0, -'.jsonl'.length), 'subagents');
+    fs.mkdirSync(subs, { recursive: true });
+    fs.writeFileSync(path.join(subs, 'agent-x.jsonl'), say(1) + '\n');
+    fs.writeFileSync(path.join(subs, 'agent-x.meta.json'), JSON.stringify({ toolUseId: 't1' }));
+    fs.utimesSync(path.join(subs, 'agent-x.jsonl'), new Date(NOW - 60_000), new Date(NOW - 60_000));
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/clear', 100)], 2);
+    const [p] = await read();
+    assert.deepStrictEqual(
+      [p.activity, p.status, p.doubt],
+      ['supervising', 'Waiting on the build.', 'Another window is active in this folder, and it is not known whose.'],
+    );
+  });
+
+  test('two windows started with the same command are said to be', async () => {
+    const f = sibling('sample-tool');
+    board(['sample-tool', '/a-tl']);
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 400), say(180)], 180);
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/a-tl', 500), say(2)], 2);
+    const [p] = await read();
+    assert.deepStrictEqual([p.window.sessionId, p.status], ['aaaaaaaa-1', 'Another window of this folder, started with the same command, is active, and which of the two is the Team Lead\'s is not known.']);
+    writeSession(dir, f, 'bbbbbbbb-2', [commandLine(f, '/a-tl', 500), say(100)], 100);
+    assert.match((await read())[0].status, /started with the same command, was written after this one/);
+  });
+
+  test('a row is seen only once its window is found', async () => {
+    sibling('sample-tool');
+    board(['sample-tool', '/a-tl'], ['sample-tool', '/a-tl']);
+    const [first, again] = await read();
+    assert.deepStrictEqual([first.window.found, again.window.found], [false, false]);
+    assert.doesNotMatch(again.status, /same window/);
+  });
+
+  test('the project\'s own folder is known by its real path, not only its name', async () => {
+    fs.symlinkSync(root, path.join(parent, 'sample-alias'), 'junction');
+    board(['sample-hub', '/a-tl']);
+    const [p] = await readSubProjects({ root: path.join(parent, 'sample-alias'), claudeDir: dir, now: NOW, trusted: true, readTranscripts: true });
+    assert.strictEqual(p.folder, 'the project\'s own folder');
   });
 
   test('the window\'s messages are not kept, only its latest line', async () => {
