@@ -410,7 +410,7 @@ suite('webview pages', () => {
     assert.deepStrictEqual(p.errors, []);
     assert.ok(p.text().includes('Does the panel change my project?'));
     assert.ok(!/cross-platform|secure|sandbox/i.test(p.text()), 'inside the public-claims rules');
-    // The platform line says what the README's Install section says.
+    // The platform line says what the README's Known limits section says.
     const readme = fs.readFileSync(path.join(EXT, 'README.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(readme, /CI runs the full suite on Windows, Linux and macOS in a real VS Code/);
     assert.match(p.text(), /CI runs the panel's full suite on Windows, Linux and macOS in a real VS Code/);
