@@ -257,6 +257,10 @@ function pastLine(r) {
 }
 
 function pctText(r) {
+  // A sub-project's Team Lead has no gauge: its context in tokens, by its own transcript, or nothing.
+  if (r.sub) {
+    return r.readingText || '';
+  }
   if (!r.session) {
     return '';
   }
@@ -273,7 +277,7 @@ function readingShort(r) {
 
 /** The percentage, with tokens in use and the lines on hover. */
 function pctSpan(r) {
-  return h('span', { class: 'pct ' + pctClass(r), title: r.session ? gaugeTitle(r) : null }, pctText(r));
+  return h('span', { class: 'pct ' + pctClass(r), title: r.session && !r.sub ? gaugeTitle(r) : null }, pctText(r));
 }
 
 const STEP_NAMES = { prepare: 'Prepare to reset', save: 'Save before reset', compact: 'Compact' };
@@ -340,10 +344,53 @@ function subAgentLine(r) {
   const o = r.subAgents.length - w - v - hp;
   const parts = [];
   if (w) parts.push(w + ' worker' + (w > 1 ? 's' : ''));
-  if (v) parts.push(v + ' reviewer' + (v > 1 ? 's' : ''));
+  if (v) parts.push(v + ' reviewer' + (v > 1 ? 's' : '') + inferredCount(r.subAgents, v));
   if (hp) parts.push(hp + ' helper' + (hp > 1 ? 's' : ''));
   if (o) parts.push(o + ' other');
   return parts.join(', ') + ' running';
+}
+
+/** " (inferred)" where each of the `of` counted was read from a title, " (1 inferred)" where only some were. */
+function inferredCount(subs, of) {
+  const n = subs.filter((a) => a.kindFrom).length;
+  return !n ? '' : n === of ? ' (inferred)' : ' (' + n + ' inferred)';
+}
+
+/** The kind in words, for a label that carries no tag. */
+function kindSaid(a) {
+  return a.kind + (a.kindFrom ? ' (inferred)' : '');
+}
+
+/** A role by its seat, or a sub-project's Team Lead by its id. */
+function findRole(d, seat) {
+  return d.roles.find((x) => x.seat === seat) || (d.teamLeads || []).find((x) => x.seat === seat);
+}
+
+const KIND_FROM = 'inferred: its agent type says nothing, and its title says it reviews';
+
+/** Said beside a kind that was read from the title. */
+function kindMark(a) {
+  return a.kindFrom ? h('span', { class: 'tag src', title: KIND_FROM }, 'inferred') : null;
+}
+
+const NO_GAUGE = 'no gauge in this window';
+const NO_STEPS = 'A sub-project\'s Team Lead has no gauge: the panel offers it no hand-over steps and prepares no text for it';
+const LEAD_LIMIT = NO_STEPS + ', and its window is inferred.';
+
+/** Where a sub-project's status line comes from: a record that opens, or the transcript, said in words. */
+function leadSource(r) {
+  if (!r.statusSrc) {
+    return null;
+  }
+  return /^transcript/.test(r.statusSrc.file) ? h('span', { class: 'muted small' }, '(from its transcript on this machine)') : srcLink(r.statusSrc, 'source');
+}
+
+/** "no gauge in this window", with the window marked inferred; how it was matched is on hover. */
+function leadWindow(r) {
+  if (!r.sub.windowFound) {
+    return null;
+  }
+  return h('span', { title: LEAD_LIMIT }, NO_GAUGE, ' \u00b7 window ', h('span', { class: 'tag src', title: r.sub.why }, 'inferred'));
 }
 
 /** Opens a role's tab on its Sub-agents section. */
@@ -363,11 +410,11 @@ function subAgentList(r) {
   }
   return h('ul', { class: 'subs' }, r.subAgents.map((a) => {
     const step = a.step ? stepText(a.step) : '';
-    const say = a.kind + (a.lane ? ', lane ' + a.lane : '') + ': ' + a.title + (step ? '. Latest step: ' + step : '');
+    const say = kindSaid(a) + (a.lane ? ', lane ' + a.lane : '') + ': ' + a.title + (step ? '. Latest step: ' + step : '');
     const open = a.transcript ? pressable(() => openSubTranscript(r, a), 'Open the transcript of the ' + say) : {};
     return h('li', { class: 'subrow', title: say + (a.transcript ? '\nOpens its transcript, read-only' : '') },
       h('div', Object.assign({ class: 'subrow-main' }, open),
-        h('span', { class: 'tag ' + a.kind }, a.kind), ' ',
+        h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
         a.lane ? h('b', { class: 'sublane' }, a.lane) : h('span', { class: 'ellipsis' }, a.title),
         step ? h('span', { class: 'muted ellipsis substep' }, ' \u00b7 ' + step) : null),
       a.boardKey ? h('button', { class: 'link small', title: 'Open lane ' + a.lane + ' on the Board', 'aria-label': 'Open lane ' + a.lane + ' on the Board', onclick: (e) => { e.stopPropagation(); post({ type: 'openTab', tab: 'board', focus: a.boardKey }); } }, 'board') : null);
@@ -427,11 +474,11 @@ function subAgentCard(r, a, now) {
   rows.push(k('Latest step'), a.step
     ? h('span', { class: 'wrap' }, a.step.at ? h('span', { class: 'muted' }, clock(a.step.at) + ' \u00b7 ') : null, a.step.tool ? h('span', { class: 'mono' }, a.step.tool) : null, a.step.tool && a.step.text ? ': ' : null, a.step.text || '')
     : h('span', { class: 'muted' }, a.transcript ? 'none in its transcript yet' : 'its transcript is not on this machine'));
-  rows.push(k('Context'), contextPart(a));
-  const say = a.kind + ': ' + a.title;
+  rows.push(k('Context'), contextPart(a, !!r.sub));
+  const say = kindSaid(a) + ': ' + a.title;
   return h('article', { class: 'card subcard', 'aria-label': say },
     h('div', { class: 'subhead' },
-      h('span', { class: 'tag ' + a.kind }, a.kind), ' ',
+      h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
       h('span', { class: 'subtitle' }, a.title),
       a.background ? h('span', { class: 'muted small' }, ' (background)') : null),
     h('div', { class: 'kv' }, rows),
@@ -441,7 +488,10 @@ function subAgentCard(r, a, now) {
 }
 
 /** The context in use against the cap its definition declares; tokens only, said so, when none is declared. */
-function contextPart(a) {
+function contextPart(a, sibling) {
+  // A sub-project's definitions lie in its repository: a link would open this project's file of that name, so the
+  // file is named in words.
+  const named = (src, label) => (sibling ? label + ' in its repository' : srcLink(src, label));
   const c = a.context;
   if (!c) {
     return h('span', { class: 'muted' }, a.transcript ? 'no usage in its transcript yet' : 'not known without its transcript');
@@ -449,8 +499,8 @@ function contextPart(a) {
   if (!c.cap) {
     const def = c.capSrc ? c.capSrc.file : '.claude/agents/' + (a.agentType || '<type>') + '.md';
     return h('span', {}, grouped(c.tokens) + ' tokens',
-      h('span', { class: 'muted' }, '; no cap is declared (' + (c.capSrc ? 'no autoCompactWindow in ' + def : 'no definition ' + def + ' in the project') + ')'),
-      c.capSrc ? [' ', srcLink(c.capSrc, 'definition')] : null);
+      h('span', { class: 'muted' }, '; no cap is declared (' + (c.capSrc ? 'no autoCompactWindow in ' + def + (sibling ? ' in its repository' : '') : 'no definition ' + def + (sibling ? ' in its repository' : ' in the project')) + ')'),
+      c.capSrc && !sibling ? [' ', srcLink(c.capSrc, 'definition')] : null);
   }
   // Tokens against the cap, no percent: the project declares no lines on this bar, so it has one neutral fill.
   const fill = Math.min(100, Math.round((c.tokens / c.cap) * 1000) / 10);
@@ -459,7 +509,7 @@ function contextPart(a) {
     h('span', {}, said),
     h('div', { class: 'gauge subgauge', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(c.cap), 'aria-valuenow': String(c.tokens), 'aria-valuetext': said + ' of its backstop', title: said + ' of the backstop its definition declares (autoCompactWindow)' },
       h('div', { class: 'fill', style: { width: fill + '%' } })),
-    h('span', { class: 'note' }, 'Backstop from ', srcLink(c.capSrc, c.capSrc.file.split('/').pop() + (c.capSrc.line ? ':' + c.capSrc.line : ''))));
+    h('span', { class: 'note' }, 'Backstop from ', named(c.capSrc, c.capSrc.file.split('/').pop() + (c.capSrc.line ? ':' + c.capSrc.line : ''))));
 }
 
 const HOW_WORDS = {
@@ -498,10 +548,10 @@ function subAgentSection(r, now, store) {
       sec.appendChild(h('ul', { class: 'plain small ended' }, ended.map((a) => {
         const how = HOW_WORDS[a.how] || [a.how, ''];
         return h('li', {},
-          h('span', { class: 'tag ' + a.kind }, a.kind), ' ', a.title,
+          h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ', a.title,
           a.lane ? h('span', { class: 'muted' }, ' \u00b7 lane ' + a.lane, h('span', { class: 'tag src', title: LANE_FROM[a.laneFrom] || 'inferred' }, 'inferred')) : null,
           ' \u00b7 ', h('span', { class: 'how how-' + a.how, title: how[1] }, how[0]), a.at ? ' at ' + clock(a.at) : '',
-          a.transcript ? [' ', h('button', { class: 'link small', 'aria-label': 'Open the transcript of the ' + a.kind + ' ' + a.title, onclick: () => openSubTranscript(r, a) }, 'transcript')] : null);
+          a.transcript ? [' ', h('button', { class: 'link small', 'aria-label': 'Open the transcript of the ' + kindSaid(a) + ' ' + a.title, onclick: () => openSubTranscript(r, a) }, 'transcript')] : null);
       })));
     }
   }

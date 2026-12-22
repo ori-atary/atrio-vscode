@@ -4,6 +4,7 @@
 // its first lines. A command or a full path never leaves this file: a tool call is said by its own short description,
 // a file by its base name.
 
+import * as fs from 'fs';
 import * as path from 'path';
 import { isRecord, num, readTail, readText, str } from './fsutil';
 import { Source, SubAgentStep } from './types';
@@ -26,6 +27,16 @@ export function briefFromPrompt(prompt: string | undefined): string | undefined 
     .join('\n')
     .slice(0, 600);
   return /(?<![\w-])([a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*-\d{8}-\d{1,3})(?![\d])/.exec(head)?.[1];
+}
+
+/** Whether a file, every link followed, lies inside a folder, every link followed. False when either is missing. */
+export async function liesInside(folder: string, file: string): Promise<boolean> {
+  try {
+    const rel = path.relative(await fs.promises.realpath(folder), await fs.promises.realpath(file));
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  } catch {
+    return false;
+  }
 }
 
 /** A path's last part, for either slash. */
@@ -233,12 +244,17 @@ export async function readSubDetail(file: string): Promise<SubDetail> {
  * <project>/.claude/agents/<type>.md (ATRIO calls it the backstop). Undefined cap when the file or the key is missing;
  * a cap is never guessed.
  */
-export async function readCap(root: string, agentType: string | undefined): Promise<{ cap?: number; src?: Source }> {
+export async function readCap(root: string, agentType: string | undefined, insideOnly = false): Promise<{ cap?: number; src?: Source }> {
   if (!agentType || !/^[A-Za-z0-9_.-]{1,64}$/.test(agentType) || agentType.startsWith('.')) {
     return {};
   }
   const rel = `.claude/agents/${agentType}.md`;
-  const text = await readText(path.join(root, '.claude', 'agents', `${agentType}.md`), 64 * 1024);
+  const file = path.join(root, '.claude', 'agents', `${agentType}.md`);
+  // In a folder outside the project, a link that leads out of it is not followed.
+  if (insideOnly && !(await liesInside(root, file))) {
+    return {};
+  }
+  const text = await readText(file, 64 * 1024);
   if (text === null) {
     return {};
   }

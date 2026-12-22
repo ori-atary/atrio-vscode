@@ -10,7 +10,8 @@ import { mergeInFlight, stateCommit, worktrees } from './git';
 import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
-import { readSeats, Seat } from './seats';
+import { namedSessions, plainTlUnsure, readSeats, Seat, unreadableSeat } from './seats';
+import { readSubProjects, transcriptActivity } from './subprojects';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
 import { findTranscript, readTranscriptView } from './transcripts';
@@ -47,6 +48,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const briefs = await safe(() => readBriefs(opts.root), [], warnings, 'briefs');
   const backlog = await safe(() => readBacklog(opts.root), { items: [], total: 0 }, warnings, 'backlog');
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
+  const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now, warnings }), [], warnings, 'sub-projects');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows), [], warnings, 'needs');
   const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');
@@ -132,6 +134,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     },
     trusted: opts.trusted,
     roles,
+    subprojects,
     needs,
     keepsList,
     glossary,
@@ -195,8 +198,11 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     };
     role.state = await readStateFile(opts.root, seat);
     let sessionId = role.sessionId;
-    if (!sessionId && !s) {
-      const g = await newestForRole(opts.machine.gaugeDir, skill);
+    // The newest window of the command, never one a seat file or its own state gives to another seat; none for the plain
+    // Team Lead where it could be another's.
+    role.noWindow = s?.problem ? unreadableSeat(s) : seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
+    if (!sessionId && !s && !role.noWindow) {
+      const g = await newestForRole(opts.machine.gaugeDir, skill, seat, namedSessions(seats));
       if (g) {
         sessionId = g.sessionId;
         role.sessionId = sessionId;
@@ -224,7 +230,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
     const a = activityOf(role, now, opts.workingSeconds ?? WORKING_SECONDS);
     role.activity = a.activity;
     role.gaugeNote = a.note;
-    role.status = a.status;
+    role.status = role.noWindow ?? a.status;
     role.statusSrc = a.src ?? role.statusSrc;
     out.push(role);
   }
@@ -277,14 +283,7 @@ export function activityOf(role: RoleView, now: number, workingSeconds: number):
     return { activity: 'no reading', status: r.status, src: r.src };
   }
   const r = fromRecord();
-  if (writingNow(t, now, workingSeconds)) {
-    return { activity: 'working', status: r.status, src: r.src };
-  }
-  // The window is quiet but has sub-agents not yet finished: it is waiting on its own workers, not idle.
-  if (t?.found && t.subAgents.length > 0) {
-    return { activity: 'supervising', status: r.status, src: r.src };
-  }
-  return { activity: 'idle', status: r.status, src: r.src };
+  return { activity: transcriptActivity(t, now, workingSeconds), status: r.status, src: r.src };
 }
 
 export type Activity = { activity: RoleActivity; status: string; src?: RoleView['statusSrc']; note?: string };
@@ -313,13 +312,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
   const active = writingNow(t, now, workingSeconds);
   const byTranscript = (note?: string): Activity => {
     const r = fromRecord();
-    if (active) {
-      return { activity: 'working', status: r.status, src: r.src, note };
-    }
-    if (t?.found && t.subAgents.length > 0) {
-      return { activity: 'supervising', status: r.status, src: r.src, note };
-    }
-    return { activity: 'idle', status: r.status, src: r.src, note };
+    return { activity: transcriptActivity(t, now, workingSeconds), status: r.status, src: r.src, note };
   };
   switch (g.cycle) {
     case 'handed off': {

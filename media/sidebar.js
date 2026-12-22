@@ -63,6 +63,39 @@ function groupHead(title, shown, total) {
     total > shown ? h('button', { class: 'link small more', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, 'all on the CEO page') : null);
 }
 
+/** "1 worker running", "list", and the list when open: the same for a role and a sub-project's Team Lead. */
+function subsPart(r) {
+  const subs = subAgentLine(r);
+  const open = !!ui.open['role:' + r.seat];
+  return [
+    subs ? h('div', { class: 'small subs-line' },
+      h('button', { class: 'link', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': subs + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, subs),
+      ' ',
+      h('button', { class: 'link muted', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' the list of sub-agents here', onclick: () => toggle('role:' + r.seat) }, open ? 'hide list' : 'list')) : null,
+    open ? subAgentList(r) : null,
+  ];
+}
+
+/** What it is doing: the activity, which opens its sub-agents while it waits on them. */
+function activityPart(r) {
+  return subAgentLine(r) && /^(supervising|draining)/.test(activityWord(r))
+    ? h('button', { class: 'link sub-open', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': activityWord(r) + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, activityWord(r))
+    : h('span', { class: 'muted' }, activityWord(r));
+}
+
+/** A sub-project's Team Lead: no gauge bar and no steps. */
+function leadEntry(r) {
+  return h('div', { class: 'role sublead', title: r.label + ': ' + activityWord(r) + (r.status ? '. ' + r.status : '') + (r.model ? '\nModel: ' + r.model : '') },
+    h('div', { class: 'row' },
+      h('span', { class: 'dot ' + (ACTIVITY_CLASS[r.activity] || ''), title: activityWord(r) }),
+      h('button', { class: 'link grow ellipsis', title: 'Open the ' + r.label + ' page', onclick: () => post({ type: 'openTab', tab: 'role:' + r.seat }) }, r.label),
+      pctSpan(r)),
+    h('div', { class: 'small' }, activityPart(r), r.status ? ' \u00b7 ' : null, h('span', { class: 'wrap' }, r.status || ''), ' ', leadSource(r)),
+    r.sub.doubt && r.sub.doubt !== r.status ? h('div', { class: 'small muted wrap' }, r.sub.doubt) : null,
+    h('div', { class: 'small muted' }, leadWindow(r), r.sub.windowFound ? ' \u00b7 ' : null, srcLink(r.sub.rowSrc, 'its row on the board')),
+    subsPart(r));
+}
+
 function draw(d) {
   clear(app);
   // No button row here: the view's own title bar has Map, Timeline, Board, Refresh and Help, and names the project.
@@ -113,9 +146,19 @@ function draw(d) {
   if (!seated) {
     org.appendChild(h('p', { class: 'muted small' }, 'No seat file on this machine names a window, so the roles are only read here.'));
   }
-  for (const r of d.roles) {
-    const subs = subAgentLine(r);
-    const open = !!ui.open['role:' + r.seat];
+  // With more than one Team Lead they are grouped under their count; the CTO and the Architect show once, above.
+  const leads = d.teamLeads || [];
+  const teamCount = d.roles.filter((r) => r.kind === 'tl').length + leads.length;
+  let headed = teamCount < 2;
+  for (const r of d.roles.concat(leads)) {
+    if (!headed && r.kind === 'tl') {
+      org.appendChild(h('h3', { class: 'group' }, 'Team Leads (' + teamCount + ')'));
+      headed = true;
+    }
+    if (r.sub) {
+      org.appendChild(leadEntry(r));
+      continue;
+    }
     const near = !!r.session && (r.alarm || r.handedOff || (r.pct !== null && r.pct !== undefined && r.pct >= r.soonAt) || r.compact.steps.some((s) => s.state === 'done'));
     const showBtns = near || !!ui.open['btns:' + r.seat];
     // The model goes in the hover: it is how the role runs, not what it is doing.
@@ -128,17 +171,18 @@ function draw(d) {
       pastLine(r),
       r.session ? h('div', { class: 'small' },
         // "supervising 2 workers, 1 reviewer" opens the role's tab on its Sub-agents section.
-        subs && /^(supervising|draining)/.test(activityWord(r)) ? h('button', { class: 'link sub-open', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': activityWord(r) + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, activityWord(r))
-          : h('span', { class: 'muted' }, activityWord(r)), r.status ? ' \u00b7 ' : null,
+        activityPart(r), r.status ? ' \u00b7 ' : null,
         h('span', { class: 'wrap' }, r.status || '')) : null,
+      // A role with no window has no status line, so why it has none is said on a line of its own.
+      r.noWindow ? h('div', { class: 'small muted wrap' }, r.noWindow) : null,
       r.fault ? h('div', { class: 'note', style: { color: 'var(--bad)' } }, 'Gauge: ' + r.fault) : null,
-      subs ? h('div', { class: 'small subs-line' },
-        h('button', { class: 'link', title: 'Open the ' + r.label + '\'s sub-agents', 'aria-label': subs + '. Open the ' + r.label + '\'s sub-agents', onclick: () => openSubAgents(r) }, subs),
-        ' ',
-        h('button', { class: 'link muted', 'aria-expanded': String(open), 'aria-label': (open ? 'Hide' : 'Show') + ' the list of sub-agents here', onclick: () => toggle('role:' + r.seat) }, open ? 'hide list' : 'list')) : null,
-      open ? subAgentList(r) : null,
+      subsPart(r),
       !r.session ? null : showBtns ? compactSet(r, true) : null,
       r.session && !near ? h('div', { class: 'small' }, h('button', { class: 'link', 'data-key': 'set-' + r.seat, 'aria-expanded': String(showBtns), onclick: () => toggle('btns:' + r.seat) }, showBtns ? 'Hide compact-roleopt' : 'compact-roleopt')) : null));
+  }
+  // A row of the sub-projects' table that is no Team Lead of its own is not dropped without a word.
+  for (const n of d.teamNotes || []) {
+    org.appendChild(h('p', { class: 'muted small wrap' }, 'Sub-project "' + n.name + '": ' + n.why + ' ', srcLink(n.src, 'its row on the board')));
   }
   app.appendChild(org);
 

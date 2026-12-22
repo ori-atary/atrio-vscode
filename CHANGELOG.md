@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Several Team Leads, by name.** With more than one, the Organisation list groups them under **Team Leads (n)**, and
+  the status bar says how many are at work and of how many that is not known. A sub-project's Team Lead, from the board's "Sub-projects" table, has a card
+  and a tab of its own, with its sub-agents' transcripts and its state file. A sub-project's Team Lead has no gauge: the
+  panel offers it no hand-over steps and prepares no text for it, and its window is inferred. In a sibling folder it
+  reads only that state file, the agent definitions and the transcripts of the sessions that ran there, and only in a
+  trusted folder with `atrio.readTranscripts` on. The activity map has no new node.
+- **A general agent that reviews counts as a reviewer** when its title says so, marked *inferred*, on the
+  activity map too.
+- **Another window in a sub-project's folder** no longer replaces the line of a Team Lead that waits on a working
+  sub-agent. When the window shown has been quiet for 30 minutes and another, started with the same command, was
+  written to after it, the panel says so.
+- **One Team Lead's window is never shown as another's.** A role with no seat file takes the newest gauge state of its
+  command, but never a session a seat file names, as its holder or as replaced, nor one the gauge marks as another
+  seat's. With a named Team Lead's seat file, or a seat file that cannot be read, the plain Team Lead gets no window that
+  way, and its card says why.
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you; each
   decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
   type. Every line of "Next for the CEO" is shown whole, the plain steps first and those that open "Done:" after them,

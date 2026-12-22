@@ -4,10 +4,12 @@
 
 import * as vscode from 'vscode';
 import { PanelModel } from '../model';
-import { RoleView, Snapshot } from '../data/types';
+import { RoleView, Snapshot, SubProject } from '../data/types';
+import { teamRows } from '../data/subprojects';
+import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { readSettings } from '../settings';
 import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, pastSaid, shortTokens, groupedTokens, tokensText } from './gaugeLines';
-import { activityLabel } from './viewModel';
+import { activityLabel, leadCard } from './viewModel';
 
 export function roleText(r: RoleView, heavyWorkAt = 55): string {
   const short = r.kind === 'tl' ? (r.seat === 'tl' ? 'TL' : `TL ${r.seat.slice(3)}`) : r.label;
@@ -33,6 +35,48 @@ export function roleText(r: RoleView, heavyWorkAt = 55): string {
   return `${short} ${g.pct}%${mark}`;
 }
 
+/** Whether a seat's Team Lead is at work: past a gauge line it is, only while it writes or waits on a sub-agent. */
+function atWork(r: RoleView, now: number): boolean {
+  if (r.activity === 'past the short-step line' || r.activity === 'at the hand-over line') {
+    return writingNow(r.transcript, now, WORKING_SECONDS) || !!r.transcript?.subAgents.length;
+  }
+  return r.activity === 'working' || r.activity === 'supervising' || r.activity === 'draining';
+}
+
+/**
+ * Whether a seat's records cannot say if its Team Lead is at work: no window or reading, or no transcript read where
+ * the gauge alone does not tell (idle is then only the lack of one, and past a line says nothing of work).
+ */
+function notKnown(r: RoleView): boolean {
+  if (r.activity === 'no seat' || r.activity === 'no reading' || r.activity === 'gauge fault') {
+    return true;
+  }
+  return !r.transcript?.found && (r.activity === 'idle' || r.activity === 'past the short-step line' || r.activity === 'at the hand-over line');
+}
+
+/**
+ * "1 of 3 TLs at work, 1 not known", when there is more than one Team Lead; a sub-project's has no gauge, so no entry
+ * of its own. Not known: no window to read, or nothing read from it.
+ */
+function teamText(s: Snapshot): string | undefined {
+  const seats = s.roles.filter((r) => r.kind === 'tl');
+  const leads = teamRows(s.subprojects);
+  const all = seats.length + leads.length;
+  if (all < 2) {
+    return undefined;
+  }
+  const busy = seats.filter((r) => atWork(r, s.builtAt)).length + leads.filter((p) => p.activity === 'working' || p.activity === 'supervising').length;
+  const unread = seats.filter(notKnown).length + leads.filter((p) => !p.activity).length;
+  return `${busy} of ${all} TLs at work${unread ? `, ${unread} not known` : ''}`;
+}
+
+/** A sub-project's Team Lead in the tooltip. */
+function leadLine(p: SubProject): string {
+  const c = leadCard(p);
+  const tokens = c.readingText ? `, ${c.readingText}` : '';
+  return `- ${c.label}: ${c.activityLabel}${tokens}${p.window.found ? ', no gauge in this window (window inferred)' : ''}`;
+}
+
 /** The decisions said to wait: those on the board's own list. */
 function waiting(s: Snapshot): number {
   return s.needs.filter((n) => n.listed).length;
@@ -43,12 +87,16 @@ export function statusText(s: Snapshot, heavyWorkAt = 55): string {
   if (!s.ok) {
     return `${parts[0]} $(error)`;
   }
+  const team = teamText(s);
   if (!s.roles.some((r) => r.sessionId)) {
     // No seat file on this machine names a window: one item, in words, rather than a dash per role.
     const bell = waiting(s) ? `  |  $(bell) ${waiting(s)}` : '';
-    return `${parts[0]} · no seats on this machine${bell}`;
+    return `${parts[0]} · no seats on this machine${team ? `  |  ${team}` : ''}${bell}`;
   }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
+  if (team) {
+    parts.push(team);
+  }
   if (waiting(s)) {
     parts.push(`$(bell) ${waiting(s)}`);
   }
@@ -98,6 +146,11 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
     const tokens = g ? tokensText(g.pct, g.usedTokens, g.capacity?.window) : undefined;
     const past = g ? pastSaid(crossed(g.pct, gaugeMarks(r.handOffAt, heavyWorkAt, r.oldtonew)), g) : undefined;
     lines.push(`- ${r.label}: ${activityLabel(r)}, ${pct}${tokens ? `; ${tokens}` : ''}${past ? `. ${past}` : ''}`);
+  }
+  lines.push(...teamRows(s.subprojects).map(leadLine));
+  const team = teamText(s);
+  if (team) {
+    lines.push('', `${team}.`);
   }
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');

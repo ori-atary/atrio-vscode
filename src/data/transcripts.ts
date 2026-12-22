@@ -330,6 +330,24 @@ export function agentKind(type: string | undefined): SubAgentKind {
   return 'other';
 }
 
+// A title that says the sub-agent reviews: it opens with "Review" (or "Fresh review", "Delta re-review", ...), ends
+// as one ("Item 12 delta review", "review of the fix") or has "review:" or "review (". A doing word at its start, or
+// "after", "from" or "for" before the review, says it is other work. A miss is better than a false mark.
+const ABOUT = /\b(?:after|from|for)\s+(?:the\s+)?(?:re-?)?review/i;
+const DOES = /^(?:fix(?:es|ed|ing)?|address|apply|answer|build|write|add|implement|update|record|merge|prepare|act|respond)\b/i;
+const REVIEWS = /^(?:(?:fresh|delta|second|final|independent)\s+)*(?:re-?)?review(?:er)?\b(?!\s+(?:fix|findings|comments|feedback|notes|page))|\b(?:re-?)?review(?:er)?(?::|\s+\(|(?:\s+(?:of|at)\b.*|(?:\s+round)?\s+\d+)?$)/i;
+/** Agent types that say nothing of what the sub-agent is for. */
+const GENERAL = new Set(['', 'general-purpose', 'claude', 'fork']);
+
+/** The kind by the agent's type; where the type says nothing, a reviewer by its title, which is then inferred. */
+export function kindOf(type: string | undefined, title: string): { kind: SubAgentKind; kindFrom?: 'title' } {
+  const kind = agentKind(type);
+  if (kind === 'other' && GENERAL.has((type ?? '').toLowerCase()) && !DOES.test(title) && !ABOUT.test(title) && REVIEWS.test(title)) {
+    return { kind: 'reviewer', kindFrom: 'title' };
+  }
+  return { kind };
+}
+
 interface SubFile {
   file: string;
   mtimeMs: number;
@@ -448,6 +466,11 @@ export interface TranscriptOptions {
   projectRoot?: string;
   /** Where "today" starts, for the ended sub-agents; local midnight of `now` when absent. */
   dayStart?: number;
+  /**
+   * For a sub-project's window, which lies outside the project and may long be closed: a call with no result counts
+   * only while its sub-agent's file is being written, and nothing under projectRoot is read through a link out of it.
+   */
+  outsideProject?: boolean;
 }
 
 /** At most this many ended sub-agents are listed. */
@@ -517,7 +540,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       }
       continue;
     }
-    if (!f && !pendingForeground) {
+    if (!f && (!pendingForeground || opts.outsideProject)) {
       continue;
     }
     if (f) {
@@ -527,7 +550,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     const title = (str(u.input.description) ?? '').trim() || 'No title in the record';
     const sub: SubAgent = {
       id: u.id,
-      kind: agentKind(type),
+      ...kindOf(type, title),
       title,
       agentType: type,
       startedAt: u.at ?? f?.firstAt,
@@ -557,7 +580,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     const title = (f.description ?? '').trim() || 'No title in the record';
     const sub: SubAgent = {
       id: f.toolUseId,
-      kind: agentKind(f.agentType),
+      ...kindOf(f.agentType, title),
       title,
       agentType: f.agentType,
       startedAt: f.firstAt,
@@ -573,7 +596,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     subAgents.push(sub);
     paths.set(sub, f.file);
   }
-  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot)));
+  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot, opts.outsideProject)));
   const endedToday = endedSubAgents(dayFiles, parsed, new Set(paths.values()), dayStart);
   return {
     found: true,
@@ -603,7 +626,7 @@ function newerNotice(a: Notice | undefined, b: Notice | undefined): Notice | und
  * What a live sub-agent's own files say: its model, its latest step, the context it holds and the cap its definition
  * declares. Without its file (a foreground call whose file is not found) it stays as the call gives it.
  */
-async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined): Promise<void> {
+async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined, insideOnly?: boolean): Promise<void> {
   if (!file) {
     return;
   }
@@ -615,7 +638,7 @@ async function addDetail(a: SubAgent, file: string | undefined, root: string | u
   a.lastWrite = d.lastWrite;
   a.step = d.step;
   if (d.tokens !== undefined) {
-    const cap = root ? await readCap(root, a.agentType) : {};
+    const cap = root ? await readCap(root, a.agentType, insideOnly) : {};
     a.context = { tokens: d.tokens, at: d.tokensAt, cap: cap.cap, capSrc: cap.src };
   }
 }
@@ -649,7 +672,7 @@ function endedSubAgents(files: SubFile[], parsed: ParsedTail, live: Set<string>,
     out.push({
       id: f.toolUseId ?? f.agentId ?? path.basename(f.file),
       agentId: f.agentId,
-      kind: agentKind(type),
+      ...kindOf(type, title),
       title,
       agentType: type,
       lane: laneFromTitle(title),

@@ -262,7 +262,7 @@
         "atrio.readTranscripts": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Read the role windows' transcripts on this machine (their tails only) to show what each role last said, whether it is working, and its live workers and reviewers. Nothing read leaves this machine. Off: those parts show \"not read\"."
+          "markdownDescription": "Read the role windows' transcripts on this machine (their tails only) to show what each role last said, whether it is working, and its live workers and reviewers. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Nothing read leaves this machine. Off: those parts show \"not read\", and nothing is read in those folders."
         },
         "atrio.backlogTop": {
           "type": "number",

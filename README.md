@@ -79,7 +79,14 @@ refresh button and **?** for help.
   call in its own short description, a file by its name, never a command or a path) and the context it holds against
   the cap its definition in `.claude/agents/` declares (`autoCompactWindow`); with none declared it shows tokens only
   and says so. Those that ended today fold under **Ended today**, each with how it ended. The prompt a sub-agent was
-  given is never shown.
+  given is never shown. A general agent counts as a reviewer when its title says it reviews, marked *inferred*.
+  With more than one Team Lead, they are grouped under **Team Leads (3)**, each by name; the CTO and the Architect show
+  once. A named seat reads **Team Lead (backend)**. A sub-project's, from a row of the board's "Sub-projects" table,
+  reads **Team Lead · <name>**: its activity, its latest line, its context in tokens by its own transcript, *no gauge
+  in this window*, and its window marked *inferred*. Its tab has its sub-agents, whose transcripts open, and its state
+  file, both read-only. One whose folder is not beside the project says that it is not on this machine. A row that names
+  the project's own folder, repeats another's folder and command, or finds another's window, is named under the list with
+  that reason and is not counted.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
 - **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
@@ -139,13 +146,22 @@ refresh button and **?** for help.
 
 The pictures show a sample project, not a real organisation.
 
-**The status bar** shows each role's gauge and the role guard's state; click it to open the panel.
+**The status bar** shows each role's gauge and the role guard's state; click it to open the panel. With more than one
+Team Lead it also says how many are at work, and of how many that is not known (**1 of 3 TLs at work, 1 not known**); a sub-project's Team Lead has no entry of its own
+there, and is listed in its tooltip.
 
 Every item names the file and line it came from. A view with no record says so; nothing is drawn from data that
 does not exist.
 
 With more than one ATRIO project in the window (a multi-root workspace), the panel shows one, names it at the top
 of the sidebar and offers **Switch** (or **ATRIO: Choose the ATRIO project**); the choice is kept for the folder.
+
+Where the board has a "Sub-projects" table, the panel also reads in the folder beside the project's own that a row
+names, only in a trusted folder with `atrio.readTranscripts` on: its `board/state/tl.md`, its `.claude/agents`
+definitions and Claude Code's transcripts of the sessions that ran there. It reads no other file of it, follows no link
+out of it. Of those windows' text it keeps each one's latest line, and the title and latest step of each of its
+sub-agents. A sub-project's Team Lead has no gauge: the panel offers it no hand-over steps and prepares no text for it,
+and its window is inferred.
 
 ## compact-roleopt: the three steps
 
@@ -232,7 +248,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
 | `atrio.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
 | `atrio.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
-| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. Off: those parts show "not read". |
+| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Off: those parts show "not read", and nothing is read in those folders. |
 | `atrio.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
 | `atrio.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |

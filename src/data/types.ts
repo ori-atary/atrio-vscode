@@ -120,6 +120,8 @@ export interface SubAgentContext {
 export interface SubAgent {
   id: string;
   kind: SubAgentKind;
+  /** 'title': the agent type says nothing and the kind is read from the title, so the views say it is inferred. */
+  kindFrom?: 'title';
   /** The short description the Team Lead gave the call: the "what it is doing now" line. */
   title: string;
   agentType?: string;
@@ -153,6 +155,7 @@ export interface EndedSubAgent {
   id: string;
   agentId?: string;
   kind: SubAgentKind;
+  kindFrom?: 'title';
   title: string;
   agentType?: string;
   lane?: string;
@@ -254,6 +257,63 @@ export interface RoleView {
   mergeInFlight?: boolean;
   transcript?: TranscriptView;
   seatSrc?: Source;
+  /** Why the panel takes no window for this role from the gauge's states, when it could be another role's. */
+  noWindow?: string;
+}
+
+/** The window matched to a sub-project's Team Lead, or why none is. */
+export interface SubProjectWindow {
+  found: boolean;
+  /** True on every window found: it is matched by its folder and its command, not named by a record. */
+  inferred?: boolean;
+  /** How it was matched, or why there is none. */
+  why: string;
+  sessionId?: string;
+  /** When the Team Lead's command was typed in it. */
+  startedAt?: number;
+}
+
+/**
+ * One row of the board's "Sub-projects" table and what this machine shows of its Team Lead, who has no seat file and no
+ * gauge. Full paths in its strings are cut to their last part: the folders the reader knows, a drive letter, a share, a
+ * home or system folder, /data and /<letter> roots, a file: address, and a quoted or backticked path, spaces and all.
+ * Not cut: the rest of an unquoted path after its first space, a path under any other root, anything inside a web
+ * address, and encoded forms (%5C, Claude Code's folder names with "-").
+ */
+export interface SubProject {
+  /** "sub-" and a mark of the row's repository, command and name: how a view names this row to the host. */
+  id: string;
+  /** The row has the folder and command, or the window, of this earlier row, and is not counted a second time. */
+  sameAs?: string;
+  name: string;
+  /** The folder's name beside the project's own; absent when the row gives none that can be a folder's name. */
+  repository?: string;
+  command?: string;
+  /** The row in board/BOARD.md. */
+  src: Source;
+  /**
+   * 'not read': an untrusted folder, or transcripts off, so nothing outside the project was looked at. 'a link, not
+   * read': the folder of that name is a link to another place. 'not found beside this folder': the open project is a
+   * worktree, so the folder may well be beside the main checkout. 'the project\'s own folder': the row names the open
+   * project itself. 'not read' also stands for a row that could not be read, with a warning.
+   */
+  folder: 'found' | 'not on this machine' | 'not found beside this folder' | 'a link, not read' | 'not read' | 'no repository named' | 'the project\'s own folder';
+  window: SubProjectWindow;
+  /** Only with a window. */
+  activity?: 'working' | 'supervising' | 'idle';
+  /** For an idle window long quiet, when it last wrote ("last seen 3 h ago"): say this in place of a bare "idle". */
+  activityNote?: string;
+  /** One line: what it is doing, from its own records, or why there is nothing to say. */
+  status: string;
+  statusSrc?: Source;
+  /** Another window of the folder was written after the one matched: said in place of the status, or beside it. */
+  doubt?: string;
+  /** The tokens its context holds, by its own last message; absent when not known. */
+  context?: { tokens: number; at?: number };
+  /** The window's sub-agents and counts; its messages are not kept. */
+  transcript?: TranscriptView;
+  /** Its repository's board/state/tl.md, named from the project's folder ("../<repository>/board/state/tl.md"). */
+  state?: StateFileSummary;
 }
 
 export interface NeedItem {
@@ -635,6 +695,8 @@ export interface Snapshot {
   project: { name: string; root: string; prefix: string; version?: string; integrationBranch: string };
   trusted: boolean;
   roles: RoleView[];
+  /** The sub-projects of the board's table, apart from the roles. Empty or absent without such a table. */
+  subprojects?: SubProject[];
   needs: NeedItem[];
   /** Whether the board keeps a "Decisions waiting" list. */
   keepsList?: boolean;
