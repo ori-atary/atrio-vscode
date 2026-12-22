@@ -229,6 +229,7 @@ suite('compact-roleopt: the real buttons', function () {
     await Promise.all([steps.run('message', 'architect', 'first'), steps.run('message', 'architect', 'second')]);
     assert.strictEqual(steps.refusals, before + 1);
     assert.strictEqual(host.prompts.filter((p) => p.kind === 'quickPick').length, 1);
+    assert.strictEqual(host.prompts.find((p) => p.kind === 'warning')?.message, 'The last press for this window is still open or being checked. If a box is open, answer it first.');
     await steps.run('message', 'architect', 'third');
     assert.strictEqual(steps.refusals, before + 1);
     assert.strictEqual(host.prompts.filter((p) => p.kind === 'quickPick').length, 2);

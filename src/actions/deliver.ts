@@ -125,6 +125,18 @@ interface Binding {
 
 const BINDINGS_KEY = 'atrio.terminalBindings';
 const MAX_SHOWN = 160;
+const PID_WAIT_MS = 2000;
+
+/** A terminal's process id, or undefined when unknown: VS Code settles it only once the terminal has one. */
+async function pidOf(t: vscode.Terminal): Promise<number | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((done) => (timer = setTimeout(() => done(undefined), PID_WAIT_MS)));
+  try {
+    return await Promise.race([t.processId, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export class Deliverer {
   ui: DeliveryUi = realUi;
@@ -141,7 +153,7 @@ export class Deliverer {
       return undefined;
     }
     for (const t of vscode.window.terminals) {
-      if (b.pid !== undefined && (await t.processId) === b.pid) {
+      if (b.pid !== undefined && (await pidOf(t)) === b.pid) {
         return t;
       }
     }
@@ -160,7 +172,7 @@ export class Deliverer {
       return undefined;
     }
     const all = this.bindings();
-    all[seat] = { name: t.name, pid: await t.processId };
+    all[seat] = { name: t.name, pid: await pidOf(t) };
     await this.state.update(BINDINGS_KEY, all);
     this.log.appendLine(`[deliver] the ${roleLabel} window is bound to terminal '${t.name}'`);
     return t;

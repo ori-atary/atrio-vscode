@@ -210,6 +210,9 @@ export interface StateFileSummary {
   /** The section holds words and no list item, so an empty list above says nothing about it. */
   inFlightUnread?: boolean;
   receivedUnread?: boolean;
+  /** The section holds list items and also words that belong to none, so the list above is not all of it. */
+  inFlightOutside?: boolean;
+  receivedOutside?: boolean;
   openChecklist: { text: string; line: number }[];
 }
 

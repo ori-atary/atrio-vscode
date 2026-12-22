@@ -500,8 +500,9 @@ export function considerations(role: RoleView, evidence: StepEvidence, reading: 
   } else {
     const unread = (heading: string) => `Its state file has text under ${heading} that the panel did not read as a list: read it there.`;
     const none = (flag: boolean | undefined, heading: string, empty: string) => (flag ? unread(heading) : empty);
-    out.push(role.state.inFlight.length ? listed('Its state file lists as in flight (a merge or a hold would be here)', role.state.inFlight) : none(role.state.inFlightUnread, 'Work in flight', 'Its state file lists nothing in flight.'));
-    out.push(role.state.received.length ? listed('Messages its state file lists as not handled', role.state.received) : none(role.state.receivedUnread, 'Messages received', 'Its state file lists no message as not handled.'));
+    const more = (flag: boolean | undefined, heading: string) => (flag ? `\nThe section ${heading} also has text outside the list: read it there.` : '');
+    out.push(role.state.inFlight.length ? listed('Its state file lists as in flight (a merge or a hold would be here)', role.state.inFlight) + more(role.state.inFlightOutside, 'Work in flight') : none(role.state.inFlightUnread, 'Work in flight', 'Its state file lists nothing in flight.'));
+    out.push(role.state.received.length ? listed('Messages its state file lists as not handled', role.state.received) + more(role.state.receivedOutside, 'Messages received') : none(role.state.receivedUnread, 'Messages received', 'Its state file lists no message as not handled.'));
   }
   out.push(reading);
   out.push('After the three steps the window compacts and boots again in place, as the same role.');

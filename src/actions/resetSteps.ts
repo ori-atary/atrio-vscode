@@ -127,9 +127,14 @@ export class ResetSteps implements vscode.Disposable {
     return { snap, role };
   }
 
-  private async refuse(why: string): Promise<undefined> {
+  /**
+   * Shown and not waited for: a notification settles only when it is closed, long after it has hidden itself, and a
+   * run that waited for it would hold its seat.
+   */
+  private refuse(why: string): undefined {
     this.refusals++;
-    await this.deliverer.ui.refuse(why);
+    // The executor runs at once, and turns a throw into the same logged failure as a rejection.
+    new Promise((done) => done(this.deliverer.ui.refuse(why))).catch((e) => this.log.appendLine(`[steps] a refusal could not be shown: ${(e as Error).message}`));
     return undefined;
   }
 
@@ -142,7 +147,7 @@ export class ResetSteps implements vscode.Disposable {
     const { snap, role } = found;
     const step = this.look(snap, role).states.steps[0];
     if (!step.confirm || !role.sessionId) {
-      await this.refuse(step.state === 'done' ? `Step 1 is already done for the ${role.label}.` : `The panel can read the ${role.label} window's records, so step 1 needs none of your word.`);
+      this.refuse(step.state === 'done' ? `Step 1 is already done for the ${role.label}.` : `The panel can read the ${role.label} window's records, so step 1 needs none of your word.`);
       return false;
     }
     const yes = 'Yes, I saw it answer';
@@ -171,7 +176,7 @@ export class ResetSteps implements vscode.Disposable {
     const commit = role.stateCommit;
     const handedOffAt = role.gauge?.handedOffAt;
     if (!step.confirm || !role.sessionId || !commit?.commit || handedOffAt === undefined) {
-      await this.refuse(`There is no push for you to confirm on the ${role.label}: ${step.say}`);
+      this.refuse(`There is no push for you to confirm on the ${role.label}: ${step.say}`);
       return false;
     }
     const yes = 'Yes, confirm it';
@@ -221,7 +226,7 @@ export class ResetSteps implements vscode.Disposable {
 
   async run(kind: StepKind, seat: string, freeText?: string, via?: DeliveryMode): Promise<StepRecord | undefined> {
     if (this.running.has(seat)) {
-      return this.refuse('A step or message for this window is already open. Answer its box first.');
+      return this.refuse('The last press for this window is still open or being checked. If a box is open, answer it first.');
     }
     this.running.add(seat);
     try {

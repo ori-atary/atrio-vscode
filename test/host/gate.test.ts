@@ -235,4 +235,43 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
       git('remote', 'add', 'origin', remote);
     }
   });
+
+  /** Fails, where a press that waits on something that never settles would hang the whole suite. */
+  const within = async <T>(p: Promise<T>, ms = 30_000): Promise<T> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('the press never came back')), ms)));
+    try {
+      return await Promise.race([p, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const never = <T>() => new Promise<T>(() => undefined);
+
+  test('a refusal nobody closes does not hold the seat, and one that cannot be shown is logged', async () => {
+    api.setDeliveryUi({ ...ui(() => undefined), refuse: () => never<boolean>() });
+    await within(press('message', '/compact'));
+    await within(press('message', 'after the refusal'));
+    assert.strictEqual(host.clipboard, 'after the refusal');
+
+    api.setDeliveryUi({ ...ui(() => undefined), refuse: () => Promise.reject(new Error('no window to show it in')) });
+    await within(press('message', '/compact'));
+    await sleep();
+    assert.ok(host.log.some((l) => /a refusal could not be shown: no window to show it in/.test(l)));
+  });
+
+  test('a terminal whose process id never comes does not hold the seat: the name still matches', async () => {
+    const t = new FakeTerminal('cto', 1);
+    t.processId = never<number | undefined>();
+    host.terminals = [t];
+    await ctx.workspaceState.update('atrio.terminalBindings', { cto: { name: 'cto', pid: 1 } });
+    const offered: string[] = [];
+    const typing = ui(() => undefined, 'terminal');
+    api.setDeliveryUi({ ...typing, pick: (title, placeholder, choices) => (offered.push(...choices.map((c) => c.method)), typing.pick(title, placeholder, choices)) });
+    await within(press('message', 'first'));
+    assert.ok(offered.includes('terminal'), 'the bound terminal is found by its name');
+    await within(press('message', 'second'));
+    assert.deepStrictEqual(t.typed.map((x) => x.text), ['first', 'second']);
+    assert.deepStrictEqual(ctx.workspaceState.get('atrio.terminalBindings'), { cto: { name: 'cto', pid: undefined } });
+  });
 });

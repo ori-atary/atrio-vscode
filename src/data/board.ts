@@ -4,7 +4,7 @@
 
 import * as path from 'path';
 import { listDir, readText, rel } from './fsutil';
-import { bullets, findSection, firstSentence, frontmatter, lines, plain, sections, tables, title } from './markdown';
+import { bullets, findSection, firstSentence, frontmatter, lines, outsideBullets, plain, sections, tables, title } from './markdown';
 import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, StateFileSummary } from './types';
 import { summarise } from './summary';
 
@@ -917,13 +917,14 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
   }
   // A bullet that only says "None." is how a role writes an empty list.
   const some = (x: { text: string }) => !/^(none|nothing)( yet| now| open)?\.?$/i.test(x.text.trim());
-  // These two lists run through their sub-headings, up to the next heading of the same or a higher level. A section
-  // with words and no list item is flagged, so nobody is told it is empty.
+  // These two lists run through their sub-headings, up to the next heading of the same or a higher level. Words that
+  // belong to no list item are flagged: with no items so nobody is told the section is empty, with items so nobody
+  // takes the list for all of it.
   const all = sections(text);
-  const listOf = (heading: RegExp, max: number): { items: { text: string; line: number }[]; unread: boolean } => {
+  const listOf = (heading: RegExp, max: number): { items: { text: string; line: number }[]; unread: boolean; outside: boolean } => {
     const at = all.findIndex((s) => heading.test(s.heading));
     if (at < 0) {
-      return { items: [], unread: false };
+      return { items: [], unread: false, outside: false };
     }
     let end = at + 1;
     while (end < all.length && all[end].level > all[at].level) {
@@ -932,18 +933,25 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
     // Each part on its own, so a line under a sub-heading never runs on into the item above it.
     const parts = all.slice(at, end);
     const found = parts.flatMap((s) => bullets(s.body));
-    const words = parts.some((s) => s.body.some((l) => l.text.trim() && !/^\s*<.*>\s*$/.test(l.text) && some({ text: plain(l.text, 300) })));
-    return { items: found.map((b) => ({ text: plain(b.text, max), line: b.line })).filter(some), unread: !found.length && words };
+    const items = found.map((b) => ({ text: plain(b.text, max), line: b.line })).filter(some);
+    const words = parts.some((s) => outsideBullets(s.body).some((l) => some({ text: plain(l.text, 300) })));
+    return { items, unread: !items.length && words, outside: !!items.length && words };
   };
   const inFlight = listOf(/^Work in flight\b/i, 2000);
   out.inFlight = inFlight.items;
   if (inFlight.unread) {
     out.inFlightUnread = true;
   }
+  if (inFlight.outside) {
+    out.inFlightOutside = true;
+  }
   const received = listOf(/^Messages received\b/i, 300);
   out.received = received.items;
   if (received.unread) {
     out.receivedUnread = true;
+  }
+  if (received.outside) {
+    out.receivedOutside = true;
   }
   const check = findSection(text, /^Checklist\b/i);
   if (check) {

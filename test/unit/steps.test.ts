@@ -357,6 +357,23 @@ suite('compact-roleopt: the last review\'s fixes', () => {
     assert.match(box(await stateOf('## Work in flight\n\nNone.\n\n## Messages received\n\n- None.\n')), /lists nothing in flight/);
   });
 
+  test('words above a list are not dropped without a word', async () => {
+    const s = await stateOf('## Work in flight\n\nThe run waits for a grant.\n\n- A plan waits.\n');
+    assert.match(box(s), /lists as in flight .*\(1\):\n  A plan waits\.\nThe section Work in flight also has text outside the list: read it there\./);
+  });
+
+  test('a list of only "None." with words under it is not called empty', async () => {
+    const s = await stateOf('## Messages received\n\n- None.\n\nOne from the CTO, not answered.\n');
+    assert.match(box(s), /has text under Messages received that the panel did not read as a list/);
+    assert.doesNotMatch(box(s), /lists no message|section Messages received/);
+  });
+
+  test('blank lines, comments, rules, a plain "None." and continuation lines are not words outside the list', async () => {
+    const s = await stateOf('## Work in flight\n\n<!-- one line -->\n<!--\nover several lines\n-->\nNone.\n\n- A plan waits,\n  for a grant.\n\n  Still the same item.\n\n---\n\n## Messages received\n\n<!--\nhow to fill this in\n-->\n- None.\n');
+    assert.doesNotMatch(box(s), /outside the list|did not read as a list/);
+    assert.match(box(s), /lists no message as not handled/);
+  });
+
   test('a notice copied and never pasted stops locking once it is not recorded, where the transcript is read', () => {
     const r = plain({ gauge: handed(40) });
     const late = sent('prepare', 25, { outcome: 'not recorded', via: 'the clipboard' });
