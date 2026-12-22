@@ -61,15 +61,21 @@ function countOf(n: number, word: string): string {
 
 /**
  * Needs you in two counted groups, as the sidebar and the CEO page show it: decisions to answer, and your next steps
- * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when both are empty.
+ * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when no record asks: what a
+ * brief or a state file names is counted apart, and where the board keeps no list, only that is said.
  */
 export function needsLine(s: Snapshot): string {
   const decisions = waiting(s);
   const next = (s.ceoNext ?? []).length;
-  if (!decisions && !next) {
+  const other = s.needs.length - decisions;
+  const named = `${countOf(other, 'question')} ${other === 1 ? 'is' : 'are'} named in a brief or a state file`;
+  if (other && s.keepsList === false) {
+    return `The board keeps no list of decisions waiting; ${named}.${next ? ` Needs you: ${countOf(next, 'next step')}.` : ''}`;
+  }
+  if (!decisions && !next && !other) {
     return 'No record shows anything waiting on you.';
   }
-  return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.`;
+  return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.${other && !decisions ? ` ${named}.` : ''}`;
 }
 
 export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownString {

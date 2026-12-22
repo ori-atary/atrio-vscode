@@ -11,7 +11,8 @@
   a brief is under **Details**.
 - **Only what waits is said to wait.** The first sentence, the counts, the tab, the headlines and the status bar count
   the board's "Decisions waiting" list alone. A question named in a brief or a state file is shown after it, in a group
-  of its own, with no button marked as the one to press. "Default: ..." is never a card's question, and "None open."
+  of its own, with no button marked as the one to press. A board that keeps no such list is said to keep none, with the
+  number of questions named elsewhere. "Default: ..." is never a card's question, and "None open."
   gives no card.
 - **So what is a reason or it is *Not given*.** It is the reason the ask states outright ("because ..."). When it states
   none, it is read from the brief's short version, else the first line of its Definition of Done; then from a backlog

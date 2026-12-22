@@ -526,13 +526,18 @@ const NAMED_ELSEWHERE = 'Named in a brief or a state file: may come later, or be
 /**
  * Needs you in two counted groups: decisions to answer (those on the board's list), and your next steps (the CEO
  * page's "Next for the CEO", which ask nothing yet). The headline names both, "0 decisions · 3 next steps"; null when
- * both are empty. `other` counts the questions a brief or a state file names, which are not said to wait.
+ * both are empty. `other` counts the questions a brief or a state file names, which are not said to wait. Where the
+ * board keeps no list, the headline counts those instead, as questions, and `noList` says why in words.
  */
 function needsCounts(d) {
   const decisions = d.waitingTotal ?? (d.needs || []).filter((n) => n.listed).length;
   const other = (d.needsTotal ?? (d.needs || []).length) - decisions;
   const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
-  return { decisions, other, next, headline: decisions || next ? countOf(decisions, 'decision') + ' · ' + countOf(next, 'next step') : null };
+  const noList = other && d.keepsList === false
+    ? 'The board keeps no list of decisions waiting; ' + countOf(other, 'question') + (other === 1 ? ' is' : ' are') + ' named in a brief or a state file'
+    : null;
+  const first = noList ? countOf(other, 'question') : countOf(decisions, 'decision');
+  return { decisions, other, next, noList, headline: noList || decisions || next ? first + ' · ' + countOf(next, 'next step') : null };
 }
 
 /**

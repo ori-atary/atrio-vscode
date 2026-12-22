@@ -636,6 +636,8 @@ export interface Snapshot {
   trusted: boolean;
   roles: RoleView[];
   needs: NeedItem[];
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList?: boolean;
   /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */
   glossary: GlossaryTerm[];
   briefs: BriefView[];

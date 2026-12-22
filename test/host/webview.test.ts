@@ -10,6 +10,8 @@ import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import { needsLine, statusText, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
+import { buildSnapshot } from '../../src/data/snapshot';
+import { machinePaths } from '../../src/data/gauge';
 import { readSettings } from '../../src/settings';
 import { Controller } from '../../src/controller';
 
@@ -727,6 +729,7 @@ suite('webview pages', () => {
     ];
     d.needsTotal = 2;
     d.waitingTotal = 1;
+    d.keepsList = true;
     d.ceoNext = [];
     d.ceoNextTotal = 0;
     const apart = 'Named in a brief or a state file: may come later, or be answered already';
@@ -788,6 +791,58 @@ suite('webview pages', () => {
     assert.deepStrictEqual(parts(2), [['Your yes to release it.', '']]);
     assert.match(p.text(), /The record gives no reason for 2 of these\./);
     assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('the sample project as it is keeps no list: the page, the tab, the sidebar and the tooltip say so and count its questions', () => {
+    const said = 'The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file';
+    const p = page('main.js');
+    p.send({ type: 'data', data: mainData, tab: 'ceo' });
+    const doc = p.dom.window.document;
+    assert.strictEqual(doc.querySelector('.lead')?.textContent, said + '.');
+    assert.strictEqual(doc.querySelector('.needs-head .count')?.textContent, '2 questions · 0 next steps');
+    assert.ok([...doc.querySelectorAll('.tab')].some((t) => t.textContent === 'CEO page (2 questions)'));
+    const s = page('sidebar.js');
+    s.send({ type: 'data', data: sideData });
+    const sd = s.dom.window.document;
+    assert.strictEqual(sd.querySelector('section h2 .headline')?.textContent, '2 questions · 0 next steps');
+    assert.strictEqual(sd.querySelector('section p')?.textContent, said + '.');
+    const tip = statusTooltip(sideSnapshot as never).value;
+    assert.ok(tip.includes(said + '.'), tip);
+    for (const t of [p.text(), s.text(), tip]) {
+      assert.doesNotMatch(t, /anything waiting|Nothing needs you|No decision waits|\b\d+ decisions?\b/);
+    }
+    assert.deepStrictEqual([p.errors, s.errors], [[], []]);
+  });
+
+  test('an empty list while a brief asks: none waits, and the other questions are still counted', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), '# Board\n\n## Decisions waiting\n\nNone right now.\n');
+      const snap = await buildSnapshot({ root, machine: machinePaths({ claudeConfigDir: machine }), trusted: false, readTranscripts: false, activityHours: 1, backlogTop: 4 });
+      const view = toView(snap, [], readSettings());
+      const p = page('main.js');
+      p.send({ type: 'data', data: view, tab: 'ceo' });
+      assert.strictEqual(p.dom.window.document.querySelector('.lead')?.textContent, 'No decision waits for your answer, and 2 questions from a brief or a state file are listed apart.');
+      const tip = statusTooltip(snap).value;
+      assert.ok(tip.includes('Needs you: 0 decisions · 0 next steps. 2 questions are named in a brief or a state file.'), tip);
+      assert.deepStrictEqual(p.errors, []);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('each group of cards is cut at its own limit and says how many it leaves out', () => {
+    const snap = JSON.parse(JSON.stringify(sideSnapshot));
+    const one = snap.needs[0];
+    snap.needs = [...Array(27).keys()].map((i) => ({ ...one, id: 'n' + i, listed: i < 14 }));
+    snap.keepsList = true;
+    const view = toView(snap, [], readSettings());
+    assert.deepStrictEqual([view.needs.filter((n) => n.listed).length, view.needs.filter((n) => !n.listed).length], [12, 12]);
+    const p = page('main.js');
+    p.send({ type: 'data', data: view, tab: 'ceo' });
+    const notes = [...p.dom.window.document.querySelectorAll('.page .note')].map((x) => x.textContent);
+    assert.ok(notes.includes('The first 12 of 14 are shown here; 2 are left out.'), notes.join(' | '));
+    assert.ok(notes.includes('The first 12 of 13 are shown here; 1 is left out.'), notes.join(' | '));
   });
 
   test('a bracket of references is set quiet, and no word of a record is ever left out', () => {

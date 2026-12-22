@@ -112,10 +112,12 @@ export interface ViewData {
   trusted: boolean;
   settings: { claudePanelLink: boolean; modelSummaries: boolean; readTranscripts: boolean; delivery: string; activityHours: number; grillMe: boolean };
   roles: RoleDetail[];
-  /** Every need on record; `needs` holds the first twelve. */
+  /** Every need on record; `needs` holds the first twelve of each group, the board's list first. */
   needsTotal: number;
   /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
   waitingTotal: number;
+  /** Whether the board keeps a "Decisions waiting" list. */
+  keepsList: boolean;
   /** alsoIn: the other records that ask the same question, folded into this card. */
   needs: { id: string; question: string; detail?: string; askRole: string; inferred: boolean; listed: boolean; src: Source; summary?: NeedSummary; alsoIn?: Source[] }[];
   glossary: GlossaryTerm[];
@@ -412,7 +414,8 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
     })),
     needsTotal: s.needs.length,
     waitingTotal: s.needs.filter((n) => n.listed).length,
-    needs: s.needs.slice(0, 12).map((n: NeedWithAlso) => ({
+    keepsList: !!s.keepsList,
+    needs: [true, false].flatMap((listed) => s.needs.filter((n) => !!n.listed === listed).slice(0, 12)).map((n: NeedWithAlso) => ({
       id: n.id,
       question: cut(n.question, 4000),
       detail: n.detail ? cut(n.detail, 1200) : undefined,

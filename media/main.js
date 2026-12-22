@@ -208,8 +208,9 @@ function tabBar() {
     const r = data.roles.find((x) => 'role:' + x.seat === t);
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
-  const waiting = needsCounts(data).decisions;
-  bar.appendChild(tab('ceo', 'CEO page' + (waiting ? ' (' + waiting + ')' : '')));
+  const c = needsCounts(data);
+  const counted = c.noList ? countOf(c.other, 'question') : c.decisions;
+  bar.appendChild(tab('ceo', 'CEO page' + (counted ? ' (' + counted + ')' : '')));
   bar.appendChild(tab('help', '?'));
   bar.lastChild.setAttribute('title', 'Help: questions, tips, a bug report');
   bar.lastChild.setAttribute('aria-label', 'Help');
@@ -234,7 +235,7 @@ function nodeState(id) {
     return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' : 'none running', live };
   }
   const c = needsCounts(data);
-  return { cls: c.decisions ? 'handed' : '', sub: c.decisions ? countOf(c.decisions, 'decision') : '' };
+  return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, 'decision') : '' };
 }
 
 function curve(a, b, offset) {
@@ -719,7 +720,7 @@ function ceoPage(page) {
       page.appendChild(needCard(n, data, store));
     }
     if (total > needs.length) {
-      page.appendChild(h('p', { class: 'note' }, 'The first ' + needs.length + ' of ' + total + ' are shown here.'));
+      page.appendChild(h('p', { class: 'note' }, 'The first ' + needs.length + ' of ' + total + ' are shown here; ' + (total - needs.length) + (total - needs.length === 1 ? ' is left out.' : ' are left out.')));
     }
   };
   group('Decisions', c.decisions, data.needs.filter((n) => n.listed));
@@ -763,6 +764,9 @@ function ceoPage(page) {
 
 /** The page in one sentence: what waits on the CEO, counted from the records. */
 function leadLine(c) {
+  if (c.noList) {
+    return c.noList + (c.next ? '; ' + countOf(c.next, 'step') + (c.next === 1 ? ' is' : ' are') + ' on your list' : '') + '.';
+  }
   if (!c.decisions && !c.next && !c.other) {
     return 'Nothing needs you right now, as far as the records show.';
   }

@@ -85,7 +85,9 @@ function draw(d) {
   const c = needsCounts(d);
   const needs = h('section', {}, h('h2', {}, 'Needs you',
     c.headline ? h('button', { class: 'count link-count headline' + (c.decisions ? ' hot' : ''), title: 'Open the CEO page', 'aria-label': c.headline + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, c.headline) : null));
-  if (!c.headline) {
+  if (c.noList) {
+    needs.appendChild(h('p', { class: 'muted small' }, c.noList + '.'));
+  } else if (!c.headline) {
     needs.appendChild(h('p', { class: 'muted small' }, c.other ? 'No decision waits on the board\'s list.' : NOTHING_WAITING));
   }
   const groups = [['Decisions', c.decisions, d.needs.filter((n) => n.listed)], [NAMED_ELSEWHERE, c.other, d.needs.filter((n) => !n.listed)]]

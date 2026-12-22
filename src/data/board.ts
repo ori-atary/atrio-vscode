@@ -1047,8 +1047,14 @@ export async function readStateFile(root: string, seat: string): Promise<StateFi
 // have come since.
 const CEO_WAIT = /\b(Open for the CEO|his (?:\w+ )?list\b|wait(?:s|ing)? (?:for|on) (?:the CEO|him|his (?:go|call|answer|word))|the CEO decides|needs the CEO)/i;
 
-/** A bullet that only says the list is empty ("None open."), not one that opens with "none" and asks something. */
+/** How a bullet that says the list is empty opens ("None open."), as one that opens with "none" and goes on does not. */
 const NONE_OPEN = /^(?:none|nothing)(?: open| now| yet| waiting| right now)?\s*(?:$|[.;(])/i;
+
+/** Whether the board keeps a "Decisions waiting" list, empty or not: without one, no question is said to wait or not. */
+export async function keepsDecisionsList(root: string): Promise<boolean> {
+  const board = await readText(path.join(root, 'board', 'BOARD.md'));
+  return board !== null && findSection(board, /^Decisions waiting\b/i) !== undefined;
+}
 
 /**
  * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
@@ -1073,7 +1079,9 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
     const s = findSection(board, /^Decisions waiting\b/i);
     for (const b of s ? bullets(s.body) : []) {
       const q = plain(b.text, 4000);
-      if (/^<.*>$/.test(b.text.trim()) || NONE_OPEN.test(q)) {
+      // "None open" or "Nothing" says the list is empty only where the rest of the line asks nothing.
+      const asks = () => /\?|\bwhether\b|\bor\b/i.test(q) || summarise(q, { briefs }).options.length > 0;
+      if (/^<.*>$/.test(b.text.trim()) || (NONE_OPEN.test(q) && !asks())) {
         continue;
       }
       add({ id: `board:${b.line}`, listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
@@ -1250,8 +1258,8 @@ export function toYou(q: string): string {
   return q.slice(0, m.index) + span + q.slice(m.index + m[0].length);
 }
 
-/** "So what:" after the end of a sentence: what follows is the step's own reason. */
-const SO_WHAT = /(?<=[.!?;)\]\u2013\u2014]\s)So what:\s*(?=\S)/i;
+/** "So what:" after the end of a sentence, a closing quotation mark or a bracket: what follows is the step's own reason. */
+const SO_WHAT = /(?<=[.!?;)\]}"'\u201d\u2019\u00bb\u2013\u2014]\s)So what:\s*(?=\S)/i;
 
 /** A line of the CEO's page that opens as closed: "Done: ...", "Recorded: ...". */
 const SETTLED = /^(?:Done|Recorded|Settled|Closed)\s*(?:\([^()]*\)\s*)?:\s*/i;

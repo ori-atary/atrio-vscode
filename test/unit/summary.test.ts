@@ -498,3 +498,37 @@ suite('only what waits is said to wait, and no reason is made up', () => {
     }
   });
 });
+
+suite('after the review: an empty board line, and a "So what:" after a quotation', () => {
+  test('a line that opens "None open" or "Nothing" is left out only when the rest asks nothing', async () => {
+    const root = makeProject();
+    try {
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), [
+        '# Board',
+        '',
+        '## Decisions waiting',
+        '',
+        '- None open. The one there was is answered.',
+        '- Nothing (the go was given).',
+        '- None open. But shall the branches go?',
+        '- Nothing (keep or drop the old flag)',
+        '- Nothing yet: whether the tag waits is yours to say.',
+        '',
+      ].join('\n'));
+      assert.deepStrictEqual((await readNeeds(root, [], undefined)).map((n) => n.src.line), [7, 8, 9]);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('"So what:" is read after a closing quotation mark or bracket', async () => {
+    const root = makeProject();
+    try {
+      const lines = ['Name it "the pilot" So what: a.', "Name it 'the pilot' So what: b.", 'Name it \u201cthe pilot\u201d So what: c.', 'Name it (the pilot) So what: d.', 'Name it [the pilot] So what: e.'];
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), `# Board\n\n## Next for the CEO\n\n${lines.map((l) => '- ' + l).join('\n')}\n`);
+      assert.deepStrictEqual((await readCeoNext(root)).map((x) => x.soWhat), ['a.', 'b.', 'c.', 'd.', 'e.']);
+    } finally {
+      cleanup(root);
+    }
+  });
+});

@@ -32,7 +32,9 @@ refresh button and **?** for help.
   the tab, the headline and the status bar. The "Decisions for the CEO" of each brief in flight and the lines of the
   CTO's state worded as a wait on you (marked *inferred*) come after it, under **Named in a brief or a state file:
   may come later, or be answered already**: you can answer them, but no button is marked as the one to press.
-  "None open." gives no card. A state line that asks a brief's own question is not a second card: it shows on the brief's card
+  "None open." gives no card. Where your board keeps no "Decisions waiting" list, the page, the sidebar and the
+  tooltip say so and give the number of questions named elsewhere; where the list is empty, they say that none waits
+  and still give that number. Each group shows its first twelve and says how many it leaves out. A state line that asks a brief's own question is not a second card: it shows on the brief's card
   under **Also in**, with a link to its line. It folds only when it names the brief and its words match the decision,
   or when it says nothing but "a question waits"; anything else stays its own item. An inferred item takes the named
   brief's feature and effect, and its options when it matches one of the brief's decisions. Each is a short summary:
