@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (experimental)
+
+Several Team Leads by name, each with its own state and work, and the CEO page as a page for a manager.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
 
 - **Several Team Leads, by name.** With more than one, the Organisation list groups them under **Team Leads (n)**, and
   the status bar says how many are at work and of how many that is not known. A sub-project's Team Lead, from the board's "Sub-projects" table, has a card
