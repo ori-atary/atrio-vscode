@@ -12,7 +12,7 @@ import { readStateFile } from './board';
 import { isRecord, listDir, readTail, readText, statOrNull, str } from './fsutil';
 import { agoText } from './gauge';
 import { findSection, firstSentence, plain, tables } from './markdown';
-import { liesInside, noFullPaths, usageTokens } from './subagents';
+import { noFullPaths, usageTokens } from './subagents';
 import { readTranscriptView, TAIL_BYTES } from './transcripts';
 import { Source, SubProject, TranscriptView } from './types';
 
@@ -478,30 +478,76 @@ export async function readSubProjects(opts: SubProjectOptions): Promise<SubProje
   const text = await readText(path.join(opts.root, 'board', 'BOARD.md'));
   const rows = text === null ? [] : parseSubProjects(text);
   const out: SubProject[] = [];
-  // The folder and command of each row so far, with the name of the first row that gave them: one window, one row.
-  const seen = new Map<string, string>();
+  // One Team Lead, one row: a folder and command, or a window, that an earlier row has is not counted again. Each is
+  // kept with the first row that gave it.
+  const seen = new Map<string, { name: string; found: boolean; folder: SubProject['folder'] }>();
+  const windows = new Map<string, string>();
+  const hidden = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
   const ids = new Set<string>();
   for (const row of rows) {
     const id = rowId(row, ids);
     const key = row.repository && row.command ? `${fold(row.repository)} ${row.command}` : undefined;
-    try {
-      const read = await readOne(opts, row, key ? seen.get(key) : undefined);
-      // Seen only once its window is found: until then a later row with the same folder and command is read by itself.
-      if (key && read.window.found && !seen.has(key)) {
-        seen.set(key, row.name);
-      }
-      out.push({ id, ...read });
-    } catch (e) {
-      const folders = [path.resolve(opts.root), path.dirname(path.resolve(opts.root)), opts.claudeDir, os.homedir()];
-      const why = 'This row could not be read.';
-      out.push(withoutPaths({ id, name: row.name, repository: row.repository, command: row.command, src: row.src, folder: 'not read' as const, window: { found: false, why }, status: why }, folders));
-      opts.warnings?.push(withoutPaths(`The sub-project "${row.name}" could not be read: ${(e as Error).message}`, folders));
+    const base = { id, name: row.name, repository: row.repository, command: row.command, src: row.src };
+    const again = (sameAs: string, folder: SubProject['folder'], why: string): SubProject =>
+      withoutPaths({ ...base, folder, sameAs, window: { found: false, why }, status: why }, hidden);
+    const first = key ? seen.get(key) : undefined;
+    if (first) {
+      const what = first.found ? 'window' : 'Team Lead';
+      out.push(again(first.name, first.folder, `The same ${what} as the row "${first.name}": the same folder and command.`));
+      continue;
     }
+    let read: SubProject;
+    try {
+      read = { id, ...(await readOne(opts, row)) };
+    } catch (e) {
+      const why = 'This row could not be read.';
+      read = withoutPaths({ ...base, folder: 'not read' as const, window: { found: false, why }, status: why }, hidden);
+      opts.warnings?.push(withoutPaths(`The sub-project "${row.name}" could not be read: ${(e as Error).message}`, hidden));
+    }
+    if (key) {
+      seen.set(key, { name: row.name, found: read.window.found, folder: read.folder });
+    }
+    const session = read.window.sessionId;
+    const holder = session ? windows.get(session) : undefined;
+    if (holder !== undefined) {
+      read = again(holder, read.folder, `The same window as the row "${holder}": both commands were found in one session.`);
+    } else if (session) {
+      windows.set(session, row.name);
+    }
+    out.push(read);
   }
   return out;
 }
 
-async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: string): Promise<Omit<SubProject, 'id'>> {
+/**
+ * The sub-project's board/state/tl.md, only where that is what the file really is: a link on the way, even to another
+ * file of the same folder, is not followed.
+ */
+export async function stateFileOf(folder: string): Promise<string | undefined> {
+  const file = path.join(folder, 'board', 'state', 'tl.md');
+  try {
+    const real = await fs.promises.realpath(file);
+    const own = path.join(await fs.promises.realpath(folder), 'board', 'state', 'tl.md');
+    return fold(real) === fold(own) && (await fs.promises.stat(file)).isFile() ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The state file named from the project's folder, set after the path cut, which could take a folder's name for a root. */
+function namedFromProject<T extends Pick<SubProject, 'state' | 'statusSrc'>>(read: T, repository: string): T {
+  const own = read.state?.file;
+  if (read.state && own !== undefined) {
+    const file = `../${repository}/${own}`;
+    read.state.file = file;
+    if (read.statusSrc?.file === own) {
+      read.statusSrc.file = file;
+    }
+  }
+  return read;
+}
+
+async function readOne(opts: SubProjectOptions, row: SubProjectRow): Promise<Omit<SubProject, 'id'>> {
   const base = { name: row.name, repository: row.repository, command: row.command, src: row.src };
   const none = (folder: SubProject['folder'], why: string): Omit<SubProject, 'id'> => withoutPaths({ ...base, folder, window: { found: false, why }, status: why }, [path.resolve(opts.root)]);
   if (!row.repository) {
@@ -530,15 +576,10 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
       ? none('not found beside this folder', 'Not found beside this folder, which is a worktree; it may be beside the main checkout.')
       : none('not on this machine', 'There is no folder of this name beside the project on this machine.');
   }
-  if (sameAs !== undefined) {
-    return { ...none('found', `The same window as the row "${sameAs}": the same folder and command.`), sameAs };
-  }
-
-  const state = (await liesInside(folder, path.join(folder, 'board', 'state', 'tl.md'))) ? await readStateFile(folder, 'tl') : undefined;
-  if (state) {
-    opts.outside?.push(path.join(folder, 'board', 'state', 'tl.md'));
-    // As it lies from the project's folder, which is where the other records' names start.
-    state.file = `../${row.repository}/${state.file}`;
+  const stateFile = await stateFileOf(folder);
+  const state = stateFile ? await readStateFile(folder, 'tl') : undefined;
+  if (stateFile && state) {
+    opts.outside?.push(stateFile);
   }
   const search = row.command ? await searchWindows(opts.claudeDir, folder, row.command, opts.now) : undefined;
   const window = search?.window;
@@ -554,7 +595,7 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
         ? notFound(search, row.command)
         : 'The table names no Team Lead command, so no window is looked for.';
     const said = search?.otherActive ? undefined : fromState;
-    return withoutPaths({ ...base, folder: 'found', window: { found: false, why }, status: said?.status ?? why, statusSrc: said?.statusSrc, state }, hidden);
+    return namedFromProject(withoutPaths({ ...base, folder: 'found' as const, window: { found: false, why }, status: said?.status ?? why, statusSrc: said?.statusSrc, state }, hidden), row.repository);
   }
   opts.outside?.push(window.file);
   const transcript = await readTranscriptView(window.file, { now: opts.now, activeMinutes: opts.subAgentActiveMinutes ?? 5, projectRoot: folder, outsideProject: true });
@@ -573,10 +614,10 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
         ? 'Another window is active in this folder, and it is not known whose.'
         : 'Another window of this folder was written after this one, and it is not known whose.';
   const replaced = doubt !== undefined && activity !== 'supervising';
-  return withoutPaths(
+  const read = withoutPaths(
     {
       ...base,
-      folder: 'found',
+      folder: 'found' as const,
       window: {
         found: true,
         inferred: true,
@@ -596,4 +637,5 @@ async function readOne(opts: SubProjectOptions, row: SubProjectRow, sameAs?: str
     },
     hidden,
   );
+  return namedFromProject(read, row.repository);
 }

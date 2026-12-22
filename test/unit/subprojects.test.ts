@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { buildSnapshot } from '../../src/data/snapshot';
-import { COMMAND_HEAD_BYTES, commandsIn, contextIn, folderSlug, parseSubProjects, plainRepository, readSubProjects, searchWindows, slugMatches, windowCache, withoutPaths } from '../../src/data/subprojects';
+import { COMMAND_HEAD_BYTES, commandsIn, contextIn, folderSlug, parseSubProjects, plainRepository, readSubProjects, searchWindows, slugMatches, teamRows, windowCache, withoutPaths } from '../../src/data/subprojects';
 import { NOW, SUB_SID, cleanup, commandLine, makeMachine, makeOrg, tmp, writeSession } from '../helpers';
 
 const TABLE = `# Board
@@ -340,12 +340,47 @@ suite('sub-projects: the rows as read', () => {
     assert.match((await read())[0].status, /started with the same command, was written after this one/);
   });
 
-  test('a row is seen only once its window is found', async () => {
+  test('a repeated folder and command is one Team Lead, found or not, and says "window" only when one was', async () => {
     sibling('sample-tool');
     board(['sample-tool', '/a-tl'], ['sample-tool', '/a-tl']);
     const [first, again] = await read();
-    assert.deepStrictEqual([first.window.found, again.window.found], [false, false]);
-    assert.doesNotMatch(again.status, /same window/);
+    assert.deepStrictEqual([first.window.found, again.window.found, again.sameAs], [false, false, 'n']);
+    assert.strictEqual(again.status, 'The same Team Lead as the row "n": the same folder and command.');
+    assert.deepStrictEqual(teamRows([first, again]), [first]);
+    // With nothing read outside the project the two are still one.
+    const unread = await readSubProjects({ root, claudeDir: dir, now: NOW, trusted: false, readTranscripts: true });
+    assert.deepStrictEqual(teamRows(unread).length, 1);
+  });
+
+  test('two commands found in one session are one window: the first row counts', async () => {
+    const f = sibling('sample-tool');
+    writeSession(dir, f, 'aaaaaaaa-1', [commandLine(f, '/a-tl', 50), commandLine(f, '/b-tl', 45), say(40)]);
+    board(['sample-tool', '/a-tl'], ['sample-tool', '/b-tl']);
+    const [first, second] = await read();
+    assert.deepStrictEqual([first.window.found, second.window.found, second.sameAs, second.transcript, second.context], [true, false, 'n', undefined, undefined]);
+    assert.strictEqual(second.status, 'The same window as the row "n": both commands were found in one session.');
+    assert.deepStrictEqual(teamRows([first, second]), [first]);
+  });
+
+  test('a folder named like a root keeps its state file\'s name, and each row its own file', async () => {
+    for (const name of ['data', 'workspace', 'c']) {
+      const f = sibling(name);
+      fs.mkdirSync(path.join(f, 'board', 'state'), { recursive: true });
+      fs.writeFileSync(path.join(f, 'board', 'state', 'tl.md'), 'Last event covered: built.\n');
+    }
+    board(['data', '/a-tl'], ['workspace', '/a-tl'], ['c', '/a-tl']);
+    const got = await read();
+    assert.deepStrictEqual(got.map((p) => [p.state?.file, p.statusSrc?.file]), ['data', 'workspace', 'c'].map((n) => [`../${n}/board/state/tl.md`, `../${n}/board/state/tl.md`]));
+  });
+
+  test('a state file reached through a link, even within its own folder, is not read', async () => {
+    const f = sibling('sample-tool');
+    fs.mkdirSync(path.join(f, 'other'));
+    fs.writeFileSync(path.join(f, 'other', 'tl.md'), 'Last event covered: another file.\n');
+    fs.mkdirSync(path.join(f, 'board'));
+    fs.symlinkSync(path.join(f, 'other'), path.join(f, 'board', 'state'), 'junction');
+    board(['sample-tool', '/a-tl']);
+    assert.strictEqual((await read())[0].state, undefined);
   });
 
   test('the project\'s own folder is known by its real path, not only its name', async () => {

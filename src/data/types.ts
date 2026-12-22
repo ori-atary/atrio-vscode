@@ -283,7 +283,7 @@ export interface SubProjectWindow {
 export interface SubProject {
   /** "sub-" and a mark of the row's repository, command and name: how a view names this row to the host. */
   id: string;
-  /** The row has the same folder and command as this earlier row, whose window is then not read twice. */
+  /** The row has the folder and command, or the window, of this earlier row, and is not counted a second time. */
   sameAs?: string;
   name: string;
   /** The folder's name beside the project's own; absent when the row gives none that can be a folder's name. */

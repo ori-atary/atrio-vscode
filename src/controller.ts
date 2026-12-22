@@ -2,7 +2,6 @@
 // an allow-list and the current snapshot before it does anything, because a webview's message is data, not a
 // command: a record's text is drawn in it, and no text may ever turn into an action.
 
-import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
@@ -11,8 +10,7 @@ import { Deliverer } from './actions/deliver';
 import { HelpWhat, runHelp } from './actions/help';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
-import { liesInside } from './data/subagents';
-import { siblingFolder } from './data/subprojects';
+import { siblingFolder, stateFileOf } from './data/subprojects';
 import { NeedItem, Source, SubProject } from './data/types';
 
 export type Intent =
@@ -185,8 +183,8 @@ export class Controller {
       return;
     }
     const folder = await siblingFolder(this.model.root, lead.repository);
-    const file = folder && folder !== 'link' ? path.join(folder, 'board', 'state', 'tl.md') : undefined;
-    if (!folder || !file || !(await liesInside(folder, file)) || !(await fs.promises.stat(file)).isFile()) {
+    const file = folder && folder !== 'link' ? await stateFileOf(folder) : undefined;
+    if (!file) {
       void vscode.window.showWarningMessage('That state file is not on this machine any more.');
       return;
     }
