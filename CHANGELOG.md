@@ -1,11 +1,6 @@
 # Changelog
 
-## 0.5.0 (experimental)
-
-The hand-over of a role window as three buttons, in order, each ticked only on a record.
-
-**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
-the window, and a reload ends every Claude Code panel in it.
+## Unreleased
 
 - **The CEO page reads as a page for a manager** (ATRIO's backlog item 146). One sentence says what waits on you; each
   decision is a card headed by its feature, or by the question itself, with **So what** and **Now what** in plain
@@ -27,6 +22,14 @@ the window, and a reload ends every Claude Code panel in it.
   note under the steps counts every step that gives no reason.
 - **Now what says what to do** in one sentence, and finds the options in "keep or delete", in "(A ..., B ..., C ...)"
   and in a yes or no the record recommends. An id inside a branch name no longer ties a decision to the wrong brief.
+
+## 0.5.0 (experimental)
+
+The hand-over of a role window as three buttons, in order, each ticked only on a record.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
 - **One button set per role: compact-roleopt.** It replaces Reset and message: **1 Prepare to reset** (a yes-or-no box
   first, saying whether the role is working or quiet, what its state file holds, and its reading against its lines),
   **2 Save before reset** and **3 Compact**. Each is open only when the one before is done, and is ticked only on a
