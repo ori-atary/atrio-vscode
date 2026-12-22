@@ -1,0 +1,1312 @@
+== sidebar
+<section>
+<h2>Needs you<button class="count link-count headline" title="Open the CEO page" aria-label="2 questions · 0 next steps. Open the CEO page">2 questions · 0 next steps</button>
+</h2>
+<p class="muted small">The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file.</p>
+<h3 class="group">Named in a brief or a state file: may come later, or be answered already<button class="count link-count" title="Open the CEO page" aria-label="2 named in a brief or a state file: may come later, or be answered already. Open the CEO page">2</button>
+</h3>
+<div class="card ask exec folded" data-need="brief:demo-HASH-1">
+<button class="xfold" aria-expanded="false" title="The export command · You can hand the whole board to someone outside the project as one file.">
+<span class="chev">▸</span>
+<span class="grow ellipsis">
+<span class="xfeature">The export command</span>
+<span class="muted"> · You can hand the whole board to someone outside the project as one file.</span>
+</span>
+</button>
+</div>
+<div class="card ask exec folded" data-need="cto:12:0">
+<button class="xfold" aria-expanded="false" title="The release tag waits for you, after the export merges.">
+<span class="chev">▸</span>
+<span class="grow ellipsis">
+<span>The release tag waits for you, after the export merges</span>
+</span>
+</button>
+</div>
+</section>
+<section>
+<h2>Organisation</h2>
+<div class="role" title="CTO: idle. The export brief is out.
+Model: model-a">
+<div class="row">
+<span class="dot idle" title="idle">
+</span>
+<button class="link grow ellipsis" title="Open the CTO page">CTO</button>
+<span class="pct " title="42% of the context window in use (168k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-cto-oldtonew)">42%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" aria-valuetext="42%" title="42% of the context window in use (168k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-cto-oldtonew)">
+<div class="fill " style="width: 42%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-cto-oldtonew)">
+</div>
+</div>
+<div class="small">
+<span class="muted">idle</span> · <span class="wrap">The export brief is out.</span>
+</div>
+<div class="small">
+<button class="link" data-key="set-cto" aria-expanded="false">compact-roleopt</button>
+</div>
+</div>
+<div class="role" title="Architect: idle. The consult on the export file is answered.
+Model: model-a">
+<div class="row">
+<span class="dot idle" title="idle">
+</span>
+<button class="link grow ellipsis" title="Open the Architect page">Architect</button>
+<span class="pct " title="18% of the context window in use (72k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-architect-oldtonew)">18%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="18" aria-valuetext="18%" title="18% of the context window in use (72k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-architect-oldtonew)">
+<div class="fill " style="width: 18%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-architect-oldtonew)">
+</div>
+</div>
+<div class="small">
+<span class="muted">idle</span> · <span class="wrap">The consult on the export file is answered.</span>
+</div>
+<div class="small">
+<button class="link" data-key="set-architect" aria-expanded="false">compact-roleopt</button>
+</div>
+</div>
+<div class="role" title="Team Lead: supervising 1 worker, 1 reviewer. Starting lane E1 and its review.
+Model: model-a">
+<div class="row">
+<span class="dot working" title="supervising 1 worker, 1 reviewer">
+</span>
+<button class="link grow ellipsis" title="Open the Team Lead page">Team Lead</button>
+<span class="pct soon" title="57% of the context window in use (228k of 400k tokens in use)
+Past 55%: start no long step and no high-volume task
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-tl-oldtonew)">57%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57" aria-valuetext="57%, Past 55%: start no long step and no high-volume task" title="57% of the context window in use (228k of 400k tokens in use)
+Past 55%: start no long step and no high-volume task
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-tl-oldtonew)">
+<div class="fill soon" style="width: 57%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-tl-oldtonew)">
+</div>
+</div>
+<div class="small past soon">Past 55%: start no long step and no high-volume task</div>
+<div class="small">
+<button class="link sub-open" title="Open the Team Lead's sub-agents" aria-label="supervising 1 worker, 1 reviewer. Open the Team Lead's sub-agents">supervising 1 worker, 1 reviewer</button> · <span class="wrap">Starting lane E1 and its review.</span>
+</div>
+<div class="small subs-line">
+<button class="link" title="Open the Team Lead's sub-agents" aria-label="1 worker, 1 reviewer running. Open the Team Lead's sub-agents">1 worker, 1 reviewer running</button> <button class="link muted" aria-expanded="true" aria-label="Hide the list of sub-agents here">hide list</button>
+</div>
+<ul class="subs">
+<li class="subrow" title="worker, lane E1: Build lane E1: the export command">
+<div class="subrow-main">
+<span class="tag worker">worker</span> <b class="sublane">E1</b>
+</div>
+<button class="link small" title="Open lane E1 on the Board" aria-label="Open lane E1 on the Board">board</button>
+</li>
+<li class="subrow" title="reviewer, lane E1: Review lane E1 at HASH. Latest step: Bash: Run the export tests
+Opens its transcript, read-only">
+<div class="subrow-main" role="button" tabindex="0" aria-label="Open the transcript of the reviewer, lane E1: Review lane E1 at HASH. Latest step: Bash: Run the export tests">
+<span class="tag reviewer">reviewer</span> <b class="sublane">E1</b>
+<span class="muted ellipsis substep"> · Bash: Run the export tests</span>
+</div>
+<button class="link small" title="Open lane E1 on the Board" aria-label="Open lane E1 on the Board">board</button>
+</li>
+</ul>
+<div class="compact-set" role="group" aria-label="compact-roleopt for the Team Lead">
+<div class="compact-title">compact-roleopt</div>
+<ol class="csteps">
+<li class="cstep done">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">✓</span>
+<button class="btn step mini" data-key="step-tl-prepare" title="The 55% notice by hand: start no long step. Asks yes or no first, then shows the text before it goes." aria-describedby="step-tl-prepare-say">1 Prepare to reset</button>
+</div>
+<div class="small cstep-say" id="step-tl-prepare-say">Done: the gauge gave the window its own short-step notice.</div>
+</li>
+<li class="cstep open">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step mini" data-key="step-tl-save" title="Sends /atrio-tl-oldtonew: the hand-over, as at the hand-over line. Shows the text before it goes." aria-describedby="step-tl-save-say">2 Save before reset</button>
+</div>
+<div class="small cstep-say muted" id="step-tl-save-say">Missing: the gauge records no hand-over.</div>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step mini off" data-key="step-tl-compact" title="Step 2 first: the gauge records no hand-over." aria-disabled="true" aria-describedby="step-tl-compact-why step-tl-compact-say">3 Compact<span class="unproven"> (not yet proven by hand)</span>
+</button>
+</div>
+<div class="small cstep-say muted" id="step-tl-compact-say">Waits for step 2.</div>
+<span class="sr-only" id="step-tl-compact-why">Step 2 first: the gauge records no hand-over.</span>
+</li>
+</ol>
+</div>
+</div>
+</section>
+<section>
+<h2>In flight<button class="count link-count" title="Open the board" aria-label="1 in flight. Open the board">1</button>
+</h2>
+<div class="item" title="the export command
+Opens it on the Board" role="button" tabindex="0" aria-label="demo-HASH-1: the export command">
+<div class="grow">
+<div class="ellipsis">the export command <span class="id muted" title="demo-HASH-1">HASH-1</span>
+</div>
+<div class="small muted ellipsis" title="2026-12-15, 09:10: Lane E1 built; review running. Lane E2 waits for E1.">2026-12-15, 09:10: Lane E1 built; review running. Lane E2 waits for E1.</div>
+<div class="small ellipsis lanes-line" title="E1: Lane E1 built; review running.
+E2: Lane E2 waits for E1.">E1: Lane E1 built; review running. · E2: Lane E2 waits for E1.</div>
+</div>
+</div>
+</section>
+<section>
+<h2>Backlog<button class="count link-count" title="Open the board" aria-label="4 backlog. Open the board">4</button>
+</h2>
+<div class="item" title="Refuse a write outside the lane
+Opens it on the Board" role="button" tabindex="0" aria-label="P0, #12: Refuse a write outside the lane">
+<span class="lvl P0">P0</span>
+<span class="id">#12</span>
+<span class="grow ellipsis">Refuse a write outside the lane</span>
+<span class="size">M</span>
+</div>
+<div class="item" title="First value in ten minutes
+Opens it on the Board" role="button" tabindex="0" aria-label="P1, #7: First value in ten minutes">
+<span class="lvl P1">P1</span>
+<span class="id">#7</span>
+<span class="grow ellipsis">First value in ten minutes</span>
+<span class="size">M</span>
+</div>
+<div class="item" title="Measure the hand-over's cost
+Opens it on the Board" role="button" tabindex="0" aria-label="P2, #3: Measure the hand-over's cost">
+<span class="lvl P2">P2</span>
+<span class="id">#3</span>
+<span class="grow ellipsis">Measure the hand-over's cost</span>
+<span class="size">S</span>
+</div>
+<div class="item" title="Tidy the docs index
+Opens it on the Board" role="button" tabindex="0" aria-label="P3, #21: Tidy the docs index">
+<span class="lvl P3">P3</span>
+<span class="id">#21</span>
+<span class="grow ellipsis">Tidy the docs index</span>
+<span class="size">S</span>
+</div>
+</section>
+<div class="foot">
+<div>
+<span class="guard" title="Role guard: the hook is set in .claude/settings.json." tabindex="0" aria-label="Role guard: the hook is set in .claude/settings.json.">
+<span class="dot guard-on" aria-hidden="true">
+</span> Role guard <span class="muted">on</span>
+</span>
+</div>
+<div>
+<button class="link">CEO page</button>
+</div>
+<div>ATRIO v2.6 · Read at 10:00</div>
+</div>
+== map
+<div class="tabs" role="tablist">
+<button class="tab on" role="tab" aria-selected="true">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row">
+<h1 class="grow">Activity map</h1>
+<span class="muted small">From the commits on main and the board records, the last 2 days. One line per direction: ×N on a line is how many moves it carries, a plain number is that move in the list.</span>
+</div>
+<div class="cols">
+<div>
+<svg class="map" viewBox="0 0 880 400" role="img" aria-label="The organisation and its recent moves">
+<defs>
+<marker id="m-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" style="fill: var(--acc);">
+</path>
+</marker>
+<marker id="m-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" style="fill: var(--ok);">
+</path>
+</marker>
+<marker id="m-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" style="fill: var(--warn);">
+</path>
+</marker>
+<marker id="m-merge" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+<path d="M0 0 L10 5 L0 10 z" style="fill: #b48ead;">
+</path>
+</marker>
+</defs>
+<line class="tree" x1="440" y1="32" x2="440" y2="160">
+</line>
+<line class="tree" x1="440" y1="160" x2="170" y2="268">
+</line>
+<line class="tree" x1="440" y1="160" x2="680" y2="268">
+</line>
+<line class="tree" x1="680" y1="268" x2="580" y2="372">
+</line>
+<line class="tree" x1="680" y1="268" x2="780" y2="372">
+</line>
+<g>
+<path class="edge k-Accepted" d="M440.0 137.0 Q476.0 96.0 440.0 55.0" marker-end="url(#m-warn)" style="stroke-width: 1.6;">
+<title>#2 Accepted: Accept brief demo-HASH-5: numbered releases</title>
+</path>
+<path class="edge k-Merged" d="M632.8 246.8 Q574.8 181.2 487.2 181.2" marker-end="url(#m-merge)" style="stroke-width: 1.6;">
+<title>#3 Merged: Merge issue/demo-HASH-1-export (lane E1)</title>
+</path>
+<path class="edge k-Review" d="M758.7 349.8 Q734.3 315.8 701.3 290.2" marker-end="url(#m-ok)" style="stroke-width: 1.6;">
+<title>#4 Review: Record the review of lane E1: PASS-WITH-MINORS</title>
+</path>
+<path class="edge k-Plan" d="M658.7 290.2 Q625.7 315.8 601.3 349.8" marker-end="url(#m-acc)" style="stroke-width: 1.6;">
+<title>#5 Plan: Lanes of brief demo-HASH-1: E1 and E2</title>
+</path>
+<path class="edge k-Consult" d="M222.8 246.9 Q307.2 219.6 387.2 181.1" marker-end="url(#m-acc)" style="stroke-width: 1.6;">
+<title>#6 Consult: Consult demo-HASH-2: where the export writes its file</title>
+</path>
+<path class="edge k-Decision" d="M440.0 55.0 Q404.0 96.0 440.0 137.0" marker-end="url(#m-warn)" style="stroke-width: 1.6;">
+<title>#7 Decision: Record the CEO's go on the export's grant</title>
+</path>
+<path class="edge k-Brief" d="M487.2 181.2 Q545.2 246.8 632.8 246.8" marker-end="url(#m-acc)" style="stroke-width: 1.6;">
+<title>#8 Brief: Brief demo-HASH-1: the export command</title>
+</path>
+</g>
+<g class="node " transform="translate(376 12)" style="cursor: default;" role="button" tabindex="0" aria-label="Open the CEO page">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">You (CEO)</text>
+<text class="sub" x="64" y="31">2 questions</text>
+</g>
+<g class="node idle" transform="translate(376 140)" style="cursor: pointer;" role="button" tabindex="0" aria-label="Open the CTO tab">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">CTO</text>
+<text class="sub" x="64" y="31">42% · idle</text>
+<title>The export brief is out.</title>
+</g>
+<g class="node idle" transform="translate(106 248)" style="cursor: pointer;" role="button" tabindex="0" aria-label="Open the Architect tab">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">Architect</text>
+<text class="sub" x="64" y="31">18% · idle</text>
+<title>The consult on the export file is answered.</title>
+</g>
+<g class="node working" transform="translate(616 248)" style="cursor: pointer;" role="button" tabindex="0" aria-label="Open the Team Lead tab">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">Team Lead</text>
+<text class="sub" x="64" y="31">57% · supervising 1 worker, 1 reviewer</text>
+<title>Starting lane E1 and its review.</title>
+</g>
+<g class="node working" transform="translate(516 352)" style="cursor: default;">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">Workers</text>
+<text class="sub" x="64" y="31">1 running</text>
+<title>Build lane E1: the export command</title>
+</g>
+<g class="node working" transform="translate(716 352)" style="cursor: default;">
+<rect width="128" height="40" rx="7">
+</rect>
+<text x="64" y="16">Reviewers</text>
+<text class="sub" x="64" y="31">1 running</text>
+<title>Review lane E1 at HASH</title>
+</g>
+<g>
+<g class="num k-Accepted" transform="translate(458.0 96.0)">
+<circle r="8">
+</circle>
+<text>2</text>
+<title>#2 Accepted: Accept brief demo-HASH-5: numbered releases</title>
+</g>
+<g class="num k-Merged" transform="translate(567.4 197.6)">
+<circle r="8">
+</circle>
+<text>3</text>
+<title>#3 Merged: Merge issue/demo-HASH-1-export (lane E1)</title>
+</g>
+<g class="num k-Review" transform="translate(732.2 317.9)">
+<circle r="8">
+</circle>
+<text>4</text>
+<title>#4 Review: Record the review of lane E1: PASS-WITH-MINORS</title>
+</g>
+<g class="num k-Plan" transform="translate(627.8 317.9)">
+<circle r="8">
+</circle>
+<text>5</text>
+<title>#5 Plan: Lanes of brief demo-HASH-1: E1 and E2</title>
+</g>
+<g class="num k-Consult" transform="translate(306.1 216.8)">
+<circle r="8">
+</circle>
+<text>6</text>
+<title>#6 Consult: Consult demo-HASH-2: where the export writes its file</title>
+</g>
+<g class="num k-Decision" transform="translate(422.0 96.0)">
+<circle r="8">
+</circle>
+<text>7</text>
+<title>#7 Decision: Record the CEO's go on the export's grant</title>
+</g>
+<g class="num k-Brief" transform="translate(552.6 230.4)">
+<circle r="8">
+</circle>
+<text>8</text>
+<title>#8 Brief: Brief demo-HASH-1: the export command</title>
+</g>
+</g>
+</svg>
+<div class="legend">
+<span>
+<span class="swatch" style="background: var(--acc);">
+</span>brief, plan, consult, docs</span>
+<span>
+<span class="swatch" style="background: var(--ok);">
+</span>review</span>
+<span>
+<span class="swatch" style="background: var(--warn);">
+</span>decision, acceptance</span>
+<span>
+<span class="swatch" style="background: rgb(180, 142, 173);">
+</span>merge</span>
+</div>
+<div class="events">
+<h3>8 moves in the last 2 days, newest first</h3>
+<div class="ev" tabindex="0">
+<span class="n">1</span>
+<span class="k">State</span>
+<span class="muted ellipsis" title="Team Lead">Team Lead</span>
+<span class="ellipsis" title="TL state: lane E1 merged">TL state: lane E1 merged</span>
+<span class="t" title="commit HASH">09:40 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">2</span>
+<span class="k">Accepted</span>
+<span class="muted ellipsis" title="CTO → You (CEO)">CTO → You (CEO)</span>
+<span class="ellipsis" title="Accept brief demo-HASH-5: numbered releases">Accept brief demo-HASH-5: numbered releases</span>
+<span class="t" title="commit HASH">09:30 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">3</span>
+<span class="k">Merged</span>
+<span class="muted ellipsis" title="Team Lead → CTO">Team Lead → CTO</span>
+<span class="ellipsis" title="Merge issue/demo-HASH-1-export (lane E1)">Merge issue/demo-HASH-1-export (lane E1)</span>
+<span class="t" title="commit HASH">09:20 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">4</span>
+<span class="k">Review</span>
+<span class="muted ellipsis" title="Reviewers → Team Lead">Reviewers → Team Lead</span>
+<span class="ellipsis" title="Record the review of lane E1: PASS-WITH-MINORS">Record the review of lane E1: PASS-WITH-MINORS</span>
+<span class="t" title="commit HASH">09:00 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">5</span>
+<span class="k">Plan</span>
+<span class="muted ellipsis" title="Team Lead → Workers">Team Lead → Workers</span>
+<span class="ellipsis" title="Lanes of brief demo-HASH-1: E1 and E2">Lanes of brief demo-HASH-1: E1 and E2</span>
+<span class="t" title="commit HASH">08:00 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">6</span>
+<span class="k">Consult</span>
+<span class="muted ellipsis" title="Architect → CTO">Architect → CTO</span>
+<span class="ellipsis" title="Consult demo-HASH-2: where the export writes its file">Consult demo-HASH-2: where the export writes its file</span>
+<span class="t" title="commit HASH">07:30 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">7</span>
+<span class="k">Decision</span>
+<span class="muted ellipsis" title="You (CEO) → CTO">You (CEO) → CTO</span>
+<span class="ellipsis" title="Record the CEO's go on the export's grant">Record the CEO's go on the export's grant</span>
+<span class="t" title="commit HASH">07:00 · HASH</span>
+</div>
+<div class="ev" tabindex="0">
+<span class="n">8</span>
+<span class="k">Brief</span>
+<span class="muted ellipsis" title="CTO → Team Lead">CTO → Team Lead</span>
+<span class="ellipsis" title="Brief demo-HASH-1: the export command">Brief demo-HASH-1: the export command</span>
+<span class="t" title="commit HASH">06:00 · HASH</span>
+</div>
+</div>
+</div>
+<div class="detail">
+<p class="muted">Choose a move on the map or in the list to read it.</p>
+<p class="muted small">The map reads git: who moved what from the commit's files (a review record is the reviewers' move to the Team Lead, a merge the Team Lead's to the CTO, and so on). A role's move inside its own records is listed, not drawn.</p>
+</div>
+</div>
+</div>
+== timeline
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab on" role="tab" aria-selected="true">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row">
+<h1 class="grow">Timeline</h1>
+<span class="muted small">The queue, from the board's records</span>
+</div>
+<h3>In progress</h3>
+<p class="note">
+<span>The backlog's In flight list decides what is in flight <button class="link small" title="Open board/BACKLOG.md at line 5">board/BACKLOG.md:5</button>. </span>Each lane's state is one word read from its latest state line, with the date that line carries.</p>
+<div class="q-brief">
+<div class="q-row">
+<span class="strong">demo-HASH-1</span> <span>the export command</span> <span class="muted small q-counts">(2 open, 0 finished) </span>
+<button class="link small" title="Open board/briefs/demo-HASH-1.md at line 9">board/briefs/demo-HASH-1.md:9</button>
+</div>
+<ol class="plain small q-lanes q-moving">
+<li class="q-row q-lane">
+<span class="strong">Lane E1</span> <span class="stage st-run" title="Read from the lane's latest state line">in review</span> <span class="small ellipsis q-said" title="Lane E1 built; review running.">Lane E1 built; review running.</span> <span class="mono muted small">· line of 2026-12-15 09:10 </span>
+<button class="link small" title="Open board/briefs/demo-HASH-1/lanes.md at line 9">board/briefs/demo-HASH-1/lanes.md:9</button>
+</li>
+<li class="q-row q-lane">
+<span class="strong">Lane E2</span> <span class="stage st-bad" title="No state word fits the lane's latest line; the panel does not guess">state not read</span> <span class="small ellipsis q-said" title="Lane E2 waits for E1.">Lane E2 waits for E1.</span> <span class="mono muted small">· line of 2026-12-15 09:10 </span>
+<button class="link small" title="Open board/briefs/demo-HASH-1/lanes.md at line 9">board/briefs/demo-HASH-1/lanes.md:9</button>
+</li>
+</ol>
+</div>
+<h3>Next</h3>
+<p class="note">The backlog's ranked table, in rank order, the first 4 not in progress. A condition is the row's own words, quoted.</p>
+<ol class="plain small q-next">
+<li class="q-row">
+<span class="strong">item 12 · P0 · M</span> <span>Refuse a write outside the lane</span> <button class="link small" title="Open board/BACKLOG.md at line 10">board/BACKLOG.md:10</button>
+</li>
+<li class="q-row">
+<span class="strong">item 7 · P1 · M</span> <span>First value in ten minutes</span> <button class="link small" title="Open board/BACKLOG.md at line 11">board/BACKLOG.md:11</button>
+</li>
+<li class="q-row">
+<span class="strong">item 3 · P2 · S</span> <span>Measure the hand-over's cost</span> <button class="link small" title="Open board/BACKLOG.md at line 13">board/BACKLOG.md:13</button>
+</li>
+<li class="q-row">
+<span class="strong">item 21 · P3 · S</span> <span>Tidy the docs index</span> <button class="link small" title="Open board/BACKLOG.md at line 14">board/BACKLOG.md:14</button>
+</li>
+</ol>
+<p class="note">Ranked above these but in progress, so not listed: item 9.</p>
+<h3>Forecast</h3>
+<p class="note">Neither the CTO's plan nor the board gives a forecast, and the panel makes none of its own.</p>
+<h3>The next five days</h3>
+<p class="note">No roadmap plan is set (the setting atrio.roadmapFile) or kept at board/roadmap/plan.json.<span> <button class="link">Set a plan file</button>
+</span>
+</p>
+<p class="note">The days show only what a state file dates; briefs in flight and decisions waiting are not drawn on them, because no record dates them.</p>
+<div class="tl" style="grid-template-columns: minmax(180px, 2fr) repeat(5, minmax(70px, 1fr));">
+<div class="hd">Work</div>
+<div class="hd today">Tue 15 (today)</div>
+<div class="hd">Wed 16</div>
+<div class="hd">Thu 17</div>
+<div class="hd">Fri 18</div>
+<div class="hd">Sat 19</div>
+<div class="lbl" title="Planned for Dec 17: the tag." role="button" tabindex="0" aria-label="Open Planned for Dec 17: the tag.">
+<div class="ellipsis">Planned for Dec 17: the tag.</div>
+<div class="muted small ellipsis">CTO</div>
+</div>
+<div class="cell" style="grid-column: 2 / -1; display: grid; grid-template-columns: repeat(5, 1fr);">
+<div class="bar plan milestone" title="Planned for Dec 17: the tag. · dated in the state file" style="grid-column: 3 / 4;">dated in the state file</div>
+</div>
+<div class="lbl" title="The merge is planned for 2026-12-16." role="button" tabindex="0" aria-label="Open The merge is planned for 2026-12-16.">
+<div class="ellipsis">The merge is planned for 2026-12-16.</div>
+<div class="muted small ellipsis">Team Lead</div>
+</div>
+<div class="cell" style="grid-column: 2 / -1; display: grid; grid-template-columns: repeat(5, 1fr);">
+<div class="bar plan milestone" title="The merge is planned for 2026-12-16. · dated in the state file" style="grid-column: 2 / 3;">dated in the state file</div>
+</div>
+</div>
+<div class="legend">
+<span>
+<span class="swatch bar run" style="margin: 0px;">
+</span>running</span>
+<span>
+<span class="swatch" style="border: 1.5px dashed var(--acc);">
+</span>planned</span>
+<span>
+<span class="swatch" style="background: var(--warn);">
+</span>waits on you</span>
+<span>
+<span class="swatch" style="background: rgb(180, 142, 173);">
+</span>merge</span>
+<span>
+<span class="swatch" style="background: rgba(128, 128, 128, 0.35);">
+</span>done</span>
+</div>
+</div>
+== board
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab on" role="tab" aria-selected="true">Board</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row board-head">
+<h1 class="grow">Board</h1>
+<input type="search" class="filter" data-key="board-filter" placeholder="Filter by id or words" aria-label="Filter the board" value="">
+</div>
+<div class="board">
+<div class="bcol" data-col="backlog">
+<h3>Backlog<span class="count">4</span>
+<select class="order" aria-label="Order the Backlog list" title="P0 first, then newest created; the same order as the sidebar. The orders by tokens show only when this list's records carry an estimate or a measured cost.">
+<option value="rank" selected="">Priority</option>
+<option value="created">Newest created</option>
+</select>
+</h3>
+<div class="blist" tabindex="0" aria-label="Backlog">
+<div class="bcard" data-key="row:12">
+<button class="bsum" aria-expanded="false" title="Refuse a write outside the lane
+added 2026-12-15">
+<div class="row">
+<span class="id mono">#12</span>
+<span class="lvl P0">P0</span>
+<span class="size">M</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">Refuse a write outside the lane</div>
+</button>
+</div>
+<div class="bcard" data-key="row:7">
+<button class="bsum" aria-expanded="false" title="First value in ten minutes
+added 2026-12-15">
+<div class="row">
+<span class="id mono">#7</span>
+<span class="lvl P1">P1</span>
+<span class="size">M</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">First value in ten minutes</div>
+</button>
+</div>
+<div class="bcard" data-key="row:3">
+<button class="bsum" aria-expanded="false" title="Measure the hand-over's cost
+added 2026-12-15">
+<div class="row">
+<span class="id mono">#3</span>
+<span class="lvl P2">P2</span>
+<span class="size">S</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">Measure the hand-over's cost</div>
+</button>
+</div>
+<div class="bcard" data-key="row:21">
+<button class="bsum" aria-expanded="false" title="Tidy the docs index
+added 2026-12-15">
+<div class="row">
+<span class="id mono">#21</span>
+<span class="lvl P3">P3</span>
+<span class="size">S</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">Tidy the docs index</div>
+</button>
+</div>
+</div>
+</div>
+<div class="bcol" data-col="progress">
+<h3>In progress<span class="count">1</span>
+<select class="order" aria-label="Order the In progress list" title="P0 first, then newest created; the same order as the sidebar. The orders by tokens show only when this list's records carry an estimate or a measured cost.">
+<option value="rank" selected="">Priority</option>
+<option value="created">Newest created</option>
+<option value="estimate">Largest estimate</option>
+</select>
+</h3>
+<div class="blist" tabindex="0" aria-label="In progress">
+<div class="bcard" data-key="row:9">
+<button class="bsum" aria-expanded="false" title="The export command
+since 2026-12-15, 0 days">
+<div class="row">
+<span class="id mono">#9</span>
+<span class="lvl P1">P1</span>
+<span class="size">S</span>
+<span class="grow">
+</span>
+<span class="stage st-warn">in review</span>
+</div>
+<div class="btitle ellipsis">The export command</div>
+</button>
+<ul class="plain small lanes">
+<li class="ellipsis" title="E1: Lane E1 built; review running." role="button" tabindex="0" aria-label="Open the lane file at E1">
+<span class="mono">Lane E1</span> <span class="muted">Lane E1 built; review running.</span>
+</li>
+<li class="ellipsis" title="E2: Lane E2 waits for E1." role="button" tabindex="0" aria-label="Open the lane file at E2">
+<span class="mono">Lane E2</span> <span class="muted">Lane E2 waits for E1.</span>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="bcol" data-col="done">
+<h3>Done<span class="count">2</span>
+<select class="order" aria-label="Order the Done list" title="P0 first, then newest created; the same order as the sidebar. The orders by tokens show only when this list's records carry an estimate or a measured cost.">
+<option value="rank" selected="">Priority</option>
+<option value="created">Newest created</option>
+<option value="finished">Latest finished</option>
+</select>
+</h3>
+<div class="blist" tabindex="0" aria-label="Done">
+<div class="bcard" data-key="brief:demo-HASH-5">
+<button class="bsum" aria-expanded="false" title="Numbered releases
+accepted 2026-12-14, 0 days">
+<div class="row">
+<span class="id mono">HASH-5</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">Numbered releases</div>
+</button>
+</div>
+<div class="bcard" data-key="brief:demo-HASH-1">
+<button class="bsum" aria-expanded="false" title="The name check
+accepted 2026-12-13, 0 days">
+<div class="row">
+<span class="id mono">HASH-1</span>
+<span class="grow">
+</span>
+</div>
+<div class="btitle ellipsis">The name check</div>
+</button>
+</div>
+</div>
+</div>
+</div>
+<p class="note">Read from board/BACKLOG.md and the briefs; the panel never writes them. ATRIO gives work a budget in tokens (or the unit the installation profile names), not in hours, so "Given" and "Took" are in that unit. Days are calendar days from a card's date to its acceptance, or to today while it is open. A date marked "git" is the day git recorded, because the record itself holds none.</p>
+</div>
+== ceo
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab on" role="tab" aria-selected="true">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page ceo">
+<h1>CEO page</h1>
+<p class="lead">The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file.</p>
+<h2 class="needs-head">Needs you<span class="count">2 questions · 0 next steps</span>
+</h2>
+<h3>Named in a brief or a state file: may come later, or be answered already (2)</h3>
+<div class="card ask exec" data-need="brief:demo-HASH-1">
+<div class="xhead">
+<div class="xfeature">The <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> command</div>
+<div class="ximpact">You can hand the whole board to someone outside the project as one file.</div>
+</div>
+<div class="xrow">
+<div class="xlabel">What</div>
+<div class="xbody wrap">Whether the <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> includes the reviews, or the briefs only.</div>
+</div>
+<div class="xrow">
+<div class="xlabel">So what</div>
+<div class="xbody wrap">The reviews name people who have not agreed to be shown<div class="small muted">Its brief is in flight: 0 of 2 lanes finished.</div>
+</div>
+</div>
+<div class="xrow">
+<div class="xlabel">Now what</div>
+<div class="xbody wrap">
+<div>
+<div class="todo">Choose one.</div>
+<div class="small">
+<span class="muted">Recommended: </span>the briefs only</div>
+<div class="btns">
+<button class="btn mini" title="Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.">With the reviews</button>
+<button class="btn mini" title="Starts your answer with this choice. You can add your own words, and you see the whole text before it goes.">The briefs only</button>
+<button class="btn mini" title="Type your answer here, under the question.">Other answer</button>
+</div>
+</div>
+</div>
+</div>
+<div class="small also-in" title="The same question is asked in these records too; it is shown and counted once.">
+<span class="muted">Also in </span>
+<button class="link small" title="Open board/state/cto.md at line 10">cto.md:10</button>
+</div>
+<div class="btns">
+<button class="link small" aria-expanded="false">Details</button>
+<button class="link small" title="Open board/briefs/demo-HASH-1.md at line 16">board/briefs/demo-HASH-1.md:16</button>
+</div>
+</div>
+<div class="card ask exec" data-need="cto:12:0">
+<div class="xhead">
+<div class="xfeature">The release tag waits for you, after the <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> merges<span class="tag src" title="Read from the CTO's state file; no feature is named">inferred</span>
+</div>
+</div>
+<div class="xrow">
+<div class="xlabel">What</div>
+<div class="xbody wrap">The release tag waits for you, after the <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> merges.</div>
+</div>
+<div class="xrow">
+<div class="xlabel">Now what</div>
+<div class="xbody wrap">
+<div>
+<div class="todo">Named in the CTO's state: answer in your own words.</div>
+<div class="btns">
+<button class="btn mini" title="Type your answer here, under the question.">Answer the CTO</button>
+</div>
+</div>
+</div>
+</div>
+<div class="btns">
+<button class="link small" aria-expanded="false">Details</button>
+<button class="link small" title="Open board/state/cto.md at line 12">board/state/cto.md:12</button>
+</div>
+</div>
+<p class="note">The panel never answers for you: you see your words, quoted against the question, before they go to the window that asked.</p>
+<h2 class="needs-head">How things stand</h2>
+<h3>Under way</h3>
+<p class="note">The briefs in flight, as the backlog lists them.</p>
+<ul class="plain">
+<li>
+<span title="demo-HASH-1">the export command</span>
+<span class="muted"> · 0 of 2 lanes finished</span> <button class="link small" title="Open board/briefs/demo-HASH-1.md at line 9">brief</button>
+</li>
+</ul>
+<details class="fold" data-fold="glossary">
+<summary>
+<h3>Glossary (4)</h3>
+</summary>
+<dl class="glossary">
+<dt>Brief</dt>
+<dd>The CTO's written request for one piece of work, with its budget and its definition of done. <button class="link small" title="Open board/GLOSSARY.md at line 5">board/GLOSSARY.md:5</button>
+</dd>
+<dt>Gauge</dt>
+<dd>How full a role's context window is, against its hand-over line. <button class="link small" title="Open board/GLOSSARY.md at line 6">board/GLOSSARY.md:6</button>
+</dd>
+<dt>Export</dt>
+<dd>The one JSON file the command writes <button class="link small" title="Open board/briefs/demo-HASH-1.md at line 20">board/briefs/demo-HASH-1.md:20</button>
+</dd>
+<dt>Lane</dt>
+<dd>One worker's part of a brief, in its own worktree. <button class="link small" title="Open board/briefs/demo-HASH-1.md at line 20">board/briefs/demo-HASH-1.md:20</button>
+</dd>
+</dl>
+</details>
+<p class="whole">The CTO keeps your page outside the repository. <button class="btn mini">Open it in the browser</button> <button class="link small" title="Open board/state/cto.md at line 7">where it is named</button>
+</p>
+</div>
+== role:cto
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab on" role="tab" aria-selected="true">CTO 42%<span class="x" title="Close">×</span>
+</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row">
+<span class="dot idle" title="idle">
+</span>
+<h1 class="grow">CTO</h1>
+<span class="pct " title="42% of the context window in use (168k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-cto-oldtonew)">42%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" aria-valuetext="42%" title="42% of the context window in use (168k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-cto-oldtonew)">
+<div class="fill " style="width: 42%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-cto-oldtonew)">
+</div>
+</div>
+<p>
+<span class="muted">idle · </span>The export brief is out. <button class="link small" title="Open transcript (this machine)">source</button>
+</p>
+<div class="compact-set" role="group" aria-label="compact-roleopt for the CTO">
+<div class="compact-title">compact-roleopt</div>
+<ol class="csteps">
+<li class="cstep open">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step" data-key="step-cto-prepare" title="The 55% notice by hand: start no long step. Asks yes or no first, then shows the text before it goes." aria-describedby="step-cto-prepare-say">1 Prepare to reset</button>
+</div>
+<div class="small cstep-say muted" id="step-cto-prepare-say">Not done.</div>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step off" data-key="step-cto-save" title="Step 1 first: the window has to be prepared before it saves." aria-disabled="true" aria-describedby="step-cto-save-why step-cto-save-say">2 Save before reset</button>
+</div>
+<div class="small cstep-say muted" id="step-cto-save-say">Waits for step 1.</div>
+<span class="sr-only" id="step-cto-save-why">Step 1 first: the window has to be prepared before it saves.</span>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step off" data-key="step-cto-compact" title="Steps 1 and 2 first." aria-disabled="true" aria-describedby="step-cto-compact-why step-cto-compact-say">3 Compact<span class="unproven"> (not yet proven by hand)</span>
+</button>
+</div>
+<div class="small cstep-say muted" id="step-cto-compact-say">Waits for step 2.</div>
+<span class="sr-only" id="step-cto-compact-why">Steps 1 and 2 first.</span>
+</li>
+</ol>
+</div>
+<div class="btns">
+<button class="btn mini" title="Bind a VS Code terminal to this window for typed delivery">Choose its terminal</button>
+</div>
+<div class="cols">
+<div>
+<h3>Recent conversation</h3>
+<div class="msgs">
+<div class="msg user">
+<div class="who">Typed into the window · 05:00</div>
+<div class="wrap">/atrio-cto</div>
+</div>
+<div class="msg user">
+<div class="who">Typed into the window · 09:40</div>
+<div class="wrap">Is the export on track?</div>
+</div>
+<div class="msg assistant">
+<div class="who">CTO · 09:41</div>
+<div class="wrap">The export brief is out. Lane E1 is built and its review runs. One question waits on you.</div>
+</div>
+</div>
+</div>
+<div>
+<h3>Window</h3>
+<div class="kv">
+<span class="k">Session</span>
+<span class="mono">HASH</span>
+<span class="k">Generation</span>
+<span>2</span>
+<span class="k">Compactions seen</span>
+<span>1</span>
+<span class="k">Gauge read</span>
+<span>09:59 (30s ago)</span>
+<span class="k">Gauge</span>
+<span class="gauge-form">earlier gauge (0.2-era): its lines are percents of the window, from the project's hand_off_at</span>
+<span class="k">Hand-over line</span>
+<span class="lines">60% (notice at 55%)</span>
+<span class="k">Window size</span>
+<span>400k tokens, compacts at 65%, from the installation profile</span>
+<span class="k">Its hand-over</span>
+<span class="mono">/atrio-cto-oldtonew</span>
+<span class="k">Model</span>
+<span>model-a</span>
+</div>
+<div class="note">Seat file: <button class="link small" title="Open .claude/atrio/seats/cto.json">.claude/atrio/seats/cto.json</button>
+</div>
+<h3>State file</h3>
+<div class="note">
+<button class="link small" title="Open board/state/cto.md">board/state/cto.md</button>
+</div>
+<p class="small">
+<span class="muted">Last event covered: </span>2026-12-15, 09:00 local. The export brief is out; one question is open for the CEO.</p>
+<div class="small muted" style="margin-top: 6px;">Work in flight</div>
+<ul class="plain small">
+<li>
+<span class="wrap">demo-HASH-1 (the export): lane E1 built, review running. Open for the CEO: whether the export includes the reviews; the TL waits on his go for lane E2.</span> <button class="link small" title="Open board/state/cto.md at line 10">line 10</button>
+</li>
+<li>
+<span class="wrap">demo-HASH-5: accepted (the CEO's go 2026-12-14-go-release.md recorded it).</span> <button class="link small" title="Open board/state/cto.md at line 11">line 11</button>
+</li>
+<li>
+<span class="wrap">The release tag waits for him, after the export merges. Planned for Dec 17: the tag.</span> <button class="link small" title="Open board/state/cto.md at line 12">line 12</button>
+</li>
+</ul>
+<div class="small muted" style="margin-top: 6px;">Messages not yet handled</div>
+<ul class="plain small">
+<li>
+<span class="wrap">demo-HASH-1/tl/2: the TL's question about the docs page.</span> <button class="link small" title="Open board/state/cto.md at line 15">line 15</button>
+</li>
+</ul>
+<div class="small muted" style="margin-top: 6px;">Open checklist</div>
+<ul class="plain small">
+<li>
+<span class="wrap">Rank the finding in the backlog.</span> <button class="link small" title="Open board/state/cto.md at line 18">line 18</button>
+</li>
+</ul>
+</div>
+</div>
+</div>
+== role:architect
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab on" role="tab" aria-selected="true">Architect 18%<span class="x" title="Close">×</span>
+</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row">
+<span class="dot idle" title="idle">
+</span>
+<h1 class="grow">Architect</h1>
+<span class="pct " title="18% of the context window in use (72k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-architect-oldtonew)">18%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="18" aria-valuetext="18%" title="18% of the context window in use (72k of 400k tokens in use)
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-architect-oldtonew)">
+<div class="fill " style="width: 18%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-architect-oldtonew)">
+</div>
+</div>
+<p>
+<span class="muted">idle · </span>The consult on the export file is answered. <button class="link small" title="Open transcript (this machine)">source</button>
+</p>
+<div class="compact-set" role="group" aria-label="compact-roleopt for the Architect">
+<div class="compact-title">compact-roleopt</div>
+<ol class="csteps">
+<li class="cstep open">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step" data-key="step-architect-prepare" title="The 55% notice by hand: start no long step. Asks yes or no first, then shows the text before it goes." aria-describedby="step-architect-prepare-say">1 Prepare to reset</button>
+</div>
+<div class="small cstep-say muted" id="step-architect-prepare-say">Not done.</div>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step off" data-key="step-architect-save" title="Step 1 first: the window has to be prepared before it saves." aria-disabled="true" aria-describedby="step-architect-save-why step-architect-save-say">2 Save before reset</button>
+</div>
+<div class="small cstep-say muted" id="step-architect-save-say">Waits for step 1.</div>
+<span class="sr-only" id="step-architect-save-why">Step 1 first: the window has to be prepared before it saves.</span>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step off" data-key="step-architect-compact" title="Steps 1 and 2 first." aria-disabled="true" aria-describedby="step-architect-compact-why step-architect-compact-say">3 Compact<span class="unproven"> (not yet proven by hand)</span>
+</button>
+</div>
+<div class="small cstep-say muted" id="step-architect-compact-say">Waits for step 2.</div>
+<span class="sr-only" id="step-architect-compact-why">Steps 1 and 2 first.</span>
+</li>
+</ol>
+</div>
+<div class="btns">
+<button class="btn mini" title="Bind a VS Code terminal to this window for typed delivery">Choose its terminal</button>
+</div>
+<div class="cols">
+<div>
+<h3>Recent conversation</h3>
+<div class="msgs">
+<div class="msg user">
+<div class="who">Typed into the window · 00:00</div>
+<div class="wrap">/atrio-architect</div>
+</div>
+<div class="msg assistant">
+<div class="who">Architect · 01:40</div>
+<div class="wrap">The consult on the export file is answered.</div>
+</div>
+</div>
+</div>
+<div>
+<h3>Window</h3>
+<div class="kv">
+<span class="k">Session</span>
+<span class="mono">HASH</span>
+<span class="k">Generation</span>
+<span>2</span>
+<span class="k">Compactions seen</span>
+<span>0</span>
+<span class="k">Gauge read</span>
+<span>09:59 (30s ago)</span>
+<span class="k">Gauge</span>
+<span class="gauge-form">earlier gauge (0.2-era): its lines are percents of the window, from the project's hand_off_at</span>
+<span class="k">Hand-over line</span>
+<span class="lines">60% (notice at 55%)</span>
+<span class="k">Window size</span>
+<span>400k tokens, compacts at 65%, from the installation profile</span>
+<span class="k">Its hand-over</span>
+<span class="mono">/atrio-architect-oldtonew</span>
+<span class="k">Model</span>
+<span>model-a</span>
+</div>
+<div class="note">Seat file: <button class="link small" title="Open .claude/atrio/seats/architect.json">.claude/atrio/seats/architect.json</button>
+</div>
+<h3>State file</h3>
+<div class="note">
+<button class="link small" title="Open board/state/architect.md">board/state/architect.md</button>
+</div>
+<p class="small">
+<span class="muted">Last event covered: </span>2026-12-14, 22:00 local. The consult on the export's file is answered.</p>
+</div>
+</div>
+</div>
+== role:tl
+<div class="tabs" role="tablist">
+<button class="tab" role="tab" aria-selected="false">Activity map</button>
+<button class="tab" role="tab" aria-selected="false">Timeline</button>
+<button class="tab" role="tab" aria-selected="false">Board</button>
+<button class="tab on" role="tab" aria-selected="true">Team Lead 57%<span class="x" title="Close">×</span>
+</button>
+<button class="tab" role="tab" aria-selected="false">CEO page (2 questions)</button>
+<button class="tab" role="tab" aria-selected="false" title="Help: questions, tips, a bug report" aria-label="Help">?</button>
+</div>
+<div class="page">
+<div class="row">
+<span class="dot working" title="supervising 1 worker, 1 reviewer">
+</span>
+<h1 class="grow">Team Lead</h1>
+<span class="pct soon" title="57% of the context window in use (228k of 400k tokens in use)
+Past 55%: start no long step and no high-volume task
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-tl-oldtonew)">57%</span>
+</div>
+<div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57" aria-valuetext="57%, Past 55%: start no long step and no high-volume task" title="57% of the context window in use (228k of 400k tokens in use)
+Past 55%: start no long step and no high-volume task
+Window: 400k tokens, compacts at 65%, from the installation profile
+
+Lines:
+55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
+60%: hand over now (/atrio-tl-oldtonew)">
+<div class="fill soon" style="width: 57%;">
+</div>
+<div class="mark soon" style="left: 55%;" title="55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand">
+</div>
+<div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-tl-oldtonew)">
+</div>
+</div>
+<div class="small past soon">Past 55%: start no long step and no high-volume task</div>
+<p>
+<span class="muted">supervising 1 worker, 1 reviewer · </span>Starting lane E1 and its review. <button class="link small" title="Open transcript (this machine)">source</button>
+</p>
+<section class="subagents" id="subagents" tabindex="-1" aria-label="Sub-agents of the Team Lead">
+<h3>Sub-agents<span class="count">2 running</span>
+</h3>
+<p class="note sub-kinds">A worker builds one lane in its own worktree; a reviewer checks one change, fresh, and gives a verdict; a helper reads for its role.</p>
+<article class="card subcard" aria-label="worker: Build lane E1: the export command">
+<div class="subhead">
+<span class="tag worker">worker</span> <span class="subtitle">Build lane E1: the export command</span>
+</div>
+<div class="kv">
+<span class="k">Lane</span>
+<span>E1<span class="tag src" title="inferred from its title">inferred</span>
+</span>
+<span class="k">Brief</span>
+<span>
+<span class="mono">demo-HASH-1</span>
+<span class="tag src" title="inferred from the first lines of its prompt">inferred</span>
+</span>
+<span class="k">Model</span>
+<span>not on record<span class="muted"> · atrio-worker</span>
+</span>
+<span class="k">Running for</span>
+<span>30 min, since 09:30</span>
+<span class="k">Latest step</span>
+<span class="muted">its transcript is not on this machine</span>
+<span class="k">Context</span>
+<span class="muted">not known without its transcript</span>
+</div>
+<div class="btns">
+<button class="btn mini" title="Opens the Board on the card that holds this lane">Lane E1 on the Board</button>
+</div>
+</article>
+<article class="card subcard" aria-label="reviewer: Review lane E1 at HASH">
+<div class="subhead">
+<span class="tag reviewer">reviewer</span> <span class="subtitle">Review lane E1 at HASH</span>
+<span class="muted small"> (background)</span>
+</div>
+<div class="kv">
+<span class="k">Lane</span>
+<span>E1<span class="tag src" title="inferred from its title">inferred</span>
+</span>
+<span class="k">Brief</span>
+<span>
+<span class="mono">demo-HASH-1</span>
+<span class="tag src" title="inferred from the first lines of its prompt">inferred</span>
+</span>
+<span class="k">Model</span>
+<span>model-r<span class="muted"> · atrio-reviewer</span>
+</span>
+<span class="k">Running for</span>
+<span>29 min, since 09:31</span>
+<span class="k">Last written</span>
+<span>09:59 (1m ago)</span>
+<span class="k">Latest step</span>
+<span class="wrap">
+<span class="muted">09:58 · </span>
+<span class="mono">Bash</span>: Run the export tests</span>
+<span class="k">Context</span>
+<span class="subctx">
+<span>42,002 of 684,000 tokens</span>
+<div class="gauge subgauge" role="meter" aria-valuemin="0" aria-valuemax="684000" aria-valuenow="42002" aria-valuetext="42,002 of 684,000 tokens of its backstop" title="42,002 of 684,000 tokens of the backstop its definition declares (autoCompactWindow)">
+<div class="fill" style="width: 6.1%;">
+</div>
+</div>
+<span class="note">Backstop from <button class="link small" title="Open .claude/agents/atrio-reviewer.md at line 7">atrio-reviewer.md:7</button>
+</span>
+</span>
+</div>
+<div class="btns">
+<button class="btn mini" title="Opens its own transcript, read-only">Open its transcript</button>
+<button class="btn mini" title="Opens the Board on the card that holds this lane">Lane E1 on the Board</button>
+</div>
+</article>
+<button class="link small ended-toggle" aria-expanded="true">▾ Ended today (1)</button>
+<ul class="plain small ended">
+<li>
+<span class="tag worker">worker</span> Lane E2 first build<span class="muted"> · lane E2<span class="tag src" title="inferred from its title">inferred</span>
+</span> · <span class="how how-completed" title="Its end notification says completed.">completed</span> at 09:45 <button class="link small" aria-label="Open the transcript of the worker Lane E2 first build">transcript</button>
+</li>
+</ul>
+</section>
+<div class="compact-set" role="group" aria-label="compact-roleopt for the Team Lead">
+<div class="compact-title">compact-roleopt</div>
+<ol class="csteps">
+<li class="cstep done">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">✓</span>
+<button class="btn step" data-key="step-tl-prepare" title="The 55% notice by hand: start no long step. Asks yes or no first, then shows the text before it goes." aria-describedby="step-tl-prepare-say">1 Prepare to reset</button>
+</div>
+<div class="small cstep-say" id="step-tl-prepare-say">Done: the gauge gave the window its own short-step notice.</div>
+</li>
+<li class="cstep open">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step" data-key="step-tl-save" title="Sends /atrio-tl-oldtonew: the hand-over, as at the hand-over line. Shows the text before it goes." aria-describedby="step-tl-save-say">2 Save before reset</button>
+</div>
+<div class="small cstep-say muted" id="step-tl-save-say">Missing: the gauge records no hand-over.</div>
+</li>
+<li class="cstep locked">
+<div class="cstep-head">
+<span class="tick" aria-hidden="true">
+</span>
+<button class="btn step off" data-key="step-tl-compact" title="Step 2 first: the gauge records no hand-over." aria-disabled="true" aria-describedby="step-tl-compact-why step-tl-compact-say">3 Compact<span class="unproven"> (not yet proven by hand)</span>
+</button>
+</div>
+<div class="small cstep-say muted" id="step-tl-compact-say">Waits for step 2.</div>
+<span class="sr-only" id="step-tl-compact-why">Step 2 first: the gauge records no hand-over.</span>
+</li>
+</ol>
+</div>
+<div class="btns">
+<button class="btn mini" title="Bind a VS Code terminal to this window for typed delivery">Choose its terminal</button>
+</div>
+<div class="cols">
+<div>
+<h3>Recent conversation</h3>
+<div class="msgs">
+<div class="msg user">
+<div class="who">Typed into the window · 06:00</div>
+<div class="wrap">/atrio-tl</div>
+</div>
+<div class="msg assistant">
+<div class="who">Team Lead · 09:30</div>
+<div class="wrap">Starting lane E1 and its review.</div>
+</div>
+</div>
+</div>
+<div>
+<h3>Window</h3>
+<div class="kv">
+<span class="k">Session</span>
+<span class="mono">HASH</span>
+<span class="k">Generation</span>
+<span>2</span>
+<span class="k">Compactions seen</span>
+<span>0</span>
+<span class="k">Gauge read</span>
+<span>09:59 (30s ago)</span>
+<span class="k">Gauge</span>
+<span class="gauge-form">earlier gauge (0.2-era): its lines are percents of the window, from the project's hand_off_at</span>
+<span class="k">Hand-over line</span>
+<span class="lines">60% (notice at 55%)</span>
+<span class="k">Window size</span>
+<span>400k tokens, compacts at 65%, from the installation profile</span>
+<span class="k">Its hand-over</span>
+<span class="mono">/atrio-tl-oldtonew</span>
+<span class="k">Model</span>
+<span>model-a</span>
+</div>
+<div class="note">Seat file: <button class="link small" title="Open .claude/atrio/seats/tl.json">.claude/atrio/seats/tl.json</button>
+</div>
+<h3>State file</h3>
+<div class="note">
+<button class="link small" title="Open board/state/tl.md">board/state/tl.md</button>
+</div>
+<p class="small">
+<span class="muted">Last event covered: </span>2026-12-15, 09:10 local. Lane E1 built; its review runs.</p>
+<div class="small muted" style="margin-top: 6px;">Work in flight</div>
+<ul class="plain small">
+<li>
+<span class="wrap">demo-HASH-1: lane E1's review running; lane E2 next. The merge is planned for 2026-12-16.</span> <button class="link small" title="Open board/state/tl.md at line 6">line 6</button>
+</li>
+</ul>
+<div class="small muted" style="margin-top: 6px;">Open checklist</div>
+<ul class="plain small">
+<li>
+<span class="wrap">Record the review of lane E1.</span> <button class="link small" title="Open board/state/tl.md at line 11">line 11</button>
+</li>
+</ul>
+</div>
+</div>
+</div>
+== status
+$(organization) ATRIO  |  CTO 42%  |  Architect 18%  |  TL 57% $(clock)
+== tooltip
+**ATRIO v2.6** (PROJECT)
+
+- CTO: idle, 42% (hand-over at 60%); 168k of 400k tokens in use
+- Architect: idle, 18% (hand-over at 60%); 72k of 400k tokens in use
+- Team Lead: supervising 1 worker, 1 reviewer, 57% (hand-over at 60%); 228k of 400k tokens in use. Past 55%: start no long step and no high-volume task
+
+Role guard: the hook is in .claude/settings.json.
+
+The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file.
+
+Click to open the panel.
