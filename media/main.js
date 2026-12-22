@@ -747,7 +747,7 @@ function leadPage(page, r) {
     stateSection(right, r);
     const st = r.state;
     if (!st.lastEvent && !st.inFlight.length && !st.received.length && !st.openChecklist.length) {
-      right.appendChild(h('p', { class: 'note' }, 'Nothing was read from it under Work in flight, Messages not yet handled or Open checklist.'));
+      right.appendChild(h('p', { class: 'note' }, 'The panel found nothing to show in it: no last event, and no open list item under Work in flight, Messages received or Checklist.'));
     }
   } else if (r.sub.folder === 'found') {
     right.appendChild(h('p', { class: 'note' }, 'No state file at board/state/tl.md in its repository.'));
