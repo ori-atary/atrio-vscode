@@ -131,6 +131,8 @@ export function makeMachine(opts: MachineOptions = {}): string {
     fs.writeFileSync(path.join(state, `${SID[k]}.json`), JSON.stringify(states[k], null, 1));
   }
 
+  // Lane E2's worker ended 15 minutes ago, or at midnight in the first minutes of a day: "Ended today" lists it at any hour.
+  const endedAgo = Math.min(15, (now - new Date(now).setHours(0, 0, 0, 0)) / 60_000);
   const proj = path.join(dir, 'projects', 'sample-project');
   fs.mkdirSync(proj, { recursive: true });
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString();
@@ -160,7 +162,7 @@ export function makeMachine(opts: MachineOptions = {}): string {
       line({ type: 'user', timestamp: at(27), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_old', content: 'done' }] } }) +
       line({ type: 'assistant', timestamp: at(26), isSidechain: true, message: { role: 'assistant', content: [{ type: 'text', text: 'a side line that must not show' }] } }) +
       // Lane E2's first worker ended: Claude Code's notification by its call and its own id, and its meta finished.
-      user('<task-notification> <task-id>g1</task-id> <tool-use-id>toolu_g1</tool-use-id> <status>completed</status> <summary>Agent "Lane E2 first build" finished</summary> </task-notification>', 15),
+      user('<task-notification> <task-id>g1</task-id> <tool-use-id>toolu_g1</tool-use-id> <status>completed</status> <summary>Agent "Lane E2 first build" finished</summary> </task-notification>', endedAgo),
   );
   const old = new Date(now - 10 * 60_000);
   for (const k of Object.values(SID)) {
@@ -182,7 +184,7 @@ export function makeMachine(opts: MachineOptions = {}): string {
   fs.utimesSync(path.join(subs, 'agent-r1.jsonl'), t, t);
   fs.writeFileSync(path.join(subs, 'agent-g1.jsonl'), user('Build lane E2 of brief demo-20261215-1.', 40, { isSidechain: true }));
   fs.writeFileSync(path.join(subs, 'agent-g1.meta.json'), JSON.stringify({ agentType: 'atrio-worker', description: 'Lane E2 first build', toolUseId: 'toolu_g1', requestShape: 'background', finished: true }));
-  const g = new Date(now - 15 * 60_000);
+  const g = new Date(now - endedAgo * 60_000);
   fs.utimesSync(path.join(subs, 'agent-g1.jsonl'), g, g);
   return dir;
 }
