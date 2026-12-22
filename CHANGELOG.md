@@ -3,12 +3,13 @@
 ## Unreleased
 
 - **Several Team Leads, by name.** With more than one, the Organisation list groups them under **Team Leads (n)**, and
-  the status bar says how many are at work. A sub-project's Team Lead, from the board's "Sub-projects" table, has a card
+  the status bar says how many are at work and of how many that is not known. A sub-project's Team Lead, from the board's "Sub-projects" table, has a card
   and a tab of its own, with its sub-agents' transcripts and its state file. A sub-project's Team Lead has no gauge: the
   panel offers it no hand-over steps and prepares no text for it, and its window is inferred. In a sibling folder it
   reads only that state file, the agent definitions and the transcripts of the sessions that ran there, and only in a
-  trusted folder with `atrio.readTranscripts` on. The activity map is as it was.
-- **A general agent that reviews counts as a reviewer** when its title says so, marked *inferred*.
+  trusted folder with `atrio.readTranscripts` on. The activity map has no new node.
+- **A general agent that reviews counts as a reviewer** when its title says so, marked *inferred*, on the
+  activity map too.
 - **Another window in a sub-project's folder** no longer replaces the line of a Team Lead that waits on a working
   sub-agent, and two windows started with the same command are said to be.
 - **One Team Lead's window is never shown as another's.** A role with no seat file takes the newest gauge state of its

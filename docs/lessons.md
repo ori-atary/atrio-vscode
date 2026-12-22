@@ -19,7 +19,7 @@ this panel does about each. Each rule names the code that keeps it and the test 
 |---|---|---|
 | `retainContextWhenHidden` keeps every hidden webview alive and its memory with it. | Not used. The page saves its own small state (open tab, selection, drafts) with `setState` and is posted fresh data when shown. | `src/views/*.ts`, `media/*.js` |
 | Record text (a commit subject, a brief title, a transcript line) set as HTML, so a crafted line runs script in the webview. | A content security policy with a per-load nonce, local scripts only, no inline handlers; every text set with `textContent`; styles set through the CSSOM. | `src/views/html.ts`, `media/common.js`; page test "a record's text is never markup" |
-| The webview can ask the extension to do anything (open any path, run any command). | The page sends intents from a fixed list, each checked for type; a file it asks to open must be inside the project, or be a sub-project's state file that the snapshot itself names, in a trusted folder with transcripts on. | `src/controller.ts`; host test "webview asks the controller rejects" |
+| The webview can ask the extension to do anything (open any path, run any command). | The page sends intents from a fixed list, each checked for type; a file it asks to open must be inside the project, or be a sub-project's state file that the snapshot itself names, in a trusted folder with transcripts on (`test/host/teamLeads.test.ts`). | `src/controller.ts`; host test "webview asks the controller rejects" |
 
 ## Driving an agent
 

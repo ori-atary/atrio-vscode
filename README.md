@@ -85,8 +85,8 @@ refresh button and **?** for help.
   reads **Team Lead · <name>**: its activity, its latest line, its context in tokens by its own transcript, *no gauge
   in this window*, and its window marked *inferred*. Its tab has its sub-agents, whose transcripts open, and its state
   file, both read-only. One whose folder is not beside the project says that it is not on this machine. A row that names
-  the project's own folder, or repeats another's folder and command, is named under the list with that reason and is not
-  counted.
+  the project's own folder, repeats another's folder and command, or finds another's window, is named under the list with
+  that reason and is not counted.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
 - **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
@@ -147,7 +147,7 @@ refresh button and **?** for help.
 The pictures show a sample project, not a real organisation.
 
 **The status bar** shows each role's gauge and the role guard's state; click it to open the panel. With more than one
-Team Lead it also says how many are at work (**1 of 3 TLs at work**); a sub-project's Team Lead has no entry of its own
+Team Lead it also says how many are at work, and of how many that is not known (**1 of 3 TLs at work, 1 not known**); a sub-project's Team Lead has no entry of its own
 there, and is listed in its tooltip.
 
 Every item names the file and line it came from. A view with no record says so; nothing is drawn from data that
@@ -248,7 +248,7 @@ The checks to run on Windows before relying on it are in [docs/windows-check.md]
 | `atrio.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
 | `atrio.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
 | `atrio.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
-| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. Off: those parts show "not read". |
+| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Off: those parts show "not read", and nothing is read in those folders. |
 | `atrio.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
 | `atrio.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
