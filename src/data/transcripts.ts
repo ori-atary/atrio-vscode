@@ -8,11 +8,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isPrepareNotice } from '../actions/stepRules';
 import { isRecord, listDir, readJson, readTail, statOrNull, str } from './fsutil';
+import { QUIET_MS } from './phase';
 import { briefFromPrompt, laneFromTitle, readCap, readSubDetail } from './subagents';
 import { EndedSubAgent, SubAgent, SubAgentEnd, SubAgentKind, TranscriptMessage, TranscriptView } from './types';
 
 export const TAIL_BYTES = 768 * 1024;
 const STALE_CALL_MS = 6 * 3600_000;
+/**
+ * A sub-agent not reported ended stays listed this long after its last write, as quiet: no record says it is over. The
+ * same hours a call with no result gets.
+ */
+export const QUIET_KEPT_MS = STALE_CALL_MS;
 const HEAD_BYTES = 16 * 1024;
 
 const locate = new Map<string, string>();
@@ -423,7 +429,15 @@ async function subagentFiles(transcript: string, sinceMs: number, headSince = si
   return out;
 }
 
-async function firstPrompt(file: string): Promise<{ text: string; at?: number }> {
+/** A file's first prompt never changes once written: kept, so that a refresh does not read it again. */
+const prompts = new Map<string, { text: string; at?: number }>();
+const KEPT_PROMPTS = 200;
+
+export async function firstPrompt(file: string): Promise<{ text: string; at?: number }> {
+  const had = prompts.get(file);
+  if (had) {
+    return had;
+  }
   let handle: fs.promises.FileHandle | undefined;
   try {
     handle = await fs.promises.open(file, 'r');
@@ -436,7 +450,12 @@ async function firstPrompt(file: string): Promise<{ text: string; at?: number }>
           const t = visibleText(rec.message.content).trim();
           if (t) {
             const at = Date.parse(str(rec.timestamp) ?? '');
-            return { text: t, at: Number.isNaN(at) ? undefined : at };
+            const found = { text: t, at: Number.isNaN(at) ? undefined : at };
+            prompts.set(file, found);
+            if (prompts.size > KEPT_PROMPTS) {
+              prompts.delete(prompts.keys().next().value as string);
+            }
+            return found;
           }
         }
       } catch {
@@ -487,8 +506,12 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   }
   const since = opts.now - opts.activeMinutes * 60_000;
   const dayStart = opts.dayStart ?? new Date(opts.now).setHours(0, 0, 0, 0);
-  const dayFiles = await subagentFiles(file, Math.min(since, dayStart), since);
+  const keptSince = Math.min(since, opts.now - QUIET_KEPT_MS);
+  // And those of the calls a window may still wait on, to tell how long one of them has been quiet.
+  const dayFiles = await subagentFiles(file, Math.min(keptSince, dayStart), keptSince);
   const files = dayFiles.filter((x) => x.mtimeMs >= since);
+  // Those written lately: one of them with no end on record is listed, however quiet.
+  const kept = dayFiles.filter((x) => x.mtimeMs >= keptSince);
   const metaBackground = new Set(dayFiles.filter((x) => x.toolUseId && x.requestShape === 'background').map((x) => x.toolUseId as string));
   const parsed = parseLines(tail.text, 40, metaBackground);
   // End notifications that have left the tail: what the incremental scan of this file has found so far.
@@ -511,13 +534,14 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     const prompt = str(u.input.prompt) ?? '';
     const background = parsed.background.has(u.id);
     // The meta file names the call that started the sub-agent; the prompt is matched only where no meta names one.
-    const f =
-      files.find((x) => x.toolUseId === u.id) ??
-      files.find((x) => !x.toolUseId && !matched.has(x.file) && samePrompt(x.firstPrompt, prompt));
     // A foreground call with no result yet is running, unless it is so old that the window must have stopped
     // without one (a crash or a closed window leaves no result behind).
     const fresh = u.at === undefined || opts.now - u.at < STALE_CALL_MS;
     const pendingForeground = !background && !parsed.results.has(u.id) && fresh;
+    const f =
+      kept.find((x) => x.toolUseId === u.id) ??
+      (pendingForeground && !opts.outsideProject ? dayFiles.find((x) => x.toolUseId === u.id) : undefined) ??
+      files.find((x) => !x.toolUseId && !matched.has(x.file) && samePrompt(x.firstPrompt, prompt));
     if (background && (f ? subEnded(f, u.id, parsed.ended) : parsed.ended.has(u.id))) {
       // Claude Code said it is over; its file stays fresh for a few minutes but nothing runs any more.
       if (f) {
@@ -535,6 +559,13 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
       parsed.sends.some((s) => s.line > resultAt && (s.to === f.agentId || (!!name && s.to === name))) &&
       !subEnded(f, u.id, parsed.ended);
     if (!background && parsed.results.has(u.id) && !woken) {
+      if (f) {
+        matched.add(f.file);
+      }
+      continue;
+    }
+    // A sub-project's window may long be closed: there a foreground call counts only while its file is being written.
+    if (opts.outsideProject && !background && (!f || !files.includes(f))) {
       if (f) {
         matched.add(f.file);
       }
@@ -572,7 +603,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
   // tail read here. Its sub-agent's meta file still names the call: a fresh sub-agent file whose call is not in the
   // tail, and whose end the tail does not report, is listed from its meta.
   const seen = new Set(parsed.toolUses.map((u) => u.id));
-  for (const f of files) {
+  for (const f of kept) {
     if (!f.toolUseId || f.requestShape !== 'background' || seen.has(f.toolUseId) || subEnded(f, f.toolUseId, parsed.ended)) {
       continue;
     }
@@ -596,7 +627,7 @@ export async function readTranscriptView(file: string | undefined, opts: Transcr
     subAgents.push(sub);
     paths.set(sub, f.file);
   }
-  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.projectRoot, opts.outsideProject)));
+  await Promise.all(subAgents.map((a) => addDetail(a, paths.get(a), opts.now, opts.projectRoot, opts.outsideProject)));
   const endedToday = endedSubAgents(dayFiles, parsed, new Set(paths.values()), dayStart);
   return {
     found: true,
@@ -626,7 +657,7 @@ function newerNotice(a: Notice | undefined, b: Notice | undefined): Notice | und
  * What a live sub-agent's own files say: its model, its latest step, the context it holds and the cap its definition
  * declares. Without its file (a foreground call whose file is not found) it stays as the call gives it.
  */
-async function addDetail(a: SubAgent, file: string | undefined, root: string | undefined, insideOnly?: boolean): Promise<void> {
+async function addDetail(a: SubAgent, file: string | undefined, now: number, root: string | undefined, insideOnly?: boolean): Promise<void> {
   if (!file) {
     return;
   }
@@ -637,6 +668,7 @@ async function addDetail(a: SubAgent, file: string | undefined, root: string | u
   }
   a.lastWrite = d.lastWrite;
   a.step = d.step;
+  a.phase = d.lastWrite !== undefined && now - d.lastWrite >= QUIET_MS ? 'quiet' : d.phase;
   if (d.tokens !== undefined) {
     const cap = root ? await readCap(root, a.agentType, insideOnly) : {};
     a.context = { tokens: d.tokens, at: d.tokensAt, cap: cap.cap, capSrc: cap.src };

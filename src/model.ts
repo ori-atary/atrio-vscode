@@ -36,6 +36,7 @@ const QUICK_LOOK_MS = 2000;
 export class PanelModel implements vscode.Disposable {
   private current: Snapshot | undefined;
   private currentKey = '';
+  private currentContent = '';
   private building: Promise<Snapshot> | undefined;
   private next: Promise<Snapshot> | undefined;
   private timer: NodeJS.Timeout | undefined;
@@ -182,7 +183,8 @@ export class PanelModel implements vscode.Disposable {
         warnings: [],
       };
     }
-    const key = JSON.stringify({ ...snap, builtAt: 0 });
+    const content = JSON.stringify({ ...snap, builtAt: 0 });
+    const key = `${showsAge(snap) ? Math.floor(snap.builtAt / 60_000) : ''}\n${content}`;
     const ms = Date.now() - started;
     if (ms > 2000) {
       this.opts.log.appendLine(`[model] a slow rebuild (${ms} ms, ${reason}); consider fewer hours of history or turning transcripts off.`);
@@ -191,8 +193,13 @@ export class PanelModel implements vscode.Disposable {
     this.outside = outside;
     if (key !== this.currentKey) {
       this.currentKey = key;
-      this.opts.log.appendLine(`[model] rebuilt (${reason}, ${ms} ms)`);
-      if (snap.ok) {
+      // A minute passing redraws the ages; only a change of the records is logged.
+      const changed = content !== this.currentContent;
+      this.currentContent = content;
+      if (changed) {
+        this.opts.log.appendLine(`[model] rebuilt (${reason}, ${ms} ms)`);
+      }
+      if (changed && snap.ok) {
         // How the board was read, for a report when a column looks wrong.
         const n = (c: string) => snap.board.filter((x) => x.column === c).length;
         const tied = snap.board.filter((x) => x.brief).length;
@@ -291,6 +298,11 @@ export class PanelModel implements vscode.Disposable {
       d.dispose();
     }
   }
+}
+
+/** Whether a view counts time from now: a live sub-agent's running or quiet time, or how long a role has been idle. */
+function showsAge(s: Snapshot): boolean {
+  return [...s.roles, ...(s.subprojects ?? [])].some((r) => !!r.transcript?.subAgents.length || (r.activity === 'idle' && !!r.transcript?.lastActivity));
 }
 
 /** An error's text without the machine's folders, for the views. */

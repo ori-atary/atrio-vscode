@@ -120,6 +120,8 @@ export const host = {
   terminals: [] as FakeTerminal[],
   workspaceFolders: [] as { uri: Uri; name: string; index: number }[],
   trusted: true,
+  /** What the extension registered to bring a panel back after a reload. */
+  serializer: undefined as { deserializeWebviewPanel(panel: unknown, state: unknown): Promise<void> } | undefined,
   configChanged: new EventEmitter<{ affectsConfiguration(s: string): boolean }>(),
   foldersChanged: new EventEmitter<unknown>(),
   /** Answers for showOpenDialog: a folder path, or undefined to cancel. */
@@ -359,7 +361,8 @@ export const vscodeApi = {
       const a = host.dialogAnswers.shift();
       return a ? [Uri.file(a)] : undefined;
     },
-    registerWebviewPanelSerializer() {
+    registerWebviewPanelSerializer(_type: string, serializer: typeof host.serializer) {
+      host.serializer = serializer;
       return new Disposable();
     },
     createWebviewPanel(viewType: string, title: string) {

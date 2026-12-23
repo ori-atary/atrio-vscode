@@ -3,7 +3,9 @@
 'use strict';
 
 const app = document.getElementById('app');
-const ui = Object.assign({ tab: 'map', roles: [], sel: null }, vscodeApi.getState() || {});
+const ui = Object.assign({ tab: 'map', roles: [], agents: [], agentNames: {}, sel: null }, vscodeApi.getState() || {});
+/** The open sub-agent pages, by tab. */
+const agentPages = {};
 let data = null;
 const explanations = {};
 
@@ -34,6 +36,19 @@ window.addEventListener('message', (e) => {
     scrollToFocus();
   } else if (m.type === 'tab') {
     openTab(m.tab, false);
+  } else if (m.type === 'agentPage') {
+    // A page that arrives after its tab was closed is dropped.
+    if (!ui.agents.includes(m.data.tab)) {
+      return;
+    }
+    agentPages[m.data.tab] = m.data;
+    if (m.data.agent) {
+      ui.agentNames[m.data.tab] = m.data.agent.kind + (m.data.agent.lane ? ' ' + m.data.agent.lane : '');
+      save();
+    }
+    if (m.data.tab === ui.tab) {
+      render();
+    }
   } else if (m.type === 'explanation') {
     explanations[m.data.eventId] = m.data;
     render();
@@ -44,6 +59,9 @@ post({ type: 'ready' });
 function openTab(tab, quiet) {
   if (tab.startsWith('role:') && !ui.roles.includes(tab)) {
     ui.roles.push(tab);
+  }
+  if (tab.startsWith('agent:') && !ui.agents.includes(tab)) {
+    ui.agents.push(tab);
   }
   ui.tab = tab;
   save();
@@ -99,8 +117,13 @@ function scrollToFocus() {
 
 function closeTab(tab) {
   ui.roles = ui.roles.filter((t) => t !== tab);
+  ui.agents = ui.agents.filter((t) => t !== tab);
+  delete ui.agentNames[tab];
+  delete agentPages[tab];
   if (ui.tab === tab) {
     ui.tab = 'map';
+    // The host reads a sub-agent's file for the tab it shows, and brings that tab back on a reload.
+    post({ type: 'tabShown', tab: ui.tab });
   }
   save();
   render();
@@ -191,6 +214,8 @@ function draw() {
     ceoPage(page);
   } else if (ui.tab.startsWith('role:')) {
     rolePage(page, ui.tab.slice(5));
+  } else if (ui.tab.startsWith('agent:')) {
+    agentPage(page, ui.tab);
   } else {
     map(page);
   }
@@ -208,6 +233,9 @@ function tabBar() {
     const r = findRole(data, t.slice(5));
     bar.appendChild(tab(t, (r ? r.label : t.slice(5)) + (r && readingShort(r) ? ' ' + readingShort(r) : ''), true));
   }
+  for (const t of ui.agents) {
+    bar.appendChild(tab(t, ui.agentNames[t] || 'sub-agent', true));
+  }
   const c = needsCounts(data);
   const counted = c.noList ? countOf(c.other, 'question') : c.decisions;
   bar.appendChild(tab('ceo', 'CEO page' + (counted ? ' (' + counted + ')' : '')));
@@ -219,6 +247,11 @@ function tabBar() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Activity map
+
+/** Every sub-agent of these roles that is at work, each with the role it works for; the quiet ones are not. */
+function atWork(roles) {
+  return roles.flatMap((r) => busySubs(r.subAgents).map((a) => ({ r, a })));
+}
 
 function nodeState(id) {
   const kindOf = { cto: 'cto', architect: 'architect', tl: 'tl' };
@@ -233,8 +266,11 @@ function nodeState(id) {
   }
   if (id === 'workers' || id === 'reviewers') {
     const kind = id === 'workers' ? 'worker' : 'reviewer';
-    const live = data.roles.filter((r) => r.kind === 'tl').flatMap((r) => r.subAgents.filter((a) => a.kind === kind));
-    return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' + inferredCount(live, live.length) : 'none running', live };
+    const at = atWork(data.roles.filter((r) => r.kind === 'tl')).filter((x) => x.a.kind === kind);
+    const quiet = data.roles.filter((r) => r.kind === 'tl').flatMap((r) => r.subAgents).filter((a) => a.kind === kind).length - at.length;
+    const live = at.map((x) => x.a);
+    const open = at.length === 1 ? () => openAgent(at[0].r, at[0].a) : at.length ? () => openSubAgents(at[0].r) : undefined;
+    return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' + inferredCount(live, live.length) : quiet ? quiet + ' quiet' : 'none running', live, open };
   }
   const c = needsCounts(data);
   return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, 'decision') : '' };
@@ -249,7 +285,9 @@ function nodeWords(r) {
   if (!/inferred\)/.test(activityWord(r))) {
     return (readingShort(r) ? readingShort(r) + ' \u00b7 ' : '') + activityWord(r);
   }
-  const short = r.subAgents.length + (r.subAgents.length === 1 ? ' sub' : ' subs') + inferredCount(r.subAgents, r.subAgents.length);
+  const at = busySubs(r.subAgents);
+  const n = r.subAgentsAtWork ?? at.length;
+  const short = n + (n === 1 ? ' sub' : ' subs') + inferredCount(at, at.length);
   const both = reading ? reading + ' \u00b7 ' + short : short;
   return both.length <= 24 ? both : short;
 }
@@ -343,8 +381,9 @@ function map(page) {
   for (const [id, p] of Object.entries(NODE)) {
     const st = nodeState(id);
     const hover = st.live && st.live.length ? st.live.map((a) => a.title).join('\n') : st.role ? [st.full, st.role.status].filter(Boolean).join('\n') : '';
-    const g = s('g', { class: 'node ' + st.cls + (sel && (sel.from === id || sel.to === id) ? ' sel' : ''), transform: 'translate(' + (p.x - NW / 2) + ' ' + (p.y - NH / 2) + ')', style: { cursor: st.role ? 'pointer' : 'default' },
-      ...(st.role ? pressable(() => openTab('role:' + id), 'Open the ' + p.label + ' tab') : id === 'ceo' ? pressable(() => openTab('ceo'), 'Open the CEO page') : {}) },
+    const g = s('g', { class: 'node ' + st.cls + (sel && (sel.from === id || sel.to === id) ? ' sel' : ''), transform: 'translate(' + (p.x - NW / 2) + ' ' + (p.y - NH / 2) + ')', style: { cursor: st.role || st.open ? 'pointer' : 'default' },
+      ...(st.role ? pressable(() => openTab('role:' + id), 'Open the ' + p.label + ' tab') : id === 'ceo' ? pressable(() => openTab('ceo'), 'Open the CEO page')
+        : st.open ? pressable(st.open, st.live.length === 1 ? 'Open the page of the ' + kindSaid(st.live[0]) + ': ' + st.live[0].title : 'Show the ' + p.label.toLowerCase() + ' at work') : {}) },
     s('rect', { width: NW, height: NH, rx: '7' }),
     s('text', { x: NW / 2, y: st.sub ? 16 : 24 }, p.label),
     st.sub ? s('text', { class: 'sub', x: NW / 2, y: 31 }, st.sub) : null);
@@ -587,6 +626,168 @@ function timeline(page) {
     h('span', {}, h('span', { class: 'swatch', style: { background: 'var(--warn)' } }), 'waits on you'),
     h('span', {}, h('span', { class: 'swatch', style: { background: '#b48ead' } }), 'merge'),
     h('span', {}, h('span', { class: 'swatch', style: { background: 'rgba(128,128,128,.35)' } }), 'done')));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The page of one sub-agent, live or ended
+
+const AGENT_GONE = {
+  untrusted: 'This folder is not trusted, so no transcript is read. Trust the folder to see what this sub-agent does.',
+  off: 'Reading transcripts is off (atrio.readTranscripts), so nothing is known of this sub-agent.',
+  noTranscript: 'The transcript of the role it works for is not on this machine.',
+  unknown: 'No longer listed.',
+};
+
+const OUTCOMES = { passed: 'passed', failed: 'failed', unknown: 'outcome not on record', running: 'no result yet', refused: 'stopped before it ran' };
+
+function agentPage(page, tab) {
+  const p = agentPages[tab];
+  if (!p) {
+    page.appendChild(h('p', { class: 'muted' }, 'Reading its transcript...'));
+    return;
+  }
+  const r = findRole(data, p.seat) || { seat: p.seat };
+  const toRole = p.role ? h('button', { class: 'link', 'data-key': 'agent-role', onclick: () => openTab('role:' + p.seat) }, p.role) : null;
+  const a = p.agent;
+  if (p.state !== 'ok' || !a) {
+    page.appendChild(h('h1', {}, 'Sub-agent'));
+    page.appendChild(h('p', { class: 'note agent-none' }, AGENT_GONE[p.state] || AGENT_GONE.unknown));
+    if (toRole && r.label) {
+      page.appendChild(h('p', {}, 'Its role: ', toRole));
+    }
+    return;
+  }
+  const act = p.activity;
+  const over = !!p.ended;
+  const phase = over ? undefined : a.phase || (act && act.phase);
+  const lastWrite = (act && act.lastWrite) || a.lastWrite;
+  const started = a.startedAt || (act && !act.partial && act.firstAt);
+  const until = over ? p.ended.at : p.now;
+  // With no end on record there is no span to claim: only when it was last written.
+  const unrecorded = over && p.ended.how === 'unrecorded';
+  const span = started && until && !unrecorded ? spanText(until - started) : null;
+  const mark = (why) => (why.length ? h('span', { class: 'tag src', title: 'Inferred: ' + why.join('; ') }, 'inferred') : null);
+
+  // Who, and its state beside the title: one mark covers all that is inferred on the line.
+  const why = a.kindFrom ? ['the kind from its title, as its agent type says nothing'] : [];
+  let state;
+  if (over) {
+    const how = p.ended.how === 'unrecorded'
+      ? ['No longer listed; no end on record', 'Nothing in the records says that it ended, or how.']
+      : HOW_WORDS[p.ended.how] || [p.ended.how, ''];
+    state = h('span', { class: 'agent-phase how-' + p.ended.how, title: how[1] }, how[0].charAt(0).toUpperCase() + how[0].slice(1) + (p.ended.at && p.ended.how !== 'unrecorded' ? ' at ' + clock(p.ended.at) : ''));
+  } else if (phase === 'quiet') {
+    state = h('span', { class: 'agent-phase quiet' }, 'Quiet' + (lastWrite ? ' ' + spanText(p.now - lastWrite) : ''));
+  } else {
+    if (phase) {
+      why.push('the phase from its recent tool calls');
+    }
+    state = h('span', { class: 'agent-phase' }, phase ? PHASE_WORDS[phase] : 'Phase not known');
+  }
+  page.appendChild(h('div', { class: 'agent-head' },
+    h('h1', { class: 'agent-title' }, h('span', { class: 'tag ' + a.kind, title: a.kindFrom ? KIND_FROM : undefined }, a.kind), ' ', a.title),
+    h('div', { class: 'agent-state' }, state, mark(why))));
+  const latest = (act && act.latest) || (a.step ? { at: a.step.at, text: stepText(a.step) } : null);
+  page.appendChild(h('p', { class: 'agent-latest wrap' },
+    span ? (over ? 'ran for ' : 'running for ') + span : null,
+    latest ? [span ? ' \u00b7 ' : null, h('span', { class: 'muted' }, 'Latest step: '), stepSaid(latest, over), latest.at ? h('span', { class: 'muted' }, ' \u00b7 ' + ago(latest.at, p.now)) : null] : null));
+  if (phase === 'quiet') {
+    page.appendChild(h('p', { class: 'note' }, 'Nothing has been written to its transcript' + (lastWrite ? ' since ' + clock(lastWrite) : ' for ten minutes or more') + '. It may be in a long test run, or its window may have closed.'));
+  }
+  const from = [];
+  if (a.lane) {
+    from.push('the lane ' + (LANE_FROM[a.laneFrom] || 'inferred').replace(/^inferred:? ?/, ''));
+  }
+  if (a.brief) {
+    from.push('the brief ' + (BRIEF_FROM[a.briefFrom] || 'inferred').replace(/^inferred:? ?/, ''));
+  }
+  page.appendChild(h('p', { class: 'agent-who' },
+    toRole ? ['Works for the ', toRole] : null,
+    a.lane ? [' \u00b7 ', h('span', { title: LANE_FROM[a.laneFrom] || 'inferred' }, 'lane ' + a.lane)] : null,
+    a.brief ? [' \u00b7 ', h('span', { title: BRIEF_FROM[a.briefFrom] || 'inferred' }, 'brief ', h('span', { class: 'mono' }, a.brief))] : null,
+    mark(from),
+    a.boardKey ? [' \u00b7 ', h('button', { class: 'link', 'data-key': 'agent-board', onclick: () => post({ type: 'openTab', tab: 'board', focus: a.boardKey }) }, a.lane ? 'Lane ' + a.lane + ' on the Board' : 'On the Board')] : null,
+    a.background ? h('span', { class: 'muted' }, ' \u00b7 in the background') : null));
+
+  // Its last steps on the left, the newest first; its numbers and files on the right. In one column, in that order.
+  const left = h('section', { class: 'agent-main', 'aria-label': 'Its last steps' });
+  const right = h('section', { class: 'agent-side', 'aria-label': 'Its numbers and files' });
+  page.appendChild(h('div', { class: 'agent-cols' }, left, right));
+  if (!act) {
+    left.appendChild(h('p', { class: 'note agent-none' }, 'Its own transcript is not on this machine, so there is no record here of what it did.'));
+  } else {
+    left.appendChild(h('h3', {}, 'Last steps, newest first'));
+    if (!act.recent.length) {
+      left.appendChild(h('p', { class: 'note' }, 'No step in its transcript yet.'));
+    } else {
+      left.appendChild(h('ol', { class: 'plain small agent-steps' }, act.recent.slice().reverse().map((st) => h('li', {},
+        h('span', { class: 'muted when' }, st.at ? clock(st.at) : ''),
+        h('span', { class: 'wrap' }, stepSaid(st, over))))));
+    }
+  }
+
+  const tile = (label, value, attrs) => h('div', Object.assign({ class: 'tile' }, attrs), h('span', { class: 'k' }, label), h('span', { class: 'v' }, value));
+  const written = lastWrite ? 'Last written ' + clock(lastWrite) + ' (' + ago(lastWrite, p.now) + ')' : '';
+  const tiles = unrecorded ? [] : [tile(over ? 'Ran for' : 'Running for', span || 'not on record', { title: [started ? 'Since ' + clock(started) : '', written].filter(Boolean).join('. ') || undefined })];
+  if ((phase === 'quiet' || unrecorded) && lastWrite) {
+    tiles.push(tile('Last written', clock(lastWrite)));
+  }
+  if (act) {
+    const last = act.tests.last;
+    tiles.push(tile('Steps', grouped(act.steps)));
+    tiles.push(tile('Files changed', String(act.filesTotal)));
+    tiles.push(tile('Test runs', [String(act.tests.runs), last
+      ? h('span', { class: 'sub ' + (last.outcome === 'failed' ? 'bad' : '') }, last.outcome === 'running' && !over ? 'one running' : 'last ' + outcomeSaid(last.outcome, over))
+      : null, last && last.passed !== undefined ? h('span', { class: 'sub' }, testCounts(last)) : null]));
+    tiles.push(tile('Commits', [String(act.commits.made), act.commits.unsure ? h('span', { class: 'sub' }, '+' + act.commits.unsure + ' not on record') : null]));
+    tiles.push(tile('Errors', String(act.errors), { title: 'Tool results marked as errors' }));
+  }
+  right.appendChild(h('h3', {}, act && act.partial ? 'Numbers, in the part read' : 'Numbers'));
+  right.appendChild(h('div', { class: 'agent-numbers' }, tiles));
+  const c = a.context;
+  right.appendChild(h('div', { class: 'small agent-context' }, h('span', { class: 'muted' }, 'Context held: '), c && !c.cap
+    // With no cap the tokens stand alone; why there is none is on hover.
+    ? h('span', { title: c.capSrc ? 'No cap is declared: no autoCompactWindow in ' + c.capSrc.file : p.sibling ? 'Its definition in its own repository was not read for a cap.' : 'No cap is declared: no definition .claude/agents/' + (a.agentType || '<type>') + '.md in the project.' }, grouped(c.tokens) + ' tokens')
+    : contextPart(a, p.sibling)));
+  if (a.model || a.agentType) {
+    right.appendChild(h('div', { class: 'small muted agent-model' }, 'Model: ', a.model ? (a.modelFrom === 'meta' ? 'asked for ' + a.model : a.model) : 'not on record', a.agentType ? ' \u00b7 ' + a.agentType : null));
+  }
+  if (act && act.partial) {
+    right.appendChild(h('p', { class: 'note' }, 'Its transcript is long and only the end of it was read: the counts and lists are of that part.'));
+  }
+  if (act) {
+    right.appendChild(h('h3', {}, 'Files it changed'));
+    if (!act.files.length) {
+      right.appendChild(h('p', { class: 'note' }, 'None by its editing tools. A change made by a shell command is not counted.'));
+    } else {
+      right.appendChild(h('ul', { class: 'plain small agent-files' }, act.files.map((f) => h('li', {}, h('span', { class: 'mono' }, f.name), f.times > 1 ? h('span', { class: 'muted' }, ' ' + f.times + ' times') : null))));
+      if (act.filesTotal > act.files.length) {
+        right.appendChild(h('p', { class: 'note' }, 'and ' + (act.filesTotal - act.files.length) + ' more'));
+      }
+    }
+  }
+
+  if (a.transcript) {
+    page.appendChild(h('p', { class: 'agent-foot' }, h('button', { class: 'link small', 'data-key': 'agent-transcript', title: 'Opens its own transcript, read-only', onclick: () => openSubTranscript(r, p) }, 'Open its transcript')));
+  }
+}
+
+/** An ended sub-agent's call with no result will never have one. */
+function outcomeSaid(o, over) {
+  return OUTCOMES[over && o === 'running' ? 'unknown' : o];
+}
+
+/** "120 passed, 4 failed", from the runner's own summary. */
+function testCounts(t) {
+  return grouped(t.passed) + ' passed, ' + grouped(t.failed) + ' failed';
+}
+
+function stepSaid(st, over) {
+  // While it is live and the record has no result, a test run or a commit is going on.
+  const going = st.doing && st.outcome === 'running' && !over;
+  return [going ? st.doing : st.text,
+    st.outcome && !going ? [', ', st.count ? 'the last ' : null, h('span', { class: 'outcome ' + st.outcome }, outcomeSaid(st.outcome, over)), st.passed === undefined ? null : ' (' + testCounts(st) + ')'] : null,
+    st.note ? h('span', { class: 'muted' }, ' \u00b7 ' + st.note) : null];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

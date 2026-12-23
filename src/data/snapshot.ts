@@ -11,6 +11,7 @@ import { buildBoard, readBoardDates } from './workboard';
 import { firstSentence } from './markdown';
 import { ProjectConfig, readProject } from './project';
 import { namedSessions, plainTlUnsure, readSeats, Seat, unreadableSeat } from './seats';
+import { busy } from './phase';
 import { readSubProjects, transcriptActivity } from './subprojects';
 import { fromBoard, fromPlan, readPlan } from './timeline';
 import { buildQueue, PlanInput, readBoardSpend } from './queue';
@@ -341,7 +342,7 @@ function cycleActivity(role: RoleView, g: GaugeReading, now: number, workingSeco
     case 'warned':
     case 'at the line': {
       const r = fromRecord();
-      if (role.kind === 'tl' && t?.found && t.subAgents.length > 0) {
+      if (role.kind === 'tl' && t?.found && busy(t.subAgents).length > 0) {
         return { activity: 'draining', status: r.status, src: r.src };
       }
       return { activity: g.cycle === 'warned' ? 'past the short-step line' : 'at the hand-over line', status: r.status, src: r.src };

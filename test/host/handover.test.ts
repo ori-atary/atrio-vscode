@@ -1,4 +1,4 @@
-// compact-roleopt end to end: the real buttons, drawn by the sidebar's own script from what the extension posts, are
+// compact-roleopt end to end: the real buttons, drawn by a role's page from the data the extension posts, are
 // clicked, and what they post goes back to the extension. Ticks are checked after a reload.
 
 import * as assert from 'assert';
@@ -66,17 +66,17 @@ suite('compact-roleopt: the real buttons', function () {
 
   setup(() => host.reset());
 
-  /** The sidebar as its own script draws the latest posted data. */
-  async function sidebar(): Promise<{ doc: Document; posted: unknown[] }> {
+  /** A role's page as its own script draws the latest posted data: it has the set whether or not the role is near its line. */
+  async function rolePage(seat = 'cto'): Promise<{ doc: Document; posted: unknown[] }> {
     await api.refresh();
     await sleep();
     const data = view.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop();
     const posted: unknown[] = [];
     const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', { runScripts: 'outside-only' });
     const w = dom.window as unknown as Record<string, unknown> & { eval(s: string): unknown };
-    w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => ({ open: { 'btns:cto': true, 'btns:architect': true, 'btns:tl': true } }), setState: () => undefined });
-    w.eval(media('common.js') + '\n' + media('sidebar.js'));
-    dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: JSON.parse(JSON.stringify(data)) }));
+    w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined, setState: () => undefined });
+    w.eval(media('common.js') + '\n' + media('main.js'));
+    dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { ...JSON.parse(JSON.stringify(data)), tab: 'role:' + seat } }));
     posted.length = 0;
     return { doc: dom.window.document, posted };
   }
@@ -94,7 +94,7 @@ suite('compact-roleopt: the real buttons', function () {
 
   /** Click in the drawn page, and hand what it posts to the extension. */
   async function press(label: string, n: number): Promise<void> {
-    const { doc, posted } = await sidebar();
+    const { doc, posted } = await rolePage(label === 'Team Lead' ? 'tl' : label.toLowerCase());
     steps(doc, label).buttons[n].click();
     for (const m of posted) {
       view.webview.send(m);
@@ -107,7 +107,7 @@ suite('compact-roleopt: the real buttons', function () {
   const gauge = (sid: string, change: Record<string, unknown>) => fs.writeFileSync(gaugeFile(sid), JSON.stringify({ ...JSON.parse(fs.readFileSync(gaugeFile(sid), 'utf8')), ...change }));
 
   test('the CTO, quiet and below its line: only step 1 can be pressed, and a locked step does nothing', async () => {
-    const { doc, posted } = await sidebar();
+    const { doc, posted } = await rolePage();
     const s = steps(doc, 'CTO');
     assert.deepStrictEqual(s.buttons.map((b) => b.getAttribute('aria-disabled')), [null, 'true', 'true']);
     assert.deepStrictEqual(s.ticks, [false, false, false]);
@@ -126,17 +126,17 @@ suite('compact-roleopt: the real buttons', function () {
     await until(() => host.clipboard === prepareText(60));
     assert.match(host.prompts.find((p) => p.kind === 'warning')?.message ?? '', /Prepare the CTO to reset\?/);
     await until(() => (api.steps()?.history.length ?? 0) > 0);
-    let s = steps((await sidebar()).doc, 'CTO');
+    let s = steps((await rolePage()).doc, 'CTO');
     assert.deepStrictEqual(s.ticks, [false, false, false], 'sent is not done');
     assert.match(s.says[0], /not shown it yet/);
 
     say({ type: 'user', message: { role: 'user', content: host.clipboard } });
-    s = steps((await sidebar()).doc, 'CTO');
+    s = steps((await rolePage()).doc, 'CTO');
     assert.strictEqual(s.ticks[0], false);
     assert.match(s.says[0], /turn has not ended/);
 
     say({ type: 'assistant', message: { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Noted.' }] } });
-    s = steps((await sidebar()).doc, 'CTO');
+    s = steps((await rolePage()).doc, 'CTO');
     assert.deepStrictEqual(s.ticks, [true, false, false]);
     assert.strictEqual(s.buttons[1].getAttribute('aria-disabled'), null);
     assert.strictEqual(api.steps()?.history[0].outcome, 'recorded');
@@ -153,7 +153,7 @@ suite('compact-roleopt: the real buttons', function () {
     const file = path.join(workspace, 'board', 'state', 'cto.md');
     fs.appendFileSync(file, '\nHanding over.\n');
     gauge(SID.cto, { handed_off: true, handed_off_at: Date.now() / 1000 + 1 });
-    let s = steps((await sidebar()).doc, 'CTO');
+    let s = steps((await rolePage()).doc, 'CTO');
     assert.deepStrictEqual(s.ticks, [true, false, false]);
     assert.match(s.says[1], /not committed/);
     assert.strictEqual(s.buttons[2].getAttribute('aria-disabled'), 'true');
@@ -161,10 +161,10 @@ suite('compact-roleopt: the real buttons', function () {
     const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: workspace });
     git('add', 'board/state/cto.md');
     git('commit', '-q', '-m', 'CTO state');
-    s = steps((await sidebar()).doc, 'CTO');
+    s = steps((await rolePage()).doc, 'CTO');
     assert.match(s.says[1], /not pushed/);
     git('push', '-q');
-    s = steps((await sidebar()).doc, 'CTO');
+    s = steps((await rolePage()).doc, 'CTO');
     assert.deepStrictEqual(s.ticks, [true, true, false]);
     assert.strictEqual(s.buttons[2].getAttribute('aria-disabled'), null);
   });
@@ -172,7 +172,7 @@ suite('compact-roleopt: the real buttons', function () {
   test('the same ticks after a reload of the window', async () => {
     stop();
     await start();
-    assert.deepStrictEqual(steps((await sidebar()).doc, 'CTO').ticks, [true, true, false]);
+    assert.deepStrictEqual(steps((await rolePage()).doc, 'CTO').ticks, [true, true, false]);
   });
 
   test('step 3, then the recorded compaction: the ticks clear for a new cycle', async () => {
@@ -182,7 +182,7 @@ suite('compact-roleopt: the real buttons', function () {
     await press('CTO', 2);
     await until(() => host.clipboard === '/compact');
     gauge(SID.cto, { handed_off: false, fired: [], seen: { 'pre-compact': Date.now() / 1000 + 1, 'session-start': Date.now() / 1000 + 2 } });
-    const s = steps((await sidebar()).doc, 'CTO');
+    const s = steps((await rolePage()).doc, 'CTO');
     assert.deepStrictEqual(s.ticks, [false, false, false]);
     assert.match(s.set.textContent ?? '', /compaction was recorded/);
   });
@@ -202,7 +202,7 @@ suite('compact-roleopt: the real buttons', function () {
     const config = () => require('vscode').workspace.getConfiguration('atrio');
     await config().update('readTranscripts', false);
     try {
-      let { doc, posted } = await sidebar();
+      let { doc, posted } = await rolePage('architect');
       let s = steps(doc, 'Architect');
       assert.match(s.says[0], /transcripts is off/i);
       (s.set.querySelector('.cstep-confirm') as HTMLElement).click();
@@ -212,7 +212,7 @@ suite('compact-roleopt: the real buttons', function () {
       await until(() => !!(ctx.workspaceState.get('atrio.confirmedPrepare') as Record<string, unknown> | undefined)?.architect);
       stop();
       await start();
-      ({ doc } = await sidebar());
+      ({ doc } = await rolePage('architect'));
       s = steps(doc, 'Architect');
       assert.deepStrictEqual(s.ticks, [true, false, false]);
       assert.match(s.says[0], /confirmed by you/);

@@ -12,6 +12,7 @@ import { Snapshot } from './data/types';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
 import { MainPanel } from './views/mainPanel';
+import type { AgentPage } from './views/agentPage';
 import { SidebarProvider } from './views/sidebarProvider';
 import { StatusBar } from './views/statusBar';
 import { ViewData } from './views/viewModel';
@@ -32,6 +33,8 @@ export interface PanelApi {
   sidebarData(): ViewData | undefined;
   mainData(): ViewData | undefined;
   mainTab(): string | undefined;
+  /** The last page of a sub-agent the main panel was given. */
+  mainAgentPage(): AgentPage | undefined;
   /** The last Board card the main panel was asked to bring into view. */
   mainFocus(): string | undefined;
   /** Opens a main tab as the sidebar does, with a Board card to bring into view (for the screenshots). */
@@ -115,6 +118,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     sidebarData: () => undefined,
     mainData: () => undefined,
     mainTab: () => undefined,
+    mainAgentPage: () => undefined,
     mainFocus: () => undefined,
     openTab: () => undefined,
     statusText: () => undefined,
@@ -308,6 +312,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   api.mainData = () => main.lastPosted;
   api.mainTab = () => (main.isOpen ? main.currentTab : undefined);
   api.mainFocus = () => main.lastFocus;
+  api.mainAgentPage = () => main.lastAgentPage;
   api.openTab = (tab, focus) => main.show(tab, focus);
   api.statusText = () => status.item.text;
   api.setDeliveryUi = (ui) => {

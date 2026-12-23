@@ -12,6 +12,7 @@ import { PanelModel } from './model';
 import { readSettings } from './settings';
 import { siblingFolder, stateFileOf } from './data/subprojects';
 import { NeedItem, Source, SubProject } from './data/types';
+import { AgentPage, Seen, agentPage, noteEnds } from './views/agentPage';
 
 export type Intent =
   | { type: 'ready' }
@@ -38,6 +39,14 @@ const MAX_ANSWER = 4000;
 const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
 /** A sub-project's Team Lead, by the id the snapshot gave its row. Only its records are opened: no step takes it. */
 const SUB_RE = /^sub-[0-9a-f]{10}(-[0-9]{1,2})?$/;
+/** A sub-agent's id as the snapshot gives it: its call's id, or its own where no call names it. */
+const AGENT_ID_RE = /^[A-Za-z0-9._-]{1,120}$/;
+
+/** The role and the sub-agent a tab 'agent:<seat>:<id>' names, or undefined for any other text. */
+export function agentTab(tab: string): { seat: string; id: string } | undefined {
+  const m = /^agent:([^:]+):([^:]+)$/.exec(tab);
+  return m && (SEAT_RE.test(m[1]) || SUB_RE.test(m[1])) && AGENT_ID_RE.test(m[2]) ? { seat: m[1], id: m[2] } : undefined;
+}
 
 export class Controller {
   /** Set by the main panel so the sidebar can open its tabs. */
@@ -48,13 +57,18 @@ export class Controller {
   private readonly explainChanged = new vscode.EventEmitter<Explanation>();
   private summaryChild: import('child_process').ChildProcess | undefined;
   readonly onDidExplain = this.explainChanged.event;
+  /** Sub-agents whose page was drawn, by 'seat:id': what a page keeps once its sub-agent is over. */
+  private readonly seenAgents = new Map<string, Seen>();
+  private readonly onSnapshot: vscode.Disposable | undefined;
 
   constructor(
     private readonly model: PanelModel,
     private readonly steps: ResetSteps,
     private readonly deliverer: Deliverer,
     private readonly log: vscode.OutputChannel,
-  ) {}
+  ) {
+    this.onSnapshot = model.onDidChange?.((snapshot) => noteEnds(snapshot, this.seenAgents));
+  }
 
   async handle(raw: unknown): Promise<void> {
     if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
@@ -70,7 +84,7 @@ export class Controller {
         case 'open':
           return await this.openSource(m.src);
         case 'openSubAgent':
-          if ((SEAT_RE.test(String(m.seat)) || SUB_RE.test(String(m.seat))) && typeof m.id === 'string' && /^[A-Za-z0-9._-]{1,120}$/.test(m.id)) {
+          if ((SEAT_RE.test(String(m.seat)) || SUB_RE.test(String(m.seat))) && typeof m.id === 'string' && AGENT_ID_RE.test(m.id)) {
             await this.openSubAgent(m.seat, m.id);
           }
           return;
@@ -101,7 +115,7 @@ export class Controller {
         case 'grill':
           return await this.grill(String(m.needId));
         case 'openTab':
-          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab))) {
+          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab)) || agentTab(String(m.tab))) {
             // A card on the Board to bring into view: its key, as the view model gave it. On a role's tab, the
             // Sub-agents section.
             const focus =
@@ -204,6 +218,26 @@ export class Controller {
     }
   }
 
+  /** The page of the sub-agent an 'agent:' tab names, or undefined before the first snapshot. */
+  async agentPage(seat: string, id: string): Promise<AgentPage | undefined> {
+    const snapshot = this.model.snapshot;
+    if (!snapshot) {
+      return undefined;
+    }
+    return agentPage(
+      {
+        snapshot,
+        root: this.model.root,
+        trusted: vscode.workspace.isTrusted,
+        readTranscripts: readSettings().readTranscripts,
+        seen: this.seenAgents,
+        findTranscript: (sessionId, name) => this.model.subAgentTranscript(sessionId, name),
+      },
+      seat,
+      id,
+    );
+  }
+
   /**
    * Opens a sub-agent's own transcript, read-only. The view names the role and the sub-agent's id, never a path: the
    * snapshot names the file, and the host finds it again in that role's session's subagents folder, and nothing else
@@ -216,8 +250,12 @@ export class Controller {
       return;
     }
     const t = (role ?? lead)?.transcript;
-    const session = role?.sessionId ?? lead?.window.sessionId;
-    const a = [...(t?.subAgents ?? []), ...(t?.endedToday ?? [])].find((x) => x.id === id);
+    // A page still open on a sub-agent that is no longer listed keeps the name its transcript had.
+    const seen = mayReadOutside() ? this.seenAgents.get(`${seat}:${id}`) : undefined;
+    const found = [...(t?.subAgents ?? []), ...(t?.endedToday ?? [])].find((x) => x.id === id);
+    // One no longer listed may be of an earlier session than the role's now.
+    const session = found ? role?.sessionId ?? lead?.window.sessionId : seen?.sessionId;
+    const a = found ?? seen;
     const file = session && a?.transcriptName ? await this.model.subAgentTranscript(session, a.transcriptName) : undefined;
     if (!file) {
       void vscode.window.showInformationMessage('That sub-agent\'s transcript is not on this machine.');
@@ -347,6 +385,7 @@ export class Controller {
     this.summaryChild?.kill();
     this.summaryChild = undefined;
     this.explainChanged.dispose();
+    this.onSnapshot?.dispose();
   }
 }
 

@@ -12,6 +12,7 @@ import { readStateFile } from './board';
 import { isRecord, listDir, readTail, readText, statOrNull, str } from './fsutil';
 import { agoText } from './gauge';
 import { findSection, firstSentence, plain, tables } from './markdown';
+import { busy } from './phase';
 import { noFullPaths, usageTokens } from './subagents';
 import { readTranscriptView, TAIL_BYTES } from './transcripts';
 import { Source, SubProject, TranscriptView } from './types';
@@ -396,7 +397,7 @@ export function transcriptActivity(t: TranscriptView | undefined, now: number, w
     return 'working';
   }
   // Quiet, with sub-agents not yet finished: waiting on its own workers, not idle.
-  return t?.found && t.subAgents.length > 0 ? 'supervising' : 'idle';
+  return t?.found && busy(t.subAgents).length > 0 ? 'supervising' : 'idle';
 }
 
 // Paths the shared cut does not take. A quoted or backticked span that is a path goes whole, spaces and all; /data and

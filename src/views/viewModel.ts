@@ -3,9 +3,10 @@
 
 import * as path from 'path';
 import { inFlight } from '../data/board';
+import { busy } from '../data/phase';
 import { finishedLanes } from '../data/queue';
 import { teamRows } from '../data/subprojects';
-import { BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source, StateFileSummary, SubProject } from '../data/types';
+import { AgentPhase, BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source, StateFileSummary, SubProject } from '../data/types';
 import { stepStates } from '../actions/stepRules';
 import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
@@ -54,6 +55,9 @@ export interface RoleCard {
   generation?: number;
   model?: string;
   subAgents: SubAgentCard[];
+  /** All its live sub-agents, of which `subAgents` holds the first MAX_SUBS, quiet first; and those at work. */
+  subAgentsTotal: number;
+  subAgentsAtWork: number;
   /** Its sub-agents that ended today, newest first. */
   endedToday: EndedCard[];
   recentSubAgentFiles: number;
@@ -195,6 +199,8 @@ export interface SubAgentCard {
   /** 'prompt': an id in its prompt's first lines; 'board': the brief whose card holds its lane. */
   briefFrom?: 'prompt' | 'board';
   lastWrite?: number;
+  /** What it is doing, inferred from its recent tool calls; 'quiet' is the fact of no write for ten minutes. */
+  phase?: AgentPhase;
   step?: { tool?: string; text: string; at?: number };
   context?: { tokens: number; at?: number; cap?: number; capSrc?: Source };
   /** Its lane's card on the Board, to open it there. */
@@ -252,7 +258,7 @@ export function windowSize(c: Capacity | undefined, form: 'v2.7' | 'earlier' = '
 export function activityLabel(r: Pick<RoleView, 'activity' | 'transcript'>): string {
   // The data layer adds 'supervising' to RoleActivity; read as a string so this builds before and after.
   const a: string = r.activity;
-  const subs = r.transcript?.subAgents ?? [];
+  const subs = busy(r.transcript?.subAgents ?? []);
   if (a === 'draining') {
     // v2.7, gate 4: past the short-step line the Team Lead starts no sub-agent and lets its running ones finish.
     return subs.length ? `draining ${subs.length} sub-agent${subs.length > 1 ? 's' : ''}` : 'draining';
@@ -566,10 +572,17 @@ function sidebarBacklog(s: Snapshot, top: number | undefined): Pick<ViewData, 'b
   };
 }
 
+/** A bound on what a view is sent, far past what one window runs: the role's page lists all up to it. */
+const MAX_SUBS = 50;
+
 /** A role's live and ended sub-agents for the views: no path, no prompt; the transcript is asked for by id. */
-function subAgentCards(r: Pick<RoleView, 'transcript'>): Pick<RoleCard, 'subAgents' | 'endedToday'> {
+export function subAgentCards(r: Pick<RoleView, 'transcript'>): Pick<RoleCard, 'subAgents' | 'endedToday' | 'subAgentsTotal' | 'subAgentsAtWork'> {
+  // The quiet ones need a look, so no cut leaves one of them out for one at work.
+  const all = [...(r.transcript?.subAgents ?? [])].sort((a, b) => Number(b.phase === 'quiet') - Number(a.phase === 'quiet'));
   return {
-    subAgents: (r.transcript?.subAgents ?? []).slice(0, 12).map((a) => ({
+    subAgentsTotal: all.length,
+    subAgentsAtWork: busy(all).length,
+    subAgents: all.slice(0, MAX_SUBS).map((a) => ({
       id: a.id,
       kind: a.kind,
       kindFrom: a.kindFrom,
@@ -584,6 +597,7 @@ function subAgentCards(r: Pick<RoleView, 'transcript'>): Pick<RoleCard, 'subAgen
       brief: a.brief,
       briefFrom: a.brief ? 'prompt' : undefined,
       lastWrite: a.lastWrite,
+      phase: a.phase,
       step: a.step ? { tool: a.step.tool, text: cut(a.step.text, 160), at: a.step.at } : undefined,
       context: a.context ? { tokens: a.context.tokens, at: a.context.at, cap: a.context.cap, capSrc: a.context.capSrc } : undefined,
       transcript: !!a.transcriptName,

@@ -2,6 +2,7 @@
 // the project's settings. "Set in settings" is what the panel can see; whether the hook runs is the guard's own
 // business, so the bar does not say "armed".
 
+import { busy } from '../data/phase';
 import * as vscode from 'vscode';
 import { PanelModel } from '../model';
 import { RoleView, Snapshot, SubProject } from '../data/types';
@@ -38,7 +39,7 @@ export function roleText(r: RoleView, heavyWorkAt = 55): string {
 /** Whether a seat's Team Lead is at work: past a gauge line it is, only while it writes or waits on a sub-agent. */
 function atWork(r: RoleView, now: number): boolean {
   if (r.activity === 'past the short-step line' || r.activity === 'at the hand-over line') {
-    return writingNow(r.transcript, now, WORKING_SECONDS) || !!r.transcript?.subAgents.length;
+    return writingNow(r.transcript, now, WORKING_SECONDS) || busy(r.transcript?.subAgents ?? []).length > 0;
   }
   return r.activity === 'working' || r.activity === 'supervising' || r.activity === 'draining';
 }

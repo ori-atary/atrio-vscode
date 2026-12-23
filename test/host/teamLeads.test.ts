@@ -106,8 +106,11 @@ suite('several Team Leads', function () {
     const names = [...doc.querySelectorAll('.role button.grow')].map((b) => b.textContent);
     assert.deepStrictEqual(names, ['CTO', 'Architect', 'Team Lead', 'Team Lead \u00b7 The tool', 'Team Lead \u00b7 The docs', 'Team Lead \u00b7 The rest']);
     const [first, , third] = [...doc.querySelectorAll('.role.sublead')];
-    assert.match(first.textContent ?? '', /1k tokens.*The parser is being built in notes\.md\..*no gauge in this window.*inferred/);
-    assert.match(first.textContent ?? '', /1 worker, 1 reviewer \(inferred\) running/);
+    assert.match(first.textContent ?? '', /inferred.*1k tokens.*The parser is being built in notes\.md\./);
+    assert.strictEqual(first.querySelectorAll('.agent').length, 2);
+    // No gauge, the inferred window and the board row: on hover, and on its page.
+    assert.match((first as HTMLElement).title, /no gauge in this window; window inferred\. Inferred: .*\nNamed on the board: board\/BOARD\.md:\d+/s);
+    assert.ok(!/no gauge in this window/.test(first.textContent ?? ''));
     assert.match(third.textContent ?? '', /not on this machine/);
     assert.strictEqual(first.querySelectorAll('.gauge, .btn.step').length, 0);
     // No gauge, so no gauge's hover on the tokens; the window's mark says how it was matched.
@@ -121,11 +124,9 @@ suite('several Team Leads', function () {
   test('a kind read from a title is marked on its row, its label and the map', () => {
     const open = JSON.parse(JSON.stringify(data));
     const { doc } = draw('sidebar.js', { type: 'data', data: open });
-    const first = doc.querySelector('.role.sublead') as HTMLElement;
-    ([...first.querySelectorAll('button')].find((b) => b.textContent === 'list') as HTMLElement).click();
-    const row = [...doc.querySelectorAll('.role.sublead .subrow')].find((r) => /Delta review/.test(r.textContent ?? '')) as HTMLElement;
+    const row = [...doc.querySelectorAll('.role.sublead .agent')].find((r) => /Delta review/.test(r.textContent ?? '')) as HTMLElement;
     assert.match(row.querySelector('.tag.src')?.getAttribute('title') ?? '', /^inferred: its agent type says nothing/);
-    assert.match(row.querySelector('[aria-label]')?.getAttribute('aria-label') ?? '', /reviewer \(inferred\)/);
+    assert.match(row.getAttribute('aria-label') ?? '', /reviewer \(inferred\)/);
     // The same sub-agents under the seat's own Team Lead, which the map draws.
     const seat = JSON.parse(JSON.stringify(data));
     const tl = seat.roles.find((r: { seat: string }) => r.seat === 'tl');
@@ -151,7 +152,7 @@ suite('several Team Leads', function () {
     assert.match(statusText(unread), /1 of 4 TLs at work, 3 not known/);
   });
 
-  test('its tab: context in tokens, the window inferred, no step and nothing to send', async () => {
+  test('its tab and a sub-agent\'s page: context in tokens, the window inferred, no step and nothing to send', async () => {
     await require('vscode').commands.executeCommand('atrio.openMap');
     const panel = host.panels[host.panels.length - 1] as FakePanel;
     const posted = panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown };
@@ -164,8 +165,17 @@ suite('several Team Leads', function () {
     assert.strictEqual(doc.querySelector('.compact-set, textarea'), null);
     assert.strictEqual(doc.querySelector('.page .pct')?.getAttribute('title'), null);
     // Its definitions lie in its own repository, so no link opens a file of this project for them.
-    assert.match(t, /Backstop from general-purpose\.md:2 in its repository/);
-    assert.ok(![...doc.querySelectorAll('.page .subcard button')].some((b) => /definition|\.md/.test(b.textContent ?? '')));
+    // The sub-agent's page: its definitions lie in its own repository, so no link opens a file of this project.
+    const agent = (tool.subAgents as { id: string; context?: { cap?: number } }[]).find((a) => a.context?.cap)!;
+    const id = 'agent:' + tool.seat + ':' + agent.id;
+    panel.webview.send({ type: 'openTab', tab: id });
+    for (let i = 0; i < 2000 && api.mainAgentPage()?.tab !== id; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const own = draw('main.js', { type: 'data', data: posted.data, tab: id });
+    own.doc.defaultView!.dispatchEvent(new (own.doc.defaultView as any).MessageEvent('message', { data: JSON.parse(JSON.stringify({ type: 'agentPage', data: api.mainAgentPage() })) }));
+    assert.match(own.doc.querySelector('.page')?.textContent ?? '', /Backstop from general-purpose\.md:2 in its repository/);
+    assert.ok(![...own.doc.querySelectorAll('.page button')].some((b) => /definition|\.md/.test(b.textContent ?? '')));
     assert.ok(![...doc.querySelectorAll('button')].some((b) => b.textContent === 'Choose its terminal'));
   });
 
@@ -265,8 +275,11 @@ suite('several Team Leads', function () {
     lead.status = 'Its own latest line.';
     lead.sub.doubt = 'Another window is active in this folder.';
     for (const [script, tab] of [['sidebar.js', undefined], ['main.js', `role:${tool.seat}`]] as const) {
-      const text = draw(script, { type: 'data', data: changed, tab }).doc.body.textContent ?? '';
-      assert.ok(text.includes(lead.status) && text.includes(lead.sub.doubt), script);
+      const body = draw(script, { type: 'data', data: changed, tab }).doc.body;
+      const text = body.textContent ?? '';
+      // The sidebar says the doubt, with the status on hover; the tab says both.
+      const hover = [...body.querySelectorAll('[title]')].map((x) => x.getAttribute('title')).join('\n');
+      assert.ok((script === 'sidebar.js' ? hover : text).includes(lead.status) && text.includes(lead.sub.doubt), script);
     }
   });
 

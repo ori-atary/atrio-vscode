@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 (experimental)
+
+A shorter Organisation list that shows the agents at work, and a page for each of them.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
+- **The Organisation list says less and shows more.** Each role is two lines and its bar. Its agents show without a
+  click: what each is, its lane, what it is doing (reading, building, testing, committing) and for how long.
+- **An agent with no write for ten minutes is "quiet",** shown first and not counted as at work. It is a fact, not a
+  verdict: a long test run is quiet too.
+- **Click an agent for its page:** what it is doing now, its last steps in words, its test runs, commits and errors, and
+  the files it changed. Its raw transcript is one link further. No prompt, command, path or output is shown.
+- **"Passed" is said only when the record is plain:** one test run, one summary, no sign of a failure. Everything else
+  reads "not on record", which is most runs.
+- **compact-roleopt is one line** when a role nears its line: the step that is open, and a link to all three.
+- **Fixed:** a to-do item of an agent could show a command or a key it held. The check of such texts is stricter
+  everywhere.
+- **A shorter README,** with the detail in [the guide](docs/guide.md).
+
 ## 0.6.0 (experimental)
 
 Several Team Leads by name, each with its own state and work, and the CEO page as a page for a manager.

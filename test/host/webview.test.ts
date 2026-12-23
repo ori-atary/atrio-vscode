@@ -181,27 +181,55 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
-    // The CTO at 42% is below its notice line: its buttons wait behind one link. The TL at 57% shows them.
+    // The CTO at 42% is below its notice line: its set is on its page, with no link here. The TL at 57% shows one line.
     const role = (label: string) => [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === label) as HTMLElement;
     assert.strictEqual(role('CTO').querySelectorAll('.btn.step').length, 0, 'no buttons below the line');
-    assert.strictEqual(role('Team Lead').querySelectorAll('.btn.step').length, 3, 'the set near the line');
+    assert.strictEqual(role('Team Lead').querySelectorAll('.btn.step').length, 1, 'one line near the line');
+    const line = role('Team Lead').querySelector('.compact-line') as HTMLElement;
+    assert.match(line.textContent ?? '', /^compact-roleopt: step 2 of 3Save before reset/);
+    const open = line.querySelector('.btn.step') as HTMLButtonElement;
+    const lacks = doc.getElementById(open.getAttribute('aria-describedby')!)?.textContent ?? '';
+    assert.match(lacks, /^Missing: /, 'what it lacks, for a screen reader');
+    assert.ok(open.title.startsWith(lacks), 'and on hover');
+    p.posted.length = 0;
+    open.click();
+    (line.querySelector('[aria-expanded="false"]') as HTMLElement).click();
+    assert.strictEqual(role('Team Lead').querySelectorAll('.btn.step').length, 3, 'the whole set opens');
+    assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'save', seat: 'tl' }], 'opening it asks for nothing');
     assert.ok(![...doc.querySelectorAll('button')].some((b) => /^(Message|Safe reset)$/.test(b.textContent ?? '')), 'no Message and no Safe reset');
-    assert.ok(/compact-roleopt/.test(role('CTO').textContent ?? ''));
+    assert.ok(!/compact-roleopt/.test(role('CTO').textContent ?? ''));
     assert.strictEqual(doc.querySelector('.head'), null, 'no button row repeating the view\'s toolbar');
     p.posted.length = 0;
-    (role('CTO').querySelector('[aria-expanded]') as HTMLElement).click();
-    assert.deepStrictEqual(p.posted, [], 'showing the buttons asks for nothing');
-    (role('CTO').querySelector('.btn.step') as HTMLElement).click();
+    (role('Team Lead').querySelector('.btn.step') as HTMLElement).click();
     // A locked step stays reachable by the keyboard, says why to a screen reader, and posts nothing.
-    const locked = role('CTO').querySelectorAll('.btn.step')[1] as HTMLButtonElement;
+    const locked = role('Team Lead').querySelector('.btn.step[aria-disabled="true"]') as HTMLButtonElement;
     assert.strictEqual(locked.getAttribute('aria-disabled'), 'true');
     assert.ok(!locked.disabled);
     const why = locked.getAttribute('aria-describedby')!.split(' ')[0];
-    assert.match(doc.getElementById(why)?.textContent ?? '', /Step 1 first/);
-    assert.match(locked.title, /Step 1 first/);
+    assert.ok(doc.getElementById(why)?.textContent, 'why it is locked');
+    assert.strictEqual(locked.title, doc.getElementById(why)?.textContent);
     locked.click();
     (role('CTO').querySelector('.row .link') as HTMLElement).click();
-    assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'cto' }, { type: 'openTab', tab: 'role:cto' }]);
+    assert.deepStrictEqual(p.posted, [{ type: 'step', kind: 'prepare', seat: 'tl' }, { type: 'openTab', tab: 'role:cto' }]);
+    (role('Team Lead').querySelector('[aria-expanded="true"]') as HTMLElement).click();
+    assert.strictEqual(role('Team Lead').querySelectorAll('.btn.step').length, 1, 'and folds back');
+  });
+
+  test('sidebar: the compact-roleopt line carries the confirmation a step needs, and offers no locked step', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const tl = d.roles.find((r: { seat: string }) => r.seat === 'tl');
+    tl.compact.steps = [{ kind: 'prepare', state: 'open', say: 'Not seen.', confirm: true }, { kind: 'save', state: 'locked', say: 'Waits for step 1.', why: 'Step 1 first.' }, { kind: 'compact', state: 'locked', say: 'Waits for step 2.', why: 'Steps 1 and 2 first.' }];
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const line = () => p.dom.window.document.querySelector('.compact-line') as HTMLElement;
+    p.posted.length = 0;
+    ([...line().querySelectorAll('button')].find((b) => b.textContent === 'It answered: confirm') as HTMLElement).click();
+    assert.deepStrictEqual(p.posted, [{ type: 'confirmPrepare', seat: 'tl' }]);
+    tl.compact.steps = [{ kind: 'prepare', state: 'done', say: 'Done.' }, { kind: 'save', state: 'done', say: 'Done.' }, { kind: 'compact', state: 'locked', say: 'Compacting now.', why: 'A compaction is running.' }];
+    p.send({ type: 'data', data: d });
+    assert.strictEqual(line().querySelector('.btn'), null, 'no locked step is offered');
+    assert.match(line().textContent ?? '', /step 3 of 3Compacting now\.A compaction is running\./);
+    assert.deepStrictEqual(p.errors, []);
   });
 
   test('a decision reads as an executive summary: feature and effect on top, then What, So what, Now what', () => {
@@ -517,7 +545,7 @@ suite('webview pages', () => {
     const doc = p.dom.window.document;
     const tl = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
     const pct = tl.querySelector('.pct') as HTMLElement;
-    assert.strictEqual(pct.textContent, '57%');
+    assert.strictEqual(pct.textContent, '57% / 60%');
     assert.match(pct.getAttribute('title') ?? '', /^57% of the context window in use \(228k of 400k tokens in use\)/);
     assert.match(pct.getAttribute('title') ?? '', /55%: the gauge tells the role to start no long step and no high-volume task/);
     assert.match(pct.getAttribute('title') ?? '', /60%: hand over now \(\/atrio-tl-oldtonew\)/);
@@ -941,7 +969,9 @@ suite('webview pages', () => {
     const role = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
     assert.ok(!(role.textContent ?? '').includes('claude-opus-test'), 'no model on the line');
     assert.match(role.getAttribute('title') ?? '', /Model: claude-opus-test/);
-    assert.ok((role.textContent ?? '').includes('supervising 1 worker, 1 reviewer'), role.textContent ?? '');
+    // One short word on the line; the counts by kind on its hover, and each agent's kind on its row.
+    assert.strictEqual(role.querySelector('.word')?.textContent, 'supervising 2');
+    assert.strictEqual(role.querySelector('.word')?.getAttribute('title'), 'supervising 1 worker, 1 reviewer');
     // In flight: the title first, the id muted after, and no worktree path in a lane line.
     const fl = [...doc.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent?.startsWith('In flight')) as HTMLElement;
     const first = fl.querySelector('.item .ellipsis') as HTMLElement;
@@ -1072,68 +1102,179 @@ suite('webview pages', () => {
     const cards = [...sec.querySelectorAll('article.subcard')] as HTMLElement[];
     assert.deepStrictEqual(cards.map((c) => c.getAttribute('aria-label')), ['worker: Build lane E1: the export command', 'reviewer: Review lane E1 at 0a1b2c3d']);
     const rev = cards[1].textContent ?? '';
-    for (const want of ['Lane', 'E1', 'inferred', 'demo-20261215-1', 'model-r', 'atrio-reviewer', 'Running for', 'Last written', 'Bash: Run the export tests', '42,002 of 684,000 tokens', 'atrio-reviewer.md:7']) {
+    for (const want of ['lane E1', 'inferred', 'running for', 'Latest step', 'Bash: Run the export tests', 'Open its page']) {
       assert.ok(rev.includes(want), `the reviewer's card has ${want}: ${rev}`);
     }
-    assert.ok(!/%/.test(rev), 'tokens against the cap, no percent: ' + rev);
-    assert.strictEqual(cards[1].querySelector('[role="meter"] div')?.getAttribute('class'), 'fill', 'one neutral fill, no warning colours');
-    assert.ok(cards[1].querySelector('[role="meter"]'), 'its context as a meter');
-    assert.match(cards[0].textContent ?? '', /its transcript is not on this machine/, 'a foreground call with no file of its own');
-    assert.ok(!cards[0].querySelector('button[title="Opens its own transcript, read-only"]'));
+    // The card is short: the brief, the model and the context are on its page.
+    assert.ok(!/demo-20261215-1|model-r|684,000/.test(rev), rev);
+    assert.match(cards[0].textContent ?? '', /Its transcript is not on this machine/, 'a foreground call with no file of its own');
     // Nothing of the prompt, the command or a machine path, on the page or in what was posted to it.
     for (const bad of ['PROMPT-ONLY-WORDS', 'token-XYZ', '.secrets', '/home/someone']) {
       assert.ok(!p.text().includes(bad) && !JSON.stringify(mainData).includes(bad), bad);
     }
     p.posted.length = 0;
-    button(p, 'Open its transcript').click();
+    (cards[1].querySelector('button[aria-label^="Open the page of the reviewer"]') as HTMLElement).click();
     button(p, 'Lane E1 on the Board').click();
     const key = (mainData as { roles: { seat: string; subAgents: { id: string; boardKey?: string }[] }[] }).roles.find((r) => r.seat === 'tl')?.subAgents.find((a) => a.id === 'toolu_r1')?.boardKey;
     assert.strictEqual(key, 'row:9', 'the card that holds lane E1');
-    assert.deepStrictEqual(p.posted, [{ type: 'openSubAgent', seat: 'tl', id: 'toolu_r1' }, { type: 'openTab', tab: 'board', focus: key }]);
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'agent:tl:toolu_r1' }, { type: 'openTab', tab: 'board', focus: key }]);
     // Those ended today fold under one line.
     const fold = button(p, '\u25b8 Ended today (1)');
     assert.strictEqual(fold.getAttribute('aria-expanded'), 'false');
     fold.click();
     const ended = doc.querySelector('#subagents ul.ended') as HTMLElement;
-    assert.match(ended.textContent ?? '', /worker Lane E2 first build · lane E2inferred · completed at \d\d:\d\d transcript/);
+    assert.match(ended.textContent ?? '', /worker Lane E2 first build · lane E2inferred · completed at \d\d:\d\d$/);
     assert.deepStrictEqual(p.errors, []);
   });
 
-  test('the sidebar\'s Team Lead line opens its tab on the Sub-agents section; its list shows kind, lane and step', () => {
+  /** The sidebar's data with the Team Lead's live agents replaced, as of the data's own time. */
+  const withAgents = (subAgents: (now: number) => object[], change: object = {}) => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const tl = d.roles.find((r: { seat: string }) => r.seat === 'tl');
+    Object.assign(tl, { activity: 'supervising', activityLabel: 'supervising 5 workers, 1 reviewer (inferred)', subAgents: subAgents(d.builtAt) });
+    // The totals as the host counts them: all, and those that wrote within ten minutes.
+    Object.assign(tl, { subAgentsTotal: tl.subAgents.length, subAgentsAtWork: tl.subAgents.filter((a: { lastWrite?: number }) => !a.lastWrite || d.builtAt - a.lastWrite < 10 * 60_000).length }, change);
+    return d;
+  };
+  const tlEntry = (p: Page) => [...p.dom.window.document.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
+
+  test('sidebar: live agents show without a click, each with kind, lane, phase and running time; a row opens its page', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: sideData });
     const doc = p.dom.window.document;
-    const role = [...doc.querySelectorAll('.role')].find((r) => r.querySelector('.row .link')?.textContent === 'Team Lead') as HTMLElement;
-    const line = [...role.querySelectorAll('button')].find((b) => /running$/.test(b.textContent ?? '')) as HTMLElement;
-    assert.strictEqual(line.textContent, '1 worker, 1 reviewer running');
-    assert.match(line.getAttribute('aria-label') ?? '', /Open the Team Lead's sub-agents/);
-    p.posted.length = 0;
-    line.click();
-    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'role:tl', focus: 'subagents' }], 'one click');
-    const list = [...role.querySelectorAll('button')].find((b) => b.textContent === 'list') as HTMLElement;
-    assert.strictEqual(list.getAttribute('aria-expanded'), 'false');
-    list.click();
-    const rows = [...doc.querySelectorAll('.role .subrow')].map((r) => r.textContent ?? '');
-    assert.ok(rows.some((r) => /^reviewer E1 · Bash: Run the export tests/.test(r)), rows.join(' | '));
-    const row = doc.querySelectorAll('.role .subrow-main[role="button"]');
-    assert.strictEqual(row.length, 1, 'only the one with a transcript on this machine opens one');
-    assert.match((row[0] as HTMLElement).getAttribute('aria-label') ?? '', /^Open the transcript of the reviewer, lane E1/);
+    assert.strictEqual(doc.querySelector('section.org .at-work')?.textContent, '2 agents at work');
+    const role = tlEntry(p);
+    const rows = [...role.querySelectorAll('.agent')] as HTMLElement[];
+    assert.deepStrictEqual(rows.map((r) => r.querySelector('.akind')?.textContent), ['worker', 'reviewer']);
+    assert.deepStrictEqual(rows.map((r) => r.querySelector('.aname')?.textContent), ['E1', 'E1']);
+    assert.ok(![...role.querySelectorAll('button')].some((b) => /^(list|compact-roleopt)$|running$|^source$/.test(b.textContent ?? '')), role.innerHTML);
+    assert.match(rows[1].title, /Latest step: Bash: Run the export tests/, 'the step is on hover');
+    assert.strictEqual(rows[1].getAttribute('role'), 'button');
+    assert.strictEqual(rows[1].getAttribute('tabindex'), '0');
+    assert.match(rows[1].getAttribute('aria-label') ?? '', /^Open the page of the reviewer, lane E1/);
     assert.ok(!p.text().includes('PROMPT-ONLY-WORDS'));
-    // "supervising 1 worker, 1 reviewer" opens it too; another word ("handed over") stays a word.
-    const snap = JSON.parse(JSON.stringify(sideSnapshot));
-    snap.roles.find((r: { seat: string }) => r.seat === 'tl').activity = 'supervising';
-    const sup = page('sidebar.js');
-    sup.send({ type: 'data', data: toView(snap, [], readSettings()) });
-    const word = sup.dom.window.document.querySelector('.role button.sub-open') as HTMLElement;
-    assert.strictEqual(word.textContent, 'supervising 1 worker, 1 reviewer');
-    sup.posted.length = 0;
-    word.click();
-    assert.deepStrictEqual(sup.posted, [{ type: 'openTab', tab: 'role:tl', focus: 'subagents' }]);
-    snap.roles.find((r: { seat: string }) => r.seat === 'tl').activity = 'handed over';
-    const ho = page('sidebar.js');
-    ho.send({ type: 'data', data: toView(snap, [], readSettings()) });
-    assert.strictEqual(ho.dom.window.document.querySelector('.role button.sub-open'), null);
-    // The tab, asked for with the section, brings it into view and gives it the focus.
+    const ids = (sideData as { roles: { seat: string; subAgents: { id: string }[] }[] }).roles.find((r) => r.seat === 'tl')!.subAgents.map((a) => a.id);
+    p.posted.length = 0;
+    rows[0].click();
+    rows[1].dispatchEvent(new p.dom.window.KeyboardEvent('keydown', { key: 'Enter' }));
+    assert.deepStrictEqual(p.posted, ids.map((id) => ({ type: 'openTab', tab: 'agent:tl:' + id })));
+    // A new data message keeps the keyboard on the row it was on.
+    rows[1].focus();
+    p.send({ type: 'data', data: sideData });
+    assert.strictEqual((doc.activeElement as HTMLElement).dataset.key, 'agent-tl-' + ids[1]);
+    assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('sidebar: at most four agents, then "and N more"; a quiet one is shown first, in words; inferred stays marked', () => {
+    const d = withAgents((now) => [1, 2, 3, 4, 5].map((n) => ({
+      id: 'a' + n, kind: 'worker', title: 'Job ' + n, lane: n === 1 ? undefined : 'L' + n, phase: n === 2 ? 'testing' : undefined,
+      startedAt: now - 12 * 60_000, lastWrite: now - (n === 5 ? 14 : 9) * 60_000, transcript: true, background: true,
+    })).concat({ id: 'r', kind: 'reviewer', kindFrom: 'title', title: hostile, lane: undefined, phase: 'reading', startedAt: now - 3 * 60_000, lastWrite: now, transcript: false, background: true } as never));
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    assert.deepStrictEqual(p.errors, []);
+    const role = tlEntry(p);
+    const rows = [...role.querySelectorAll('.agent')];
+    assert.deepStrictEqual(rows.map((r) => [...r.querySelectorAll('.akind, .aname, .ameta > span')].map((x) => x.textContent).join(' ')), [
+      'worker L5 quiet 14 min 12 min',
+      'worker Job 1 \u2013 12 min',
+      'worker L2 testing 12 min',
+      'worker L3 \u2013 12 min',
+    ]);
+    assert.strictEqual(rows[1].querySelector('.phase')?.getAttribute('title'), 'no phase on record');
+    assert.ok(rows[0].querySelector('.quiet'), 'the quiet one in the warning colour, and in words');
+    assert.strictEqual(role.querySelector('.word')?.textContent, 'supervising 5', 'the quiet one is not at work');
+    const more = [...role.querySelectorAll('.agents button')] as HTMLElement[];
+    assert.deepStrictEqual(more.map((b) => b.textContent), ['and 2 more']);
+    p.posted.length = 0;
+    more[0].click();
+    assert.deepStrictEqual(p.posted, [{ type: 'openTab', tab: 'role:tl', focus: 'subagents' }]);
+    // The reviewer read from its title, among the four: marked, and its title is text.
+    const two = withAgents((now) => [{ id: 'r', kind: 'reviewer', kindFrom: 'title', title: hostile, startedAt: now, transcript: false, background: true }]);
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: two });
+    const row = tlEntry(q).querySelector('.agent') as HTMLElement;
+    assert.strictEqual(row.querySelector('.tag.src')?.textContent, 'inferred');
+    assert.match(row.getAttribute('aria-label') ?? '', /reviewer \(inferred\)/);
+    assert.strictEqual(row.querySelector('.aname')?.textContent, hostile);
+    assert.strictEqual(row.querySelector('.phase')?.textContent, '\u2013');
+    assert.strictEqual(row.querySelector('.phase')?.getAttribute('title'), 'its transcript is not on this machine');
+    assert.match(row.getAttribute('aria-label') ?? '', /its transcript is not on this machine/);
+    assert.strictEqual(q.dom.window.document.querySelectorAll('#app img').length, 0);
+  });
+
+  test('sidebar: one quiet over an hour has no row, and is said in "and N more"', () => {
+    const d = withAgents((now) => [3, 70, 80, 2, 2, 2, 2].map((min, i) => ({ id: 'a' + i, kind: 'worker', title: 'Job ' + i, lane: 'L' + i, phase: min > 10 ? 'quiet' : 'building', startedAt: now - 100 * 60_000, lastWrite: now - min * 60_000, transcript: true, background: true })));
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    const role = tlEntry(p);
+    assert.deepStrictEqual([...role.querySelectorAll('.agent .aname')].map((x) => x.textContent), ['L0', 'L3', 'L4', 'L5']);
+    assert.strictEqual(role.querySelector('.agents li:last-child button')?.textContent, 'and 3 more, 2 of them quiet over 1 h');
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: withAgents((now) => [{ id: 'z', kind: 'worker', title: 'Job', phase: 'quiet', startedAt: now - 100 * 60_000, lastWrite: now - 90 * 60_000, transcript: true, background: true }]) });
+    assert.strictEqual(tlEntry(q).querySelector('.agents button')?.textContent, '1 quiet over 1 h');
+    for (const [quiet, words] of [[2, 'and 2 more, both quiet over 1 h'], [3, 'and 3 more, all quiet over 1 h'], [1, 'and 1 more, quiet over 1 h']] as const) {
+      const r = page('sidebar.js');
+      r.send({ type: 'data', data: withAgents((now) => [1, 1, 1, 1, ...Array(quiet).fill(90)].map((min, i) => ({ id: 'b' + i, kind: 'worker', title: 'Job', phase: min > 10 ? 'quiet' : 'building', startedAt: now - 100 * 60_000, lastWrite: now - min * 60_000, transcript: true, background: true }))) });
+      assert.strictEqual(tlEntry(r).querySelector('.agents li:last-child button')?.textContent, words);
+    }
+    assert.deepStrictEqual([p.errors, q.errors], [[], []]);
+  });
+
+  test('sidebar: a warning on the open step is text, and the confirmation says when to give it', () => {
+    const d = JSON.parse(JSON.stringify(sideData));
+    const tl = d.roles.find((r: { seat: string }) => r.seat === 'tl');
+    tl.compact.steps = [{ kind: 'prepare', state: 'done', say: 'Done.' }, { kind: 'save', state: 'done', say: 'Done.' }, { kind: 'compact', state: 'open', say: 'Save again.', warn: 'Save again (step 2) before you compact.' }];
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: d });
+    assert.strictEqual(p.dom.window.document.querySelector('.compact-line .step-warn')?.textContent, 'Save again (step 2) before you compact.');
+    tl.compact.steps = [{ kind: 'prepare', state: 'open', say: 'Not seen.', confirm: true }, { kind: 'save', state: 'locked', say: 'x', why: 'y' }, { kind: 'compact', state: 'locked', say: 'x', why: 'y' }];
+    p.send({ type: 'data', data: d });
+    const confirm = [...p.dom.window.document.querySelectorAll('.compact-line button')].find((b) => b.textContent === 'It answered: confirm') as HTMLElement;
+    assert.match(confirm.getAttribute('title') ?? '', /^Only if you saw the window take the notice\./);
+    assert.strictEqual(p.dom.window.document.querySelector('.compact-line .step-warn'), null);
+  });
+
+  test('a role\'s page says how many of its sub-agents it does not list', () => {
+    const d = JSON.parse(JSON.stringify(mainData));
+    const tl = d.roles.find((r: { seat: string }) => r.seat === 'tl');
+    tl.subAgentsTotal = tl.subAgents.length + 3;
+    const p = page('main.js');
+    p.send({ type: 'data', data: d, tab: 'role:tl' });
+    assert.match(p.text(), /and 3 more/);
+  });
+
+  test('sidebar: a role at rest is its first line, its bar and one sentence; a fault and a line passed say so once', () => {
+    const rest = withAgents(() => [], { activity: 'idle', activityLabel: 'idle', status: 'Waiting on the review.' });
+    const tl = rest.roles.find((r: { seat: string }) => r.seat === 'tl');
+    Object.assign(tl, { lastActivity: rest.builtAt - 4 * 60_000, pct: 20, past: undefined, alarm: false, handedOff: false });
+    tl.compact.steps.forEach((x: { state: string }) => (x.state = 'open'));
+    const p = page('sidebar.js');
+    p.send({ type: 'data', data: rest });
+    const role = tlEntry(p);
+    assert.strictEqual(p.dom.window.document.querySelector('section.org .at-work'), null, 'nothing when none is at work');
+    assert.strictEqual(role.querySelector('.word')?.textContent, 'idle 4 min');
+    assert.strictEqual(role.querySelector('.pct')?.textContent, '20% / 60%');
+    assert.deepStrictEqual([...role.children].map((c) => c.className), ['row first', 'gauge', 'small ellipsis said']);
+    assert.strictEqual(role.querySelector('.said')?.getAttribute('title'), 'Waiting on the review.');
+    // A gauge fault: its own line, and not the same again as a sentence.
+    Object.assign(tl, { activity: 'gauge fault', activityLabel: 'gauge fault', status: 'The gauge reports a fault: no window size.', fault: 'no window size' });
+    const q = page('sidebar.js');
+    q.send({ type: 'data', data: rest });
+    assert.strictEqual(tlEntry(q).querySelector('.gauge-fault')?.textContent, 'Gauge: no window size');
+    assert.strictEqual(tlEntry(q).querySelector('.said'), null);
+    // Past the short-step line: the line under the bar says it, so the first line has no word.
+    Object.assign(tl, { activity: 'past the short-step line', activityLabel: 'past the short-step line', fault: undefined, past: 'Past 55%: start no long step', pct: 57 });
+    const r = page('sidebar.js');
+    r.send({ type: 'data', data: rest });
+    assert.strictEqual(tlEntry(r).querySelector('.word'), null);
+    assert.strictEqual(tlEntry(r).querySelector('.past')?.textContent, 'Past 55%: start no long step');
+    assert.strictEqual(tlEntry(r).querySelector('.said'), null, 'the warning is the one sentence');
+    assert.ok(tlEntry(r).title.includes(tl.status), 'the status on hover');
+    assert.deepStrictEqual([p.errors, q.errors, r.errors], [[], [], []]);
+  });
+
+  test('the Team Lead\'s tab, asked for with the Sub-agents section, brings it into view', () => {
     const m = page('main.js');
     const scrolled: string[] = [];
     (m.dom.window.HTMLElement.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: HTMLElement) { scrolled.push(this.id); };
@@ -1142,7 +1283,7 @@ suite('webview pages', () => {
     assert.strictEqual(m.dom.window.document.activeElement?.id, 'subagents');
     m.send({ type: 'data', data: mainData });
     assert.deepStrictEqual(scrolled, ['subagents'], 'a refresh does not scroll again');
-    assert.deepStrictEqual([p.errors, m.errors], [[], []]);
+    assert.deepStrictEqual(m.errors, []);
   });
 
   test('host: the sidebar line opens the tab with the section; a transcript opens read-only, by id, nothing else', async () => {
@@ -1432,8 +1573,8 @@ suite('webview pages for seats on the v2.7 gauge', () => {
       assert.doesNotMatch(printed(r), PERCENT, printed(r));
       assert.doesNotMatch(r.querySelector('.pct')?.textContent ?? '', /%/);
     }
-    assert.strictEqual(cto.querySelector('.pct')?.textContent, '160k tokens');
-    assert.strictEqual(tl.querySelector('.pct')?.textContent, '520k tokens');
+    assert.strictEqual(cto.querySelector('.pct')?.textContent, '160k / 559k');
+    assert.strictEqual(tl.querySelector('.pct')?.textContent, '520k / 559k');
     assert.deepStrictEqual([...tl.querySelectorAll('.gauge .mark')].map((m) => m.getAttribute('title')), [
       'the short-step line: 508,550 tokens',
       'the hand-over line: 558,550 tokens',
@@ -1444,8 +1585,9 @@ suite('webview pages for seats on the v2.7 gauge', () => {
     assert.strictEqual(tl.querySelector('.past')?.textContent, 'Past the short-step line: start no long step');
     assert.strictEqual(cto.querySelector('.past'), null);
     assert.match(tl.querySelector('.pct')?.getAttribute('title') ?? '', /^520,000 tokens in use of a 967,000-token window/);
-    assert.match(tl.textContent ?? '', /draining 2 sub-agents/);
-    assert.match(printed(tl), /The short-step line's notice by hand/, 'the Prepare hover names the line');
+    assert.strictEqual(tl.querySelector('.word')?.textContent, 'draining 2');
+    assert.match(printed(tl), /draining 2 sub-agents/);
+    assert.match(printed(tl), /compact-roleopt: step 2 of 3/);
     const meter = tl.querySelector('.gauge') as HTMLElement;
     assert.deepStrictEqual(['aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((a) => meter.getAttribute(a)), ['0', '967000', '520000'], 'a meter in tokens');
     assert.ok(!/booting/.test(cto.querySelector('.row .dot')?.getAttribute('title') ?? ''), 'a boot with no end on record, read since in a quiet window, is not booting');
@@ -1453,7 +1595,7 @@ suite('webview pages for seats on the v2.7 gauge', () => {
 
     // The Architect runs the earlier gauge: its percent, and the panel's own 50% line from atrio.heavyWorkAt.
     const arch = row(p, 'Architect');
-    assert.strictEqual(arch.querySelector('.pct')?.textContent, '18%');
+    assert.strictEqual(arch.querySelector('.pct')?.textContent, '18% / 60%');
     assert.deepStrictEqual([...arch.querySelectorAll('.gauge .mark')].map((m) => m.className), ['mark heavy', 'mark soon', 'mark line']);
     assert.match(arch.querySelector('.gauge .mark.line')?.getAttribute('title') ?? '', /^60%: hand over now/);
     assert.strictEqual(arch.querySelector('.gauge')?.getAttribute('aria-valuemax'), '100');

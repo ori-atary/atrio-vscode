@@ -38,12 +38,14 @@ refresh button and **?** for help.
 - **Glossary.** Where the project keeps one (`board/GLOSSARY.md` or `docs/glossary.md`), and from the Definitions of
   the briefs in flight, each term is underlined where a decision uses it, with its meaning on hover, and listed on
   the CEO page. The panel reads it and never writes it.
-- **Organisation.** The CTO, the Architect and each Team Lead seat, each with its context gauge against its hand-over
-  line, what it is doing (working, supervising its live workers and reviewers, draining its sub-agents, idle with
-  nothing open, past the short-step line, handed over, compacting, booting, gauge fault, no reading), and one set
-  of buttons, [compact-roleopt](#compact-roleopt-the-three-steps). In the sidebar the set shows by itself when a
-  role nears its notice line, has handed over or has a step done; otherwise the link **compact-roleopt** opens it,
-  and sends nothing. With no seat file on this machine the roles are one line each, with no buttons.
+- **Organisation.** The CTO, the Architect and each Team Lead, with the number of agents at work at the head.
+  - A role is two lines and its bar: what it is doing in a word, its reading against its hand-over line, and one
+    sentence. A gauge fault or a line passed takes the sentence's place, in words.
+  - Its live agents show under it, at most four, then *and N more*: kind, lane or title, phase and running time.
+    A row opens the agent's page. One with no write for ten minutes reads *quiet 14 min* and is not counted; with no
+    end on record it stays listed for six hours, and after one hour it has no row, only *2 quiet over 1 h*.
+  - [compact-roleopt](#compact-roleopt-the-three-steps) shows as one line when a role nears its line or a step is
+    done, with any warning of that step under it. The whole set is always on the role's page. With no seat file on this machine there are no buttons.
   The panel reads both gauges and says on the role's tab which one a seat runs:
   - **The ATRIO 2.7 gauge** names its lines as amounts of tokens, never percents: the short-step line, the
     hand-over line, the compaction point and the auto-compact setting. The bar's marks are those lines, named on
@@ -58,21 +60,24 @@ refresh button and **?** for help.
     line for high-volume work (`atrio.heavyWorkAt`, 55 % by default), and a line under the bar once a reading passes
     one, such as *Past 55%: start no high-volume task*.
   A role that has handed over reads *Handed over at 22:57; the compaction comes next*, never "hand over".
-  Under each role with live sub-agents, a line such as *1 worker, 1 reviewer running*: one click opens the role's
-  tab on its **Sub-agents** section; **list** shows them here, each with its kind, lane and latest step, and a row
-  opens the sub-agent's own transcript, read-only. The section on the role's tab has a card per live sub-agent: its
-  lane and brief (inferred, and marked so), model, how long it has run, when it last wrote, its latest step (a tool
-  call in its own short description, a file by its name, never a command or a path) and the context it holds against
-  the cap its definition in `.claude/agents/` declares (`autoCompactWindow`); with none declared it shows tokens only
-  and says so. Those that ended today fold under **Ended today**, each with how it ended. The prompt a sub-agent was
-  given is never shown. A general agent counts as a reviewer when its title says it reviews, marked *inferred*.
-  With more than one Team Lead, they are grouped under **Team Leads (3)**, each by name; the CTO and the Architect show
-  once. A named seat reads **Team Lead (backend)**. A sub-project's, from a row of the board's "Sub-projects" table,
-  reads **Team Lead · <name>**: its activity, its latest line, its context in tokens by its own transcript, *no gauge
-  in this window*, and its window marked *inferred*. Its tab has its sub-agents, whose transcripts open, and its state
-  file, both read-only. One whose folder is not beside the project says that it is not on this machine. A row that names
-  the project's own folder, repeats another's folder and command, or finds another's window, is named under the list with
-  that reason and is not counted.
+  The role's tab has a short card per live sub-agent and, folded, those that ended today; each opens its page. The
+  prompt a sub-agent was given is never shown. A general agent counts as a reviewer when its title says it reviews,
+  marked *inferred*.
+- **A sub-agent's page**, from its row, its card or the map.
+  - At the top, its phase (*reading*, *building*, *testing*, *committing* or *reporting*, inferred from its latest
+    tool calls; or *quiet*), how long it has been running and its latest step. One no longer listed, with no end
+    recorded, says so.
+  - Its last fifteen steps, newest first, in safe words: never a command, a path or an output.
+  - Steps, files its editing tools changed, test runs, commits, errors and the context it holds, against the cap its
+    definition declares (`autoCompactWindow`).
+  - A test run or a commit reads passed or failed only where the record settles it: the one summary of pytest,
+    unittest or mocha (with the numbers), git's own line, or the call's exit (never for a test's pass).
+    In doubt it reads *outcome not on record*: two runs or a loop, a filtered or cut output, a script with no summary, the background, a file.
+  - At most the last 16 MB of its transcript is read, only while the page is open. A link at the foot opens it.
+- **Several Team Leads** are grouped under **Team Leads (3)**, each by name; a named seat reads **Team Lead
+  (backend)**. A sub-project's, from a row of the board's "Sub-projects" table, reads **Team Lead · <name>**: it has
+  no gauge and its window is marked *inferred*. Its page has its sub-agents and its state file, both read-only. A row
+  whose folder is missing, or that repeats another, is named under the list with the reason and not counted.
 - **In flight.** The first four briefs in flight (the backlog's own "In flight" list when it keeps one), each with
   its lanes and their latest state line. Click one to see it on the Board. The count opens the Board.
 - **Backlog.** The first four items of the Board's Backlog column, in rank order, so an item whose brief is in
@@ -208,7 +213,7 @@ until you paste it. The panel never presses Enter.
 | `atrio.projectFolder` | empty | The project to show, as a path. Empty: the first workspace folder that is an ATRIO project. |
 | `atrio.claudeConfigDir` | empty | Claude Code's configuration folder. Empty: `CLAUDE_CONFIG_DIR`, else `.claude` in your home folder. |
 | `atrio.gaugeStateDir` | empty | The gauge's state folder. Empty: `ROLEOPT_STATE_DIR`, else `roleopt-state` in the configuration folder. |
-| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Off: those parts show "not read", and nothing is read in those folders. |
+| `atrio.readTranscripts` | on | Read the tails of the role windows' transcripts on this machine, and, for the sub-agent whose page is open, its own transcript (at most the last 16 MB). It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Off: those parts show "not read", and nothing is read in those folders. |
 | `atrio.backlogTop` | 4 | Backlog items in the sidebar (0 hides it). |
 | `atrio.pollSeconds` | 10 | How often the gauge and transcripts are read while a view is visible (four times slower while hidden). |
 | `atrio.activityHours` | 24 | How far back the activity map reaches (up to two weeks). |
