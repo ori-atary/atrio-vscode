@@ -10,11 +10,12 @@ the window, and a reload ends every Claude Code panel in it.
 - **The Organisation list says less and shows more.** Each role is two lines and its bar. Its agents show without a
   click: what each is, its lane, what it is doing (reading, building, testing, committing) and for how long.
 - **An agent with no write for ten minutes is "quiet",** shown first and not counted as at work. It is a fact, not a
-  verdict: a long test run is quiet too.
+  verdict: a long test run is quiet too. After an hour it has no row of its own, only a line that counts it.
 - **Click an agent for its page:** what it is doing now, its last steps in words, its test runs, commits and errors, and
-  the files it changed. Its raw transcript is one link further. No prompt, command, path or output is shown.
-- **"Passed" is said only when the record is plain:** one test run, one summary, no sign of a failure. Everything else
-  reads "not on record", which is most runs.
+  the files its editing tools changed. The page leaves out prompts, commands, full paths and outputs; an agent's title is
+  shown as it was given. Its raw transcript, which holds them all, is one link further.
+- **"Passed" is said only when the record is plain:** one test run, one summary, no sign of a failure. A failure
+  is said where the record shows one. In doubt it reads "outcome not on record", and many runs do.
 - **compact-roleopt is one line** when a role nears its line: the step that is open, and a link to all three.
 - **Fixed:** a to-do item of an agent could show a command or a key it held. The check of such texts is stricter
   everywhere.
