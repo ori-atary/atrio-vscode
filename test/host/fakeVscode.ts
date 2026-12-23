@@ -137,6 +137,7 @@ export const host = {
     this.inputAnswers = [];
     this.dialogAnswers = [];
     this.executed = [];
+    this.shownDocs = [];
   },
 };
 
