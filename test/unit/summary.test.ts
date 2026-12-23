@@ -169,7 +169,7 @@ suite('the summary and glossary on a project', () => {
   test('the brief\'s decision reads as feature, effect, What, So what and Now what', async () => {
     const briefs = await readBriefs(root);
     const needs = await readNeeds(root, briefs, undefined);
-    const n = needs.find((x) => x.id === 'brief:demo-20261215-1');
+    const n = needs.find((x) => x.id.startsWith('brief:demo-20261215-1:'));
     const s = n?.summary;
     assert.ok(s);
     assert.strictEqual(s.feature?.name, 'The export command');
@@ -189,7 +189,7 @@ suite('the summary and glossary on a project', () => {
       received: [],
       openChecklist: [],
     });
-    const s = needs.find((n) => n.id === 'cto:10:0')?.summary;
+    const s = needs.find((n) => n.id.startsWith('cto:') && n.src.line === 10)?.summary;
     assert.strictEqual(s?.feature?.briefId, 'demo-20261215-1');
     assert.strictEqual(s?.feature?.name, 'The export command');
     assert.match(s?.feature?.impact ?? '', /^You can hand the whole board/);

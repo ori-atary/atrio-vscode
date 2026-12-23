@@ -4,15 +4,18 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { AnswerDesk, DeskUi } from './actions/answerDesk';
 import { Explanation, explain, modelSummary, summaryPrompt } from './actions/explain';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Deliverer } from './actions/deliver';
 import { HelpWhat, runHelp } from './actions/help';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
+import { inProject } from './data/fsutil';
 import { siblingFolder, stateFileOf } from './data/subprojects';
 import { NeedItem, Source, SubProject } from './data/types';
 import { AgentPage, Seen, agentPage, noteEnds } from './views/agentPage';
+import { REQUEST_NUMBER, RequestPage, requestPage } from './views/requestPage';
 
 export type Intent =
   | { type: 'ready' }
@@ -24,6 +27,10 @@ export type Intent =
   | { type: 'confirmPush'; seat: string }
   | { type: 'answer'; needId: string; text?: string; via?: string }
   | { type: 'grill'; needId: string }
+  | { type: 'commitAnswer'; id: string; print: string; choice?: number; words?: string }
+  | { type: 'takeBack'; id: string }
+  | { type: 'submitAnswers'; uncommitted?: string[] }
+  | { type: 'copyAnswersAgain' }
   | { type: 'openTab'; tab: string; focus?: string }
   | { type: 'explain'; eventId: string }
   | { type: 'summarize'; eventId: string }
@@ -36,6 +43,7 @@ export type Intent =
 const STEP_KINDS: StepKind[] = ['prepare', 'save', 'compact'];
 /** The longest answer taken from the view; the CEO sees the whole text before it goes. */
 const MAX_ANSWER = 4000;
+const NEED_GONE = 'Nothing was sent: that question is no longer on record as it was when you pressed.';
 const SEAT_RE = /^(cto|architect|tl|tl-[a-z0-9][a-z0-9-]{0,30})$/;
 /** A sub-project's Team Lead, by the id the snapshot gave its row. Only its records are opened: no step takes it. */
 const SUB_RE = /^sub-[0-9a-f]{10}(-[0-9]{1,2})?$/;
@@ -46,6 +54,12 @@ const AGENT_ID_RE = /^[A-Za-z0-9._-]{1,120}$/;
 export function agentTab(tab: string): { seat: string; id: string } | undefined {
   const m = /^agent:([^:]+):([^:]+)$/.exec(tab);
   return m && (SEAT_RE.test(m[1]) || SUB_RE.test(m[1])) && AGENT_ID_RE.test(m[2]) ? { seat: m[1], id: m[2] } : undefined;
+}
+
+/** The request a tab 'request:<n>' names, or undefined for any other text. */
+export function requestTab(tab: string): string | undefined {
+  const n = /^request:(.*)$/.exec(tab)?.[1];
+  return n !== undefined && REQUEST_NUMBER.test(n) ? n : undefined;
 }
 
 export class Controller {
@@ -66,6 +80,8 @@ export class Controller {
     private readonly steps: ResetSteps,
     private readonly deliverer: Deliverer,
     private readonly log: vscode.OutputChannel,
+    /** The CEO's committed answers; the views draw them and listen for their changes. */
+    readonly answers?: AnswerDesk,
   ) {
     this.onSnapshot = model.onDidChange?.((snapshot) => noteEnds(snapshot, this.seenAgents));
   }
@@ -114,16 +130,26 @@ export class Controller {
           );
         case 'grill':
           return await this.grill(String(m.needId));
+        case 'commitAnswer':
+          return await this.answers?.commit(m);
+        case 'takeBack':
+          return await this.answers?.takeBack(m.id);
+        case 'submitAnswers':
+          return await this.answers?.submit(m.uncommitted);
+        case 'copyAnswersAgain':
+          return await this.answers?.copyAgain();
         case 'openTab':
-          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab)) || agentTab(String(m.tab))) {
+          if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab)) || agentTab(String(m.tab)) || requestTab(String(m.tab))) {
             // A card on the Board to bring into view: its key, as the view model gave it. On a role's tab, the
-            // Sub-agents section.
+            // Sub-agents section. On the CEO page, an ask's card.
             const focus =
               m.tab === 'board' && typeof m.focus === 'string' && /^(row|brief):[A-Za-z0-9._#-]{1,80}$/.test(m.focus)
                 ? m.focus
                 : String(m.tab).startsWith('role:') && m.focus === 'subagents'
                   ? 'subagents'
-                  : undefined;
+                  : m.tab === 'ceo' && typeof m.focus === 'string' && /^ask:CEO-[1-9]\d{0,8}$/.test(m.focus)
+                    ? m.focus
+                    : undefined;
             this.openTab(m.tab, focus);
           }
           return;
@@ -170,7 +196,7 @@ export class Controller {
     if (lead) {
       return await this.openLeadState(lead, src.line);
     }
-    if (path.isAbsolute(file) || /(^|[\\/])\.\.([\\/]|$)/.test(file) || /^[A-Za-z]:/.test(file) || file.includes('\0')) {
+    if (path.isAbsolute(file) || !inProject(file)) {
       return;
     }
     if (/^gauge state /.test(file)) {
@@ -238,6 +264,15 @@ export class Controller {
     );
   }
 
+  /** The page of the request a 'request:' tab names, or undefined before the first snapshot. */
+  async requestPage(number: string): Promise<RequestPage | undefined> {
+    const snapshot = this.model.snapshot;
+    if (!snapshot) {
+      return undefined;
+    }
+    return requestPage({ snapshot, root: this.model.root, trusted: vscode.workspace.isTrusted, readTranscripts: readSettings().readTranscripts }, number);
+  }
+
   /**
    * Opens a sub-agent's own transcript, read-only. The view names the role and the sub-agent's id, never a path: the
    * snapshot names the file, and the host finds it again in that role's session's subagents folder, and nothing else
@@ -285,6 +320,15 @@ export class Controller {
     }
   }
 
+  /** The question a press names, by its id; the CEO is told when the records no longer hold it. */
+  private need(id: string): NeedItem | undefined {
+    const need = this.model.snapshot?.needs.find((n) => n.id === id);
+    if (!need) {
+      void vscode.window.showWarningMessage(NEED_GONE);
+    }
+    return need;
+  }
+
   /**
    * The panel never answers a decision. The CEO types his own words under the question (the view sends them), or,
    * from anywhere else, in an input box; they go to the window that asked, quoting the question so the role knows
@@ -292,7 +336,7 @@ export class Controller {
    * atrio.delivery setting decides. Either way he sees the whole text before anything goes.
    */
   async answer(needId: string, text?: string, via?: 'clipboard' | 'terminal'): Promise<void> {
-    const need = this.model.snapshot?.needs.find((n) => n.id === needId);
+    const need = this.need(needId);
     if (!need) {
       return;
     }
@@ -317,8 +361,8 @@ export class Controller {
    * one hard question at a time, before he answers. It is a message like any other: he sees the whole text first.
    */
   async grill(needId: string): Promise<void> {
-    const need = this.model.snapshot?.needs.find((n) => n.id === needId);
-    if (!need || !readSettings().grillMe) {
+    const need = readSettings().grillMe ? this.need(needId) : undefined;
+    if (!need) {
       return;
     }
     await this.steps.run(
@@ -388,6 +432,26 @@ export class Controller {
     this.onSnapshot?.dispose();
   }
 }
+
+/** The message as VS Code is shown it to be read: a document of the panel's own, so read-only and never saved. */
+const MESSAGE_SCHEME = 'atrio-message';
+let messageShown = '';
+let messageCount = 0;
+export function registerMessageDocument(): vscode.Disposable {
+  return vscode.workspace.registerTextDocumentContentProvider(MESSAGE_SCHEME, { provideTextDocumentContent: () => messageShown });
+}
+
+export const realDeskUi: DeskUi = {
+  box: (message, detail, buttons) => vscode.window.showInformationMessage(message, { modal: true, detail }, ...buttons),
+  say: (message) => void vscode.window.showInformationMessage(message),
+  warn: (message) => void vscode.window.showWarningMessage(message),
+  async open(text) {
+    messageShown = text;
+    // A new path each time, so that no earlier message is shown again from VS Code's memory.
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: MESSAGE_SCHEME, path: `/answers-${++messageCount}.txt` }));
+    await vscode.window.showTextDocument(doc, { preview: true });
+  },
+};
 
 /** Whether anything outside the project may be read now, whatever the last snapshot read. */
 function mayReadOutside(): boolean {

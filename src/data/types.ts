@@ -1,6 +1,9 @@
 // The one shape every view draws from. Built by snapshot.ts from the project's records; plain JSON, so it crosses
 // into a webview by postMessage unchanged. Every item that comes from a file carries `src`, so the UI can name it.
 
+import type { Ask } from './asks';
+import type { RequestRecord } from './requests';
+
 export interface Source {
   /** Path relative to the project root, with forward slashes; or a label such as "gauge state" for machine files. */
   file: string;
@@ -699,12 +702,16 @@ export interface Snapshot {
   ok: boolean;
   error?: string;
   builtAt: number;
-  project: { name: string; root: string; prefix: string; version?: string; integrationBranch: string };
+  project: { name: string; root: string; prefix: string; prefixRead?: boolean; version?: string; integrationBranch: string };
   trusted: boolean;
   roles: RoleView[];
   /** The sub-projects of the board's table, apart from the roles. Empty or absent without such a table. */
   subprojects?: SubProject[];
   needs: NeedItem[];
+  /** The CEO's asks and the request records; absent when neither the asks folder nor a bullet with an ID exists. */
+  asks?: { from: 'files' | 'board'; asks: Ask[]; requests: RequestRecord[] };
+  /** The request records; absent without the folder board/decisions/requests. */
+  requests?: RequestRecord[];
   /** Whether the board keeps a "Decisions waiting" list. */
   keepsList?: boolean;
   /** The project's glossary (board/GLOSSARY.md, when the project keeps one) and the in-flight briefs' definitions. */

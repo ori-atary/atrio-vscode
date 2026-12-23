@@ -7,7 +7,9 @@ import { busy } from '../data/phase';
 import { finishedLanes } from '../data/queue';
 import { teamRows } from '../data/subprojects';
 import { AgentPhase, BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, NeedSummary, NextStep, RoleView, Snapshot, Source, StateFileSummary, SubProject } from '../data/types';
+import { StoredAnswer } from '../actions/answerDesk';
 import { stepStates } from '../actions/stepRules';
+import { buildDesk, Desk } from './desk';
 import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
@@ -142,9 +144,11 @@ export interface ViewData {
   teamLeads?: LeadDetail[];
   /** Rows of the table that are no Team Lead of their own, each with why. */
   teamNotes?: { name: string; why: string; src: Source }[];
-  /** Every need on record; `needs` holds the first twelve of each group, the board's list first. */
+  /** The CEO's one list of asks; absent without one, and then the lists are as before. */
+  desk?: Desk;
+  /** Every need on record, the asks apart; `needs` holds the first twelve of each group, the board's list first. */
   needsTotal: number;
-  /** Those on the board's "Decisions waiting" list, which alone are counted as waiting. */
+  /** Those on the board's "Decisions waiting" list; the views add the desk's asks that still need him. */
   waitingTotal: number;
   /** Whether the board keeps a "Decisions waiting" list. */
   keepsList: boolean;
@@ -162,6 +166,8 @@ export interface ViewData {
   backlogAccepted: number;
   /** The Board's cards, every column; the editor tab draws them all, the sidebar a few. */
   board: BoardCard[];
+  /** Present where the project keeps request files: a Board card's number then opens its request's page. */
+  requestPages?: boolean;
   activity: Snapshot['activity'];
   activityNote?: string;
   timeline: Snapshot['timeline'];
@@ -416,7 +422,8 @@ export function readingWords(r: RoleView): string {
   return `Context: ${now}. ${c.form === 'v2.7' ? c.lineText : `Hand-over line ${c.lineText}`}.${c.past ? ` ${c.past}.` : ''}`;
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}): ViewData {
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}, answers: Record<string, StoredAnswer> = {}): ViewData {
+  const desk = buildDesk(s, answers);
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {
@@ -442,9 +449,12 @@ export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, pro
       lastActivity: r.transcript?.lastActivity,
       state: stateView(r.state),
     })),
+    ...(desk ? { desk } : {}),
+    ...(s.requests ? { requestPages: true } : {}),
     needsTotal: s.needs.length,
     waitingTotal: s.needs.filter((n) => n.listed).length,
-    keepsList: !!s.keepsList,
+    // The asks' own files are a list of decisions waiting, whatever the board keeps.
+    keepsList: !!s.keepsList || s.asks?.from === 'files',
     needs: [true, false].flatMap((listed) => s.needs.filter((n) => !!n.listed === listed).slice(0, 12)).map((n: NeedWithAlso) => ({
       id: n.id,
       question: cut(n.question, 4000),

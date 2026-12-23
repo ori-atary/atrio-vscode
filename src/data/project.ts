@@ -17,6 +17,8 @@ export interface ProjectConfig {
   name: string;
   /** The `<p>` of `/<p>-cto`. */
   prefix: string;
+  /** Whether the project's records give the prefix; false where it is the fallback. */
+  prefixRead: boolean;
   roles: Record<string, RoleSpec>;
   integrationBranch: string;
   version?: string;
@@ -109,6 +111,7 @@ export async function readProject(root: string): Promise<ProjectConfig> {
       }
     }
   }
+  const prefixRead = !!prefix;
   if (!prefix) {
     prefix = 'atrio';
   }
@@ -123,6 +126,7 @@ export async function readProject(root: string): Promise<ProjectConfig> {
     root,
     name: path.basename(root),
     prefix,
+    prefixRead,
     roles,
     integrationBranch: safeBranch(integrationBranch) ? integrationBranch : 'main',
     version: await standardVersion(root),

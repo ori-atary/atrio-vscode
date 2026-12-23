@@ -2,7 +2,8 @@
 // editor tabs). One panel, its tabs inside it, so the panel can be restored after a reload with the tab it showed.
 
 import * as vscode from 'vscode';
-import { Controller, agentTab } from '../controller';
+import { Controller, agentTab, requestTab } from '../controller';
+import { RequestPage } from './requestPage';
 import { AgentPage } from './agentPage';
 import { ResetSteps } from '../actions/resetSteps';
 import { PanelModel } from '../model';
@@ -23,6 +24,7 @@ export class MainPanel implements vscode.Disposable {
   lastFocus: string | undefined;
   lastPosted: ViewData | undefined;
   lastAgentPage: AgentPage | undefined;
+  lastRequestPage: RequestPage | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -33,6 +35,7 @@ export class MainPanel implements vscode.Disposable {
     this.subs.push(
       model.onDidChange(() => this.post()),
       steps.onDidChange(() => this.post()),
+      ...(controller.answers ? [controller.answers.onDidChange(() => this.post())] : []),
       controller.onDidExplain((x) => void this.panel?.webview.postMessage({ type: 'explanation', data: x })),
     );
     controller.openTab = (tab, focus) => this.show(tab, focus);
@@ -87,7 +90,7 @@ export class MainPanel implements vscode.Disposable {
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'tabShown' && typeof (m as { tab?: unknown }).tab === 'string') {
           this.tab = (m as { tab: string }).tab;
           this.focus = undefined;
-          void this.postAgent();
+          void this.postPage();
           return;
         }
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'ready') {
@@ -129,18 +132,26 @@ export class MainPanel implements vscode.Disposable {
     if (!this.panel || !snap) {
       return;
     }
-    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects, this.steps.confirmations, this.steps.pushConfirmations);
+    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects, this.steps.confirmations, this.steps.pushConfirmations, this.controller.answers?.entries());
     void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab, focus: this.focus } : { type: 'data', data: this.lastPosted });
     if (withTab && this.focus) {
       this.lastFocus = this.focus;
     }
-    void this.postAgent();
+    void this.postPage();
   }
 
-  /** The open page of a sub-agent: its transcript is read for it alone, and only while the panel shows. */
-  private async postAgent(): Promise<void> {
+  /** The open page of a sub-agent or of a request: its files are read for it alone, and only while the panel shows. */
+  private async postPage(): Promise<void> {
     const tab = this.tab;
     const at = agentTab(tab);
+    const number = requestTab(tab);
+    if (number && this.panel?.visible) {
+      const page = await this.controller.requestPage(number);
+      if (page && this.tab === tab && this.panel) {
+        this.lastRequestPage = page;
+        void this.panel.webview.postMessage({ type: 'requestPage', data: page });
+      }
+    }
     if (!at || !this.panel?.visible) {
       return;
     }

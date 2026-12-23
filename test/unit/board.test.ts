@@ -6,6 +6,9 @@ import * as path from 'path';
 import { windowSize } from '../../src/views/viewModel';
 import { cleanup, makeProject, tmp } from '../helpers';
 
+/** A need's id without the part that follows its words. */
+const kindOf = (id: string) => id.replace(/:[0-9a-f]{12}$/, '');
+
 suite('board records', () => {
   let root: string;
   suiteSetup(() => {
@@ -153,7 +156,7 @@ suite('board records', () => {
 
   test('needs: a state line that asks the brief\'s own question folds into the brief\'s card, which names it', async () => {
     const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
-    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:12:0']);
+    assert.deepStrictEqual(needs.map((n) => kindOf(n.id)), ['brief:demo-20261215-1', 'cto']);
     assert.deepStrictEqual(needs[0].alsoIn, [{ file: 'board/state/cto.md', line: 10 }]);
     assert.strictEqual(needs[1].alsoIn, undefined);
   });
@@ -180,7 +183,7 @@ suite('board records', () => {
       received: [],
       openChecklist: [],
     });
-    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:demo-20261215-1', 'cto:10:0']);
+    assert.deepStrictEqual(needs.map((n) => kindOf(n.id)), ['brief:demo-20261215-1', 'cto']);
     assert.strictEqual(needs[0].alsoIn, undefined);
     assert.strictEqual(needs[1].question, 'Open for the CEO: the docs page wording.');
   });
@@ -277,7 +280,7 @@ suite('board records in ATRIO 2.6 template form', () => {
 
   test('a state line that only repeats a brief\'s own question is not a second need; an id keeps its case', async () => {
     const needs = await readNeeds(root, await readBriefs(root), await readStateFile(root, 'cto'));
-    assert.deepStrictEqual(needs.map((n) => n.id), ['brief:ll-2', needs[1]?.id]);
+    assert.strictEqual(kindOf(needs[0].id), 'brief:ll-2');
     assert.strictEqual(needs.length, 2);
     assert.match(needs[1].question, /^ll-9 waits for you/);
   });
@@ -292,7 +295,7 @@ suite('board records in ATRIO 2.6 template form', () => {
       received: [],
       openChecklist: [],
     });
-    assert.deepStrictEqual(twice.map((n) => n.id), ['brief:ll-2']);
+    assert.deepStrictEqual(twice.map((n) => kindOf(n.id)), ['brief:ll-2']);
     assert.deepStrictEqual(twice[0].alsoIn, [{ file: 'board/state/cto.md', line: 6 }]);
   });
 
@@ -332,5 +335,46 @@ suite('board records in ATRIO 2.6 template form', () => {
       "400k tokens, compacts at 65%, from the project's .claude/roleopt.json (the installation profile sets no value for this seat yet)");
     assert.strictEqual(windowSize({ window: 1_000_000, compactsAt: 90, source: 'profile' }), '1000k tokens, compacts at 90%, from the installation profile');
     assert.strictEqual(windowSize(undefined), undefined);
+  });
+});
+
+suite('a need\'s id follows its question, not its place', () => {
+  let root: string;
+  suiteSetup(() => {
+    root = tmp('ids');
+  });
+  suiteTeardown(() => cleanup(root));
+
+  const ids = async (decisions: string[], state: string[] = []) => {
+    fs.mkdirSync(path.join(root, 'board'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), ['# Board', '', '## Decisions waiting', '', ...decisions, ''].join('\n'));
+    const cto = { file: 'board/state/cto.md', inFlight: state.map((text, i) => ({ text, line: i + 4 })), received: [], openChecklist: [] };
+    return new Map((await readNeeds(root, [], cto)).map((n) => [n.question, n.id]));
+  };
+  const A = 'CEO-1 (request 178): May we publish the page?';
+  const B = 'Which colour is the button?';
+
+  test('the same question on another line keeps its id; another question on its line gets another', async () => {
+    const was = await ids(['- ' + A, '- ' + B]);
+    const shifted = await ids(['- A new question first?', '- ' + A, '- ' + B]);
+    assert.strictEqual(shifted.get(A), was.get(A));
+    assert.strictEqual(shifted.get(B), was.get(B));
+    assert.strictEqual(new Set(shifted.values()).size, 3);
+    const replaced = await ids(['- Do we hire a second tester?', '- ' + B]);
+    assert.ok(![...was.values()].includes(replaced.get('Do we hire a second tester?') as string));
+  });
+
+  test('a reworded ask under the same permanent ID is another id', async () => {
+    const was = await ids(['- ' + A]);
+    const reworded = 'CEO-1 (request 178): May we publish the page and its pictures?';
+    assert.notStrictEqual((await ids(['- ' + reworded])).get(reworded), was.get(A));
+  });
+
+  test('a state line\'s ask keeps its id when the line moves', async () => {
+    const ask = 'Open for the CEO: the docs page wording.';
+    const was = await ids([], [ask]);
+    const moved = await ids([], ['Open for the CEO: the price of the plan.', ask]);
+    assert.strictEqual(moved.get(ask), was.get(ask));
+    assert.strictEqual(new Set(moved.values()).size, 2);
   });
 });

@@ -3,9 +3,10 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { AnswerDesk } from './actions/answerDesk';
 import { Deliverer, DeliveryUi } from './actions/deliver';
 import { ResetSteps, StepKind } from './actions/resetSteps';
-import { Controller } from './controller';
+import { Controller, realDeskUi, registerMessageDocument } from './controller';
 import { pickHelp } from './actions/help';
 import { isProject, MARKERS, projectsBelow } from './data/project';
 import { Snapshot } from './data/types';
@@ -13,6 +14,7 @@ import { PanelModel } from './model';
 import { readSettings } from './settings';
 import { MainPanel } from './views/mainPanel';
 import type { AgentPage } from './views/agentPage';
+import type { RequestPage } from './views/requestPage';
 import { SidebarProvider } from './views/sidebarProvider';
 import { StatusBar } from './views/statusBar';
 import { ViewData } from './views/viewModel';
@@ -35,6 +37,8 @@ export interface PanelApi {
   mainTab(): string | undefined;
   /** The last page of a sub-agent the main panel was given. */
   mainAgentPage(): AgentPage | undefined;
+  /** The last page of a request the main panel was given. */
+  mainRequestPage(): RequestPage | undefined;
   /** The last Board card the main panel was asked to bring into view. */
   mainFocus(): string | undefined;
   /** Opens a main tab as the sidebar does, with a Board card to bring into view (for the screenshots). */
@@ -119,6 +123,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     mainData: () => undefined,
     mainTab: () => undefined,
     mainAgentPage: () => undefined,
+    mainRequestPage: () => undefined,
     mainFocus: () => undefined,
     openTab: () => undefined,
     statusText: () => undefined,
@@ -228,11 +233,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   void vscode.commands.executeCommand('setContext', 'atrio.manyProjects', roots.length > 1);
   const deliverer = new Deliverer(context.workspaceState, log);
   const steps = new ResetSteps(model, deliverer, log, context.workspaceState);
-  const controller = new Controller(model, steps, deliverer, log);
+  const answers = new AnswerDesk({
+    root,
+    state: context.workspaceState,
+    ui: realDeskUi,
+    copy: (text) => vscode.env.clipboard.writeText(text),
+    ctoKnown: async () => !!(await model.readWindow('cto'))?.sessionId,
+    stale: () => model.request('an answer met newer records', 0),
+  });
+  const controller = new Controller(model, steps, deliverer, log, answers);
   controller.extVersion = String(context.extension?.packageJSON?.version ?? 'unknown');
   const sidebar = new SidebarProvider(context.extensionUri, model, steps, controller);
   const main = new MainPanel(context.extensionUri, model, steps, controller);
-  const status = new StatusBar(model);
+  const status = new StatusBar(model, answers);
+  context.subscriptions.push(registerMessageDocument());
   context.subscriptions.push(model, steps, controller, sidebar, main, status);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(SidebarProvider.id, sidebar),
@@ -313,6 +327,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
   api.mainTab = () => (main.isOpen ? main.currentTab : undefined);
   api.mainFocus = () => main.lastFocus;
   api.mainAgentPage = () => main.lastAgentPage;
+  api.mainRequestPage = () => main.lastRequestPage;
   api.openTab = (tab, focus) => main.show(tab, focus);
   api.statusText = () => status.item.text;
   api.setDeliveryUi = (ui) => {

@@ -98,6 +98,7 @@ export interface Prompt {
   items?: string[];
   placeholder?: string;
   detail?: string;
+  modal?: boolean;
 }
 
 export const host = {
@@ -231,7 +232,8 @@ function prompt(kind: Prompt['kind'], message: string, rest: unknown[]): Promise
   // A button is a string, or a MessageItem (the yes-or-no box); the options object is neither.
   const titled = rest.filter((x): x is string | { title: string } => typeof x === 'string' || typeof (x as { title?: unknown })?.title === 'string');
   const buttons = titled.map((x) => (typeof x === 'string' ? x : x.title));
-  host.prompts.push({ kind, message, items: buttons, detail: (rest[0] as { detail?: string } | undefined)?.detail });
+  const box = rest[0] as { detail?: string; modal?: boolean } | undefined;
+  host.prompts.push({ kind, message, items: buttons, detail: box?.detail, ...(box?.modal ? { modal: true } : {}) });
   if (!buttons.length) {
     return Promise.resolve(undefined);
   }
@@ -260,6 +262,7 @@ function section(name: string) {
 }
 
 const commands = new Map<string, (...a: unknown[]) => unknown>();
+const contents = new Map<string, { provideTextDocumentContent(u: Uri): string }>();
 
 export const vscodeApi = {
   Disposable,
@@ -322,7 +325,16 @@ export const vscodeApi = {
       const e = new EventEmitter<Uri>();
       return { onDidChange: e.event, onDidCreate: e.event, onDidDelete: e.event, dispose() {} };
     },
+    registerTextDocumentContentProvider(scheme: string, p: { provideTextDocumentContent(u: Uri): string }) {
+      contents.set(scheme, p);
+      return new Disposable(() => contents.delete(scheme));
+    },
     async openTextDocument(u: Uri) {
+      const own = contents.get(u.scheme);
+      if (own) {
+        const text = own.provideTextDocumentContent(u);
+        return { uri: u, lineCount: text.split('\n').length, getText: () => text };
+      }
       if (!fs.existsSync(u.fsPath)) {
         throw new Error(`no such file: ${u.fsPath}`);
       }

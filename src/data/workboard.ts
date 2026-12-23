@@ -4,7 +4,7 @@
 
 import * as path from 'path';
 import { inFlight, laneMentions, sentencesOf } from './board';
-import { git } from './git';
+import { fileMark, git, headStamp, kept } from './git';
 import { BacklogRow, BoardCard, BoardColumn, BriefView } from './types';
 import { cap } from './summary';
 
@@ -307,10 +307,26 @@ function estimateText(e: { central?: string; buffered?: string }): string {
   return e.central ? `${e.central} central` : `${e.buffered} buffered`;
 }
 
-/** The days git gives for what the records leave undated: when each backlog line was written, when each brief last changed. */
+/**
+ * The days git gives for what the records leave undated: when each backlog line was written, when each brief last
+ * changed. The first is read again when HEAD, the backlog's file or the day changes, the second only when HEAD does.
+ */
 export async function readBoardDates(root: string): Promise<BoardDates> {
-  const backlogLines = new Map<number, string>();
-  const briefFiles = new Map<string, string>();
+  const head = await headStamp(root);
+  const file = await fileMark(path.join(root, 'board', 'BACKLOG.md'));
+  const [backlogLines, briefFiles] = await Promise.all([
+    // With no file there is nothing to blame.
+    file === '-'
+      ? new Map<number, string>()
+      : // git dates a line not committed yet today, so the day is part of what the answer stands on.
+        kept(`blame\0${root}`, head && `${head}|${file}|${new Date().toISOString().slice(0, 10)}`, () => blameBacklog(root)),
+    kept(`brief days\0${root}`, head, () => briefDays(root)),
+  ]);
+  return { backlogLines, briefFiles };
+}
+
+async function blameBacklog(root: string): Promise<{ ok: boolean; value: Map<number, string> }> {
+  const value = new Map<number, string>();
   const blame = await git(root, ['blame', '--line-porcelain', '--', 'board/BACKLOG.md']);
   if (blame.ok) {
     let line = 0;
@@ -319,20 +335,25 @@ export async function readBoardDates(root: string): Promise<BoardDates> {
       if (head) {
         line = Number(head[1]);
       } else if (l.startsWith('author-time ') && line) {
-        backlogLines.set(line, new Date(Number(l.slice(12)) * 1000).toISOString().slice(0, 10));
+        value.set(line, new Date(Number(l.slice(12)) * 1000).toISOString().slice(0, 10));
       }
     }
   }
+  return { ok: blame.ok, value };
+}
+
+async function briefDays(root: string): Promise<{ ok: boolean; value: Map<string, string> }> {
+  const value = new Map<string, string>();
   const log = await git(root, ['log', '-n', '2000', '--format=@%cs', '--name-only', '--', 'board/briefs']);
   if (log.ok) {
     let day = '';
     for (const l of log.stdout.split('\n')) {
       if (l.startsWith('@')) {
         day = l.slice(1);
-      } else if (l.trim() && day && !briefFiles.has(l.trim())) {
-        briefFiles.set(l.trim().split(path.sep).join('/'), day);
+      } else if (l.trim() && day && !value.has(l.trim())) {
+        value.set(l.trim().split(path.sep).join('/'), day);
       }
     }
   }
-  return { backlogLines, briefFiles };
+  return { ok: log.ok, value };
 }

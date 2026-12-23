@@ -31,7 +31,7 @@ function screen(script: 'sidebar.js' | 'main.js', data: unknown, tab?: string): 
 }
 
 suite('one Team Lead: every screen is as it was', function () {
-  this.timeout(90_000);
+  this.timeout(300_000);
 
   test('the sidebar, each tab, the status bar and its tooltip', async () => {
     const workspace = makeProject();

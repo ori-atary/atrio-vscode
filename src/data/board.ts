@@ -2,10 +2,12 @@
 // returns what it found with the file and line it found it on, and never guesses past the record: a brief without a
 // lane file has no lanes, a backlog without a table has no items.
 
+import { createHash } from 'crypto';
 import * as path from 'path';
+import { Ask, namesAsk } from './asks';
 import { listDir, readText, rel } from './fsutil';
 import { bullets, findSection, firstSentence, frontmatter, lines, outsideBullets, plain, sections, tables, title } from './markdown';
-import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, StateFileSummary } from './types';
+import { BacklogItem, BacklogRow, BriefView, GlossaryTerm, NeedItem, NextStep, Source, StateFileSummary } from './types';
 import { cap, namedItems, sentences, summarise, whyOfItem } from './summary';
 
 const MAX_BRIEFS = 400;
@@ -1060,10 +1062,44 @@ export async function keepsDecisionsList(root: string): Promise<boolean> {
  * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
  * list are `listed`, and only they are said to wait: a brief or a state file may name one early, or after its answer.
  */
-export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined, rows: BacklogRow[] = []): Promise<NeedItem[]> {
+export async function readNeeds(root: string, briefs: BriefView[], cto: StateFileSummary | undefined, rows: BacklogRow[] = [], asks: Ask[] = []): Promise<NeedItem[]> {
   const out: NeedItem[] = [];
   const seen = new Set<string>();
-  const add = (n: NeedItem): NeedItem | undefined => {
+  // A line that names an ask on record is no need of its own: the ask lists it in `alsoIn`.
+  const known = new Map(asks.filter((a) => a.n).map((a) => [a.id, a]));
+  const named = (ids: string[]) => ids.flatMap((id) => known.get(id) ?? []);
+  // A brief's or a state line may name an ask and ask something else ("after CEO-2, which vendor?"): it folds into one
+  // only where it opens with that ID, says "Answered", or its question is the ask's word for word. Anything cleverer
+  // could hide a question.
+  const words = (s: string, id: string) =>
+    stripDate(s)
+      .split(id)
+      .join(' ')
+      .toLowerCase()
+      .replace(/[*_`"'\u2018\u2019\u201c\u201d()\[\]]/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s:;,.?!\u2013\u2014-]+|[\s:;,.?!\u2013\u2014-]+$/g, '');
+  const itsAsks = (text: string): Ask[] => {
+    const opens = stripDate(text).replace(/^[\s*_:]+/, '');
+    const answered = /^answered\b/i.test(opens);
+    return named(namesAsk(text)).filter(
+      (a) => answered || (opens.startsWith(a.id) && !/^[\w-]/.test(opens.slice(a.id.length))) || words(text, a.id) === words(a.question, a.id),
+    );
+  };
+  const folded = new Map<NeedItem, Ask[]>();
+  const also = (into: { alsoIn?: Source[] }, src: Source) => {
+    if (!(into.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
+      into.alsoIn = [...(into.alsoIn ?? []), src];
+    }
+  };
+  const add = (n: NeedItem, ids: string[] = []): NeedItem | undefined => {
+    const into = named(ids);
+    if (into.length) {
+      // A board bullet that is itself the ask is not one more place that names it.
+      into.filter((a) => a.src.file !== n.src.file || a.src.line !== n.src.line).forEach((a) => also(a, n.src));
+      folded.set(n, into);
+      return n;
+    }
     const key = n.question.toLowerCase();
     if (seen.has(key)) {
       return undefined;
@@ -1077,14 +1113,20 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   const board = await readText(boardFile);
   if (board !== null) {
     const s = findSection(board, /^Decisions waiting\b/i);
+    // The ID the last bullet at the margin began with: an indented bullet under an ask's is part of it.
+    let under: string | undefined;
     for (const b of s ? bullets(s.body) : []) {
+      if (!/^\s/.test(s?.body.find((l) => l.line === b.line)?.text ?? '')) {
+        const n = /^\**CEO-(\d{1,9})(?![\w-])/.exec(b.text.trim())?.[1];
+        under = n ? `CEO-${Number(n)}` : undefined;
+      }
       const q = plain(b.text, 4000);
       // "None open" or "Nothing" says the list is empty only where the rest of the line asks nothing.
       const asks = () => /\?|\bwhether\b|\bor\b/i.test(q) || summarise(q, { briefs }).options.length > 0;
       if (/^<.*>$/.test(b.text.trim()) || (NONE_OPEN.test(q) && !asks())) {
         continue;
       }
-      add({ id: `board:${b.line}`, listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) });
+      add({ id: needId('board', q), listed: true, question: q, askRole: 'cto', src: { file: rel(root, boardFile), line: b.line }, summary: summarise(q, { briefs, rows }) }, under ? [under] : []);
     }
   }
   // 2. Each brief not yet accepted that names decisions for the CEO.
@@ -1097,14 +1139,17 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       const items = b.decisionItems ?? [b.decisionsForCeo];
       cards.set(
         b.id,
-        items.map((d, i) =>
-          add({
-            id: items.length > 1 ? `brief:${b.id}:${i + 1}` : `brief:${b.id}`,
+        items.map((d) =>
+          add(
+            {
+            id: needId(`brief:${b.id}`, d.text),
             question: `Brief ${b.id}: ${d.text}`,
             askRole: 'cto',
             src: { file: b.src.file, line: d.line },
             summary: summarise(d.text, { briefs, rows, briefId: b.id, shaped: /\bDefault\s*:/i.test(d.text) }),
-          }),
+            },
+            itsAsks(d.text).map((a) => a.id),
+          ),
         ),
       );
     }
@@ -1120,12 +1165,13 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           continue;
         }
         const src = { file: cto.file, line: item.line };
+        const into = itsAsks(sentence);
+        if (into.length) {
+          into.forEach((a) => also(a, src));
+          continue;
+        }
         // A folded line is never invisible: the card names it, once per line.
-        const fold = (card: NeedItem) => {
-          if (!(card.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
-            card.alsoIn = [...(card.alsoIn ?? []), src];
-          }
-        };
+        const fold = (card: NeedItem) => (folded.get(card) ?? [card]).forEach((into) => also(into, src));
         const askMatch = (b: BriefView) =>
           (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
         // A sentence about a brief whose question is listed from the brief itself: when it asks that question (the words
@@ -1166,13 +1212,21 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           summary.recommendation = own.recommendation;
           summary.soWhatMissing = !summary.soWhat;
         }
-        if (add({ id: `cto:${item.line}:${n}`, question: q, detail: clip(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
+        if (add({ id: needId('cto', sentence), question: q, detail: clip(item.text, 600), askRole: 'cto', inferred: true, src, summary })) {
           n++;
         }
       }
     }
   }
   return out;
+}
+
+/**
+ * A need's id follows its words, not its place: the view keys the CEO's draft by it, and a line added above must not
+ * move that draft to another question. Any rewording is another id.
+ */
+function needId(source: string, words: string): string {
+  return `${source}:${createHash('sha1').update(words.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 12)}`;
 }
 
 /**

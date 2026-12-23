@@ -192,3 +192,23 @@ What is filed is at the end of `docs/plans/2026-12-22-several-team-leads.md`.
 | `cd453fc` | PASS-WITH-MINORS, run on Windows: 19 of 20 faults put in on purpose were caught, and the last has a test now |
 
 What is filed is at the end of `docs/plans/2026-12-22-several-team-leads.md`.
+
+## Reviews of 0.8.0: the list of asks, the page of a request, fewer git starts
+
+These commits were joined into one before publishing.
+
+| Head | What | Verdict |
+|---|---|---|
+| `7878210` | The reader of asks and requests | FAIL (an answer could go out for a question whose exact words had changed; private words shown on an oddly written key) |
+| `b1a7a2b` | The same, after its fixes | FAIL (text that fitted no part was dropped without a word) |
+| `b6660fc` | The faster answer box | PASS-WITH-MINORS |
+| `6a32653` | The list, Commit and Submit | FAIL (words typed under one question could be committed to a changed one; a second Submit left the first message behind) |
+| `31c23e2` | The list, after its fixes | FAIL (the box said that an answer in the message was not in it; one question could hide another) |
+| `31c23e2` | The page of a request | FAIL (a worker did not lead to its request; a worker could be tied by position to a wrong lane) |
+| `23a0c6e` | Both, after their fixes | PASS-WITH-MINORS |
+| `35e4a41` | Small mends: the newest line of a lane, options in whole sentences | PASS-WITH-MINORS |
+| `8af21a0` | The same, after its fixes | PASS |
+| `421758d` | The public texts | FAIL (an answer on the board's bullets was said to wait for its record, but showed as gone; what a project needs was not said); corrected |
+| `bbf757d` | A bullet taken off the board counts as recorded | PASS-WITH-MINORS |
+| `23e025e` | Fewer git starts | FAIL ("committed and pushed" could stand after it had stopped being true; a crashed git was kept as an answer) |
+| `d027d02` | The same, after its fixes | PASS-WITH-MINORS; its first three points were mended after it |

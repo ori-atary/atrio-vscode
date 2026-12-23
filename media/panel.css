@@ -393,3 +393,117 @@ section > h3.group .more { margin-left: auto; font-weight: 400; }
 .agent-steps .when { flex: none; min-width: 3.2em; }
 .agent-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--line); }
 .subcard .substep { margin-top: 2px; }
+
+/* The asks: a card each, Submit in sight above them on the CEO page, a line each in the sidebar. Kept short: ten asks
+   are read at a glance, not scrolled through. */
+.deskbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; }
+.deskbar .btn, .desk-card .btn { white-space: normal; text-align: left; }
+.desk-card { overflow-wrap: anywhere; border-left: 3px solid var(--acc); line-height: 1.4; scroll-margin: 150px 0 8px; }
+.desk-card:focus { outline: none; }
+.desk-card:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 1px; }
+.desk-card.again, .desk-card.unreadable { border-color: var(--warn); }
+.desk-card.committed { border-left-color: var(--ok); }
+.ask-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.ask-top h3, .page.ceo .ask-top h3 { flex: 1 1 16em; min-width: 0; margin: 0; font-size: 1.05em; }
+.ask-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.tag.blocks { border-color: var(--warn); color: var(--vscode-foreground); }
+.warn, .link.warn { color: var(--warn); }
+.ask-why { margin-top: 1px; }
+.btn.commit { padding: 2px 12px; }
+.desk-card textarea { display: block; width: 100%; field-sizing: content; min-height: calc(2.8em + 10px); margin: 4px 0; resize: vertical; font: inherit; font-size: var(--vscode-font-size, 13px); color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 3px; padding: 4px 6px; }
+.exact { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 3px; padding: 3px 8px; margin: 2px 0; }
+.ask-rest .also-in { display: inline; }
+.had { margin: 1px 0; }
+div.own { border-left: 2px solid var(--line); padding-left: 8px; }
+.stray-end { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 10px; }
+.done-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.done-line { flex: 1 1 14em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Too narrow for one line to show any of your words: two. */
+@media (max-width: 400px) { .done-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; } }
+.done-line .tick, .ask-line .tick { color: var(--ok); }
+.done-line .tick { margin-right: 4px; }
+.closed-asks li { margin: 6px 0; }
+.ask-line { flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-height: 22px; }
+.ask-line b, .ask-line .tag, .ask-line .muted, .ask-line .warn { flex: none; white-space: nowrap; }
+.ask-line .grow { flex: 1 1 8em; }
+.ask-line .tick { width: auto; }
+.desk-item > .desk-card { margin-top: 2px; }
+.desk-card button:focus-visible, .deskbar button:focus-visible, .desk-item > button:focus-visible, .desk-card textarea:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 1px; }
+.desk-card .q-line { display: block; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+.desk-card .q-line.whole { white-space: normal; }
+.uncommitted:empty { display: none; }
+
+/* The page of a request: one readable column, as the CEO page. */
+.page.request { max-width: 860px; }
+.page.request .agent-head { align-items: center; }
+.page.request .agent-head h1 { margin: 0; }
+.req-title { font-size: 1.15em; margin: 6px 0 4px; overflow-wrap: anywhere; }
+.page.request blockquote { margin: 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--line); }
+.req-lanes li { margin: 6px 0; }
+.req-worker { margin-left: 14px; overflow-wrap: anywhere; }
+.page.request .tag { margin-left: 6px; }
+.brow { padding: 6px 8px 0; cursor: pointer; }
+.brow + .bsum { padding-top: 0; }
+.breq { font-size: 0.86em; }
+
+/* An option is a row he picks: the whole of it, its mark a ring that fills. */
+.page.ceo .desk-card { padding: 10px 14px; margin-bottom: 8px; border-radius: 6px; }
+.options { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0 4px; }
+.options.rows { flex-direction: column; flex-wrap: nowrap; }
+.btn.choice { display: flex; align-items: baseline; gap: 8px; text-align: left; white-space: normal; border: 1px solid var(--line); background: transparent; color: var(--vscode-foreground); padding: 4px 10px; font-size: 1em; }
+.options.rows .btn.choice { width: 100%; padding: 6px 10px; }
+.btn.choice:hover { background: var(--hover); }
+.btn.choice .dot { align-self: flex-start; margin-top: 0.25em; width: 11px; height: 11px; border: 1px solid var(--muted); background: transparent; }
+.btn.choice[aria-checked="true"] { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.btn.choice[aria-checked="true"] .dot { border: 2px solid var(--acc); background: var(--acc); box-shadow: inset 0 0 0 2px var(--vscode-editor-background, #1e1e1e); }
+.choice-text { min-width: 0; }
+.choice .rec { font-size: 0.85em; border: 1px solid var(--ok); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+.choice .means { display: block; color: var(--muted); }
+.choices.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
+.own-label { display: block; }
+.waits { margin-top: 2px; }
+.more-head { display: flex; gap: 8px; min-width: 0; }
+.more-head .first-line { flex: 1 1 auto; min-width: 0; }
+
+/* The panel: below two columns a bar that stays in sight; from 900 px on, the right of the two. */
+.page.ceo.desk { max-width: 1240px; }
+.desk-cols { display: flex; flex-direction: column; }
+.desk-main { min-width: 0; }
+.deskpanel { position: sticky; top: var(--tabs, 34px); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 6px 0; margin-bottom: 8px; background: var(--vscode-editor-background, #1e1e1e); border-bottom: 1px solid var(--line); }
+.panel-count .big { font-size: 1.5em; font-weight: 700; }
+.deskpanel .deskbar { order: 1; padding: 0; }
+.panel-toggle { order: 2; }
+.panel-asks { display: none; margin: 0; padding: 0; list-style: none; }
+.panel-message { display: none; order: 3; flex-basis: 100%; }
+.panel-message.open { display: block; }
+.panel-message textarea { display: block; width: 100%; field-sizing: content; min-height: 4.5em; max-height: 30vh; margin-top: 3px; resize: vertical; font-size: 0.92em; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); border-radius: 3px; padding: 4px 6px; }
+.panel-ask { display: flex; align-items: baseline; gap: 6px; width: 100%; text-align: left; background: none; border: 0; padding: 1px 2px; cursor: pointer; border-radius: 3px; }
+.panel-ask:hover { background: var(--hover); }
+.panel-ask b { flex: none; }
+.panel-ask .ellipsis { min-width: 0; }
+.panel-mark { flex: none; width: 3.4em; color: var(--ok); font-weight: 700; }
+.panel-ask.submitted .panel-mark { width: 4em; color: var(--muted); font-weight: 400; font-size: 0.85em; }
+.panel-ask.held .panel-mark, .panel-ask.unreadable .panel-mark { color: var(--warn); }
+.panel-ask:focus-visible, .panel-toggle:focus-visible, .panel-message textarea:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--acc)); outline-offset: 1px; }
+@media (min-width: 900px) {
+  .desk-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+  .desk-main { grid-column: 1; grid-row: 1; }
+  .deskpanel { grid-column: 2; grid-row: 1; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; margin: 0; max-height: calc(100vh - var(--top, var(--tabs, 34px)) - 12px); overflow-y: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+  .panel-count .big { font-size: 2.8em; line-height: 1.1; }
+  .panel-asks { display: block; flex: 1 1 auto; min-height: 3em; overflow-y: auto; }
+  .panel-message { display: block; order: 0; flex: 0 1 auto; min-height: 3em; overflow-y: auto; }
+  .panel-toggle { display: none; }
+  .deskpanel .deskbar { order: 0; flex: none; flex-direction: column; align-items: stretch; }
+  .deskpanel .deskbar .btn { text-align: center; padding: 5px 8px; }
+  .desk-card { scroll-margin-top: 44px; }
+}
+/* A low window: the message folds, so that the list keeps room. */
+@media (min-width: 900px) and (max-height: 399px) {
+  .panel-message { display: none; }
+  .panel-message.open { display: block; }
+  .panel-toggle { display: inline-block; flex: none; }
+}
+/* Narrow, the opened message pushes the cards down: a panel that stayed in sight would cover them. */
+@media (max-width: 899px) {
+  .deskpanel.message-open { position: static; }
+}
