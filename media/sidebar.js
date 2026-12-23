@@ -23,19 +23,15 @@ function render() {
   }
   // Each data message redraws the view; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && act.dataset && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  const keep = act && act.dataset && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop } : null;
   clearSentAnswers(data, ui, store.save);
+  clearCommittedDrafts(data, ui, store.save);
   draw(data);
   if (keep) {
-    const again = [...app.querySelectorAll('[data-key]')].find((x) => x.dataset.key === keep.key);
-    if (again) {
-      again.focus();
-      if (again.setSelectionRange) {
-        again.setSelectionRange(keep.a, keep.b);
-      }
-    }
+    restoreFocus(app, keep);
   }
   focusAnswer(app, ui, store.save);
+  focusDesk(app, ui, store.save, keep);
 }
 
 /** The sidebar shows the first few of each list; the rest are one click away in the full tab. */
@@ -239,15 +235,27 @@ function draw(d) {
   const c = needsCounts(d);
   const needs = h('section', {}, h('h2', {}, 'Needs you',
     c.headline ? h('button', { class: 'count link-count headline' + (c.decisions ? ' hot' : ''), title: 'Open the CEO page', 'aria-label': c.headline + '. Open the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo' }) }, c.headline) : null));
-  if (c.noList) {
+  const desk = d.desk;
+  if (desk) {
+    if (!c.decisions && !c.other && !desk.strays.length) {
+      needs.appendChild(h('p', { class: 'muted small' }, 'Nothing needs your answer.'));
+    }
+  } else if (c.noList) {
     needs.appendChild(h('p', { class: 'muted small' }, c.noList + '.'));
   } else if (!c.headline) {
     needs.appendChild(h('p', { class: 'muted small' }, c.other ? 'No decision waits on the board\'s list.' : NOTHING_WAITING));
   }
-  const groups = [['Decisions', c.decisions, d.needs.filter((n) => n.listed)], [NAMED_ELSEWHERE, c.other, d.needs.filter((n) => !n.listed)]]
+  const groups = [[desk ? 'Also asked, with no ID' : 'Decisions', c.listed, d.needs.filter((n) => n.listed)], [NAMED_ELSEWHERE, c.other, d.needs.filter((n) => !n.listed)]]
     .map(([title, total, all]) => ({ title, total, top: all.slice(0, TOP) }));
   // One decision open at a time: opening one folds the others, so the list never fills the sidebar.
-  const ids = groups.flatMap((g) => g.top.map((n) => n.id));
+  const asks = desk ? deskShown(d, ui, TOP) : [];
+  const ids = groups.flatMap((g) => g.top.map((n) => n.id)).concat(asks.map((a) => 'ask:' + a.id));
+  if (desk) {
+    deskSidebar(needs, d, asks, ids, store);
+    if (!c.listed && c.other) {
+      needs.appendChild(h('h3', { class: 'group' }, 'Also asked, with no ID'));
+    }
+  }
   for (const g of groups.filter((x) => x.total)) {
     needs.appendChild(groupHead(g.title, g.top.length, g.total));
     for (const n of g.top) {

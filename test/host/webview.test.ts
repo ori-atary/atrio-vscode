@@ -11,6 +11,7 @@ import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import { needsLine, statusText, statusTooltip } from '../../src/views/statusBar';
 import { toView } from '../../src/views/viewModel';
 import { buildSnapshot } from '../../src/data/snapshot';
+import { readNeeds } from '../../src/data/board';
 import { machinePaths } from '../../src/data/gauge';
 import { readSettings } from '../../src/settings';
 import { Controller } from '../../src/controller';
@@ -94,6 +95,8 @@ suite('webview pages', () => {
   let mainData: unknown;
   let sideSnapshot: unknown;
   const hostile = '<img src=x onerror="window.__owned=1">';
+  /** The sample brief's one decision; its id follows its words. */
+  let briefId: string;
 
   suiteSetup(async () => {
     workspace = makeProject({ now: Date.now() });
@@ -116,6 +119,8 @@ suite('webview pages', () => {
     const panel = host.panels[host.panels.length - 1] as FakePanel;
     mainData = (panel.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop() as { data: unknown }).data;
     assert.ok(sideData && mainData);
+    briefId = (sideData as { needs: { id: string }[] }).needs.find((n) => n.id.startsWith('brief:demo-20261215-1:'))?.id ?? '';
+    assert.ok(briefId);
   });
 
   suiteTeardown(() => {
@@ -236,8 +241,8 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
-    openNeed(p, 'brief:demo-20261215-1');
-    const card = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
+    openNeed(p, briefId);
+    const card = doc.querySelector(`.card.exec[data-need="${briefId}"]`) as HTMLElement;
     assert.ok(card, 'the brief\'s decision is a summary card');
     assert.strictEqual(card.querySelector('.xfeature')?.textContent, 'The export command');
     assert.match(card.querySelector('.ximpact')?.textContent ?? '', /^You can hand the whole board/);
@@ -254,16 +259,16 @@ suite('webview pages', () => {
     p.posted.length = 0;
     (([...card.querySelectorAll('button')].find((b) => b.textContent === 'The briefs only (recommended)')) as HTMLElement).click();
     assert.deepStrictEqual(p.posted, []);
-    const ta = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"] textarea') as HTMLTextAreaElement;
+    const ta = doc.querySelector(`.card.exec[data-need="${briefId}"] textarea`) as HTMLTextAreaElement;
     assert.strictEqual(ta.value, 'The briefs only. ');
     assert.strictEqual(doc.activeElement, ta);
     button(p, 'Copy').click();
-    assert.deepStrictEqual(p.posted, [{ type: 'answer', needId: 'brief:demo-20261215-1', text: 'The briefs only.', via: 'clipboard' }]);
+    assert.deepStrictEqual(p.posted, [{ type: 'answer', needId: briefId, text: 'The briefs only.', via: 'clipboard' }]);
     // Details shows the record as written.
     button(p, 'Cancel').click();
-    const again = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"]') as HTMLElement;
+    const again = doc.querySelector(`.card.exec[data-need="${briefId}"]`) as HTMLElement;
     ([...again.querySelectorAll('button')].find((b) => b.textContent === 'Details') as HTMLElement).click();
-    const det = doc.querySelector('.card.exec[data-need="brief:demo-20261215-1"] .xdetails') as HTMLElement;
+    const det = doc.querySelector(`.card.exec[data-need="${briefId}"] .xdetails`) as HTMLElement;
     assert.match(det.textContent ?? '', /Options: with the reviews; the briefs only\. Default:/);
     assert.deepStrictEqual(p.errors, []);
   });
@@ -273,7 +278,7 @@ suite('webview pages', () => {
     on.settings.grillMe = true;
     const p = page('sidebar.js');
     p.send({ type: 'data', data: on });
-    openNeed(p, 'brief:demo-20261215-1');
+    openNeed(p, briefId);
     p.posted.length = 0;
     button(p, 'Grill me first').click();
     assert.strictEqual((p.posted[0] as { type: string }).type, 'grill');
@@ -327,6 +332,47 @@ suite('webview pages', () => {
     button(p, 'Cancel').click();
     assert.strictEqual(doc.querySelector('.card.ask textarea'), null);
     assert.deepStrictEqual(p.errors, []);
+  });
+
+  test('a draft stays with its own question when the board\'s list moves under it', async () => {
+    const root = tmp('list');
+    const needs = async (...decisions: string[]) => {
+      fs.mkdirSync(path.join(root, 'board'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'board', 'BOARD.md'), ['## Decisions waiting', '', ...decisions.map((q) => '- ' + q), ''].join('\n'));
+      const d = JSON.parse(JSON.stringify(sideData));
+      d.needs = await readNeeds(root, [], undefined);
+      d.needsTotal = d.waitingTotal = d.needs.length;
+      return d;
+    };
+    try {
+      const [a, b, c] = ['Do we ship on Friday?', 'Do we drop the old export?', 'Do we hire a tester?'];
+      const first = await needs(a, b);
+      const id = first.needs[1].id as string;
+      const p = page('sidebar.js');
+      const doc = p.dom.window.document;
+      const card = (of: string) => doc.querySelector('.card.exec[data-need="' + of + '"]') as HTMLElement;
+      p.send({ type: 'data', data: first });
+      openNeed(p, id);
+      ([...card(id).querySelectorAll('button')].find((x) => /^(Answer the |Other answer)/.test(x.textContent ?? '')) as HTMLElement).click();
+      const type = card(id).querySelector('textarea') as HTMLTextAreaElement;
+      type.value = 'Keep it one more month.';
+      type.dispatchEvent(new p.dom.window.Event('input'));
+      // One line added above: the question moves to the next line, and its draft with it.
+      p.send({ type: 'data', data: await needs(c, a, b) });
+      assert.strictEqual(card(id).querySelector('textarea')?.value, 'Keep it one more month.');
+      assert.strictEqual(doc.querySelectorAll('textarea').length, 1);
+      // Gone from the list: no box shows it, and it is kept, a press made just then included.
+      p.posted.length = 0;
+      button(p, 'Copy').click();
+      const gone = await needs(c, a);
+      gone.steps = [{ seat: 'cto', role: 'CTO', kind: 'message', text: 'The CEO, on "y" (board/BOARD.md:3): Keep it one more month.', sentAt: Date.now(), outcome: 'no record expected', note: '' }];
+      p.send({ type: 'data', data: gone });
+      assert.strictEqual(doc.querySelector('textarea'), null);
+      assert.strictEqual((p.state() as { answers: Record<string, { text: string }> }).answers[id].text, 'Keep it one more month.');
+      assert.deepStrictEqual(p.errors, []);
+    } finally {
+      cleanup(root);
+    }
   });
 
   test('Answer on the CEO page opens the same box, with Type into its terminal when the folder is trusted', () => {
@@ -478,7 +524,7 @@ suite('webview pages', () => {
     const p = page('sidebar.js');
     p.send({ type: 'data', data: onList(sideData) });
     const doc = p.dom.window.document;
-    const id = 'brief:demo-20261215-1';
+    const id = briefId;
     const card = () => doc.querySelector('.card.exec[data-need="' + id + '"]') as HTMLElement;
     assert.ok(card().classList.contains('folded'), 'folded by default');
     assert.strictEqual(card().querySelectorAll('.xlabel').length, 0, 'no What, So what, Now what while folded');

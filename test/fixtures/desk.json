@@ -1,0 +1,459 @@
+{
+  "ok": true,
+  "builtAt": 1798023600000,
+  "project": {
+    "name": "demo",
+    "prefix": "demo",
+    "branch": "main",
+    "folder": "demo",
+    "others": 0
+  },
+  "trusted": true,
+  "settings": {
+    "claudePanelLink": false,
+    "modelSummaries": false,
+    "readTranscripts": true,
+    "delivery": "ask",
+    "activityHours": 24,
+    "grillMe": false
+  },
+  "roles": [],
+  "needsTotal": 1,
+  "waitingTotal": 1,
+  "keepsList": true,
+  "needs": [
+    {
+      "id": "board:12",
+      "question": "Should the office printer be replaced?",
+      "askRole": "cto",
+      "inferred": false,
+      "listed": true,
+      "src": {
+        "file": "board/BOARD.md",
+        "line": 12
+      },
+      "summary": {
+        "what": "Should the office printer be replaced?",
+        "options": [],
+        "derived": []
+      }
+    }
+  ],
+  "glossary": [],
+  "inFlight": [],
+  "inFlightMore": 0,
+  "backlog": [],
+  "backlogTotal": 0,
+  "backlogOpenRows": 0,
+  "backlogAccepted": 0,
+  "board": [],
+  "activity": [],
+  "timeline": {},
+  "ceoNext": [],
+  "ceoNextTotal": 0,
+  "ceoBlocked": [],
+  "ceoRisks": [],
+  "steps": [],
+  "warnings": [],
+  "desk": {
+    "from": "files",
+    "open": [
+      {
+        "id": "CEO-3",
+        "n": 3,
+        "rev": 2,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "inside the product's repository",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "a repository of their own",
+            "recommended": true
+          },
+          {
+            "letter": "C",
+            "words": "leave them on the old site for now",
+            "recommended": false
+          }
+        ],
+        "requests": [
+          "176"
+        ],
+        "blocks": true,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "33333333.33333333.33333333.33333333",
+        "src": {
+          "file": "board/decisions/asks/CEO-3.md",
+          "line": 1
+        },
+        "links": [
+          {
+            "label": "Request 176",
+            "boardKey": "item:176",
+            "request": "176"
+          }
+        ],
+        "question": "Where should the help pages live?",
+        "why": "The new pages are written and cannot be published until there is a place for them.",
+        "recommended": "B: they can then be corrected without releasing the product.",
+        "waits": "Publishing the help pages.",
+        "goesOn": "The work on the next release.",
+        "record": "board/decisions/2026-12-21-help-pages.md",
+        "alsoIn": [
+          {
+            "file": "board/briefs/demo-20261221-2.md",
+            "line": 14
+          }
+        ],
+        "request": "176"
+      },
+      {
+        "id": "CEO-7",
+        "n": 7,
+        "rev": 1,
+        "type": "action",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "Done",
+            "recommended": true
+          }
+        ],
+        "requests": [],
+        "blocks": true,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "77777777.77777777.77777777.77777777",
+        "src": {
+          "file": "board/decisions/asks/CEO-7.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Sign in to the store account and accept the new terms.",
+        "why": "The store refuses any new upload until the account holder accepts them.",
+        "recommended": "A: only the account holder can.",
+        "waits": "The next release.",
+        "goesOn": "Building and testing."
+      },
+      {
+        "id": "CEO-2",
+        "n": 2,
+        "rev": 1,
+        "type": "input",
+        "state": "open",
+        "options": [],
+        "requests": [
+          "22"
+        ],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "22222222.22222222.22222222.22222222",
+        "src": {
+          "file": "board/decisions/asks/CEO-2.md",
+          "line": 1
+        },
+        "links": [
+          {
+            "label": "Request 22",
+            "boardKey": "item:22",
+            "request": "22"
+          }
+        ],
+        "question": "What should the welcome message say to a new customer?",
+        "why": "It is the first thing a customer reads, and it should sound like you.",
+        "waits": "The first-run screen.",
+        "goesOn": "The rest of the first-run screen, with a placeholder.",
+        "request": "22"
+      },
+      {
+        "id": "CEO-4",
+        "n": 4,
+        "rev": 1,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "",
+            "recommended": false
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": true,
+        "asked": "2026-12-21 09:00",
+        "print": "44444444.44444444.44444444.44444444",
+        "src": {
+          "file": "board/decisions/asks/CEO-4.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "A private question: see the CTO's window"
+      },
+      {
+        "id": "CEO-5",
+        "n": 5,
+        "rev": 1,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "delete it",
+            "recommended": true
+          },
+          {
+            "letter": "B",
+            "words": "keep it",
+            "recommended": false
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "55555555.55555555.55555555.55555555",
+        "src": {
+          "file": "board/decisions/asks/CEO-5.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "May the CTO delete the old test data?",
+        "why": "It takes up most of the disk, and nothing has read it since October.",
+        "recommended": "A: a copy is in the archive.",
+        "waits": "The clean-up.",
+        "goesOn": "Everything else.",
+        "forExactly": "rm -r D:\\work\\demo\\test-data\\2026-10\n(41 files, 18 GB)"
+      },
+      {
+        "id": "CEO-6",
+        "n": 6,
+        "rev": 1,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "Monday",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "Thursday",
+            "recommended": true
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "66666666.66666666.66666666.66666666",
+        "src": {
+          "file": "board/decisions/asks/CEO-6.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Which day should the release go out?",
+        "why": "The announcement needs a date.",
+        "recommended": "B: the week has room to fix a fault.",
+        "mark": {
+          "id": "CEO-6",
+          "rev": 1,
+          "question": "Which day should the release go out?",
+          "at": 1798018200000,
+          "state": "committed",
+          "choice": "B: Thursday",
+          "words": "Not before 10:00, please."
+        }
+      },
+      {
+        "id": "CEO-8",
+        "n": 8,
+        "rev": 1,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "yes",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "no",
+            "recommended": true
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "88888888.88888888.88888888.88888888",
+        "src": {
+          "file": "board/decisions/asks/CEO-8.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Do we keep the weekly report?",
+        "recommended": "B: the panel shows the same.",
+        "mark": {
+          "id": "CEO-8",
+          "rev": 1,
+          "question": "Do we keep the weekly report?",
+          "at": 1798018200000,
+          "state": "submitted",
+          "choice": "A: yes",
+          "submittedAt": 1798022520000
+        }
+      },
+      {
+        "id": "CEO-9",
+        "n": 9,
+        "rev": 2,
+        "type": "decision",
+        "state": "open",
+        "options": [
+          {
+            "letter": "A",
+            "words": "up to 20 dollars",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "up to 50 dollars",
+            "recommended": true
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "99999999.99999999.99999999.99999999",
+        "src": {
+          "file": "board/decisions/asks/CEO-9.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "How much may the image service cost a month?",
+        "why": "The trial ends on 31 December.",
+        "recommended": "B: at the present rate 20 would run out mid-month.",
+        "changes": "The service raised its price, so option B is new.",
+        "mark": {
+          "id": "CEO-9",
+          "rev": 1,
+          "question": "How much may the image service cost a month?",
+          "at": 1798018200000,
+          "state": "held",
+          "choice": "A: up to 20 dollars",
+          "words": "No more than that.",
+          "held": "The options changed since you answered (r1 to r2).",
+          "changes": "The service raised its price, so option B is new."
+        }
+      },
+      {
+        "id": "CEO-10",
+        "n": 10,
+        "rev": 1,
+        "type": "decision",
+        "state": "unreadable",
+        "options": [],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "",
+        "src": {
+          "file": "board/decisions/asks/CEO-10.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Which colour for the new logo?",
+        "problem": "It recommends C, which is not one of its options."
+      }
+    ],
+    "closed": [
+      {
+        "id": "CEO-11",
+        "n": 11,
+        "rev": 1,
+        "type": "decision",
+        "state": "withdrawn",
+        "options": [],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "1111111111111111.1111111111111111.1111111111111111.1111111111111111",
+        "src": {
+          "file": "board/decisions/asks/CEO-11.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Should we hire a translator?",
+        "closed": "2026-12-22 16:00",
+        "answer": "No longer needed: the pages stay in English."
+      },
+      {
+        "id": "CEO-1",
+        "n": 1,
+        "rev": 1,
+        "type": "decision",
+        "state": "answered",
+        "options": [
+          {
+            "letter": "A",
+            "words": "a new name",
+            "recommended": false
+          },
+          {
+            "letter": "B",
+            "words": "keep the present name",
+            "recommended": true
+          }
+        ],
+        "requests": [],
+        "blocks": false,
+        "private": false,
+        "asked": "2026-12-21 09:00",
+        "print": "11111111.11111111.11111111.11111111",
+        "src": {
+          "file": "board/decisions/asks/CEO-1.md",
+          "line": 1
+        },
+        "links": [],
+        "question": "Which name does the product take?",
+        "closed": "2026-12-19 12:00",
+        "answer": "B: keep the present name.",
+        "record": "board/decisions/2026-12-19-name.md"
+      }
+    ],
+    "closedTotal": 12,
+    "strays": [
+      {
+        "id": "CEO-11",
+        "rev": 1,
+        "question": "Should we hire a translator?",
+        "at": 1798018200000,
+        "state": "held",
+        "words": "Yes, for French first.",
+        "held": "Closed on 22 Dec: withdrawn, no longer needed."
+      }
+    ],
+    "ready": 1,
+    "submitted": 1,
+    "message": ""
+  }
+}

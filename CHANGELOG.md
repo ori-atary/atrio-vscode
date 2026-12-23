@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.8.0 (experimental)
+
+One list of what waits for you, answered at your own pace and copied as one message, and a page for each request.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
+- **One list of every open ask.** CEO-1, CEO-2 and so on, on the CEO page and in short in the sidebar. Those that hold
+  up work come first, each with its reason, its options and the recommended one.
+- **Commit an answer now, submit them all once.** Answer the ones you can, in any order, and press **Commit**: nothing
+  is sent. **Submit committed answers** shows them as one message; copy it and paste it into the CTO's window. The CTO
+  wakes once, and the rest stay open.
+- **An answer is held back if what you answered changes:** the question, an option, the recommendation or what your yes
+  covers. The card says what changed, and your words stay in the box to commit again.
+- **A submitted answer says "not recorded yet"** until the CTO records it, and one button copies all of those again.
+- **A page for each request,** by its backlog number: what you asked, its lanes, who works on them, and the asks it
+  raised. A sub-agent's page names the request it works on, where the records say so.
+- **Faster.** The box with your message opens without waiting for git, and a refresh asks git only for what may have
+  changed. Before, one refresh of a large project could start git dozens of times.
+
+**What it needs in your project.** No released ATRIO writes these records by itself yet; without them the lists are as
+in 0.7.0.
+
+- **For the list of asks:** ask your CTO to begin each bullet under "Decisions waiting" in `board/BOARD.md` with an ID
+  that is never used again (`CEO-1:`, `CEO-2:`), or to keep a file for each in `board/decisions/asks/`,
+  [in the form the plan gives](docs/plans/2026-12-23-0.8.0-one-list-of-asks.md). With bullets there is no list of closed asks: an answered one leaves the board.
+- **For the page of a request:** a file in `board/decisions/requests/`, and `- Serves: <number>` as the first line of
+  each lane's contract. With no file, the page shows the request's backlog row.
+
+**When you come from 0.7.0.** Bullets that already have an ID move to the new list. Their answers are only copied, not
+typed into a terminal, and they have no **Grill me first** or **Ask why**. Words you typed under any question in
+0.7.0 and did not send are no longer shown.
+
 ## 0.7.0 (experimental)
 
 A shorter Organisation list that shows the agents at work, and a page for each of them.

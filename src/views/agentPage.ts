@@ -6,6 +6,7 @@ import * as path from 'path';
 import { AgentActivity, readAgentActivity } from '../data/agentActivity';
 import { noFullPaths, readCap } from '../data/subagents';
 import { BoardCard, EndedSubAgent, Snapshot, SubAgent, SubAgentEnd, SubAgentKind, TranscriptView } from '../data/types';
+import { AgentRequest, requestsOfAgent } from './requestPage';
 import { EndedCard, SubAgentCard, subAgentCards, withLanes } from './viewModel';
 
 export interface AgentPage {
@@ -22,6 +23,8 @@ export interface AgentPage {
   ended?: { how: SubAgentEnd | 'unrecorded'; at?: number };
   /** Absent when its own transcript is not on this machine or could not be read. */
   activity?: AgentActivity;
+  /** The requests it works on; empty or absent where the records do not say. */
+  requests?: AgentRequest[];
   now: number;
 }
 
@@ -145,6 +148,10 @@ export async function agentPage(ctx: AgentContext, seat: string, id: string): Pr
     }
   }
   page.agent = agent;
+  // A sub-project's lanes are its own repository's: none of them serves a request of this one.
+  if (!lead) {
+    page.requests = await requestsOfAgent(ctx, { agentId: seen.agentId, lane: agent.lane, brief: agent.brief, title: agent.title, kind: agent.kind, ended: !!page.ended });
+  }
   return page;
 }
 

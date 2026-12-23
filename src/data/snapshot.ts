@@ -1,8 +1,11 @@
 // Builds the one snapshot every view draws from. Plain Node: no `vscode` import, so the whole data layer runs in
 // unit tests against fixtures. A part that fails leaves a warning and an empty part, never a broken snapshot.
 
+import * as fs from 'fs';
 import * as path from 'path';
 import { readActivity } from './activity';
+import { readAsks } from './asks';
+import { readRequests } from './requests';
 import { boardList, keepsDecisionsList, readBacklog, readBriefs, readCeoNext, readCeoPage, readGlossary, readNeeds, readStateFile } from './board';
 import { exists, isRecord, readJson, readText, str } from './fsutil';
 import { agoText, MachinePaths, newestForRole, readGauge, whenText } from './gauge';
@@ -28,6 +31,8 @@ export interface SnapshotOptions {
   backlogTop: number;
   roadmapFile?: string;
   now?: number;
+  /** A step's gate rests on this reading: git is asked anew about the state files. */
+  fresh?: boolean;
   /** A transcript changed within this many seconds counts as working. */
   workingSeconds?: number;
   subAgentActiveMinutes?: number;
@@ -51,7 +56,11 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const roles = await safe(() => readRoles(opts, project, seats, now), [], warnings, 'roles');
   const subprojects = await safe(() => readSubProjects({ ...opts, claudeDir: opts.machine.claudeDir, now, warnings }), [], warnings, 'sub-projects');
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
-  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows), [], warnings, 'needs');
+  // The request files are read once, for the pages and for the asks' links.
+  const requests = await readRequestRecords(opts.root, warnings);
+  const asks = await safe(() => readDeskRecords(opts.root, requests ?? [], warnings), undefined, warnings, 'asks');
+  // With an ask on record, the lines that name it fold into it and are no needs of their own.
+  const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows, asks?.asks), [], warnings, 'needs');
   const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');
   const glossary = await safe(() => readGlossary(opts.root, briefs), [], warnings, 'glossary');
   const ctoText = await readText(path.join(opts.root, 'board', 'state', 'cto.md'), 256 * 1024);
@@ -130,6 +139,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
       name: project.name,
       root: opts.root,
       prefix: project.prefix,
+      prefixRead: project.prefixRead,
       version: project.version,
       integrationBranch: project.integrationBranch,
     },
@@ -137,6 +147,8 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     roles,
     subprojects,
     needs,
+    asks,
+    requests,
     keepsList,
     glossary,
     briefs,
@@ -157,6 +169,32 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   };
 }
 
+async function readRequestRecords(root: string, warnings: string[]): Promise<Snapshot['requests']> {
+  const at = await fs.promises.lstat(path.join(root, 'board', 'decisions', 'requests')).catch(() => undefined);
+  return at?.isDirectory() ? safe(() => readRequests(root), [], warnings, 'requests') : undefined;
+}
+
+/** The asks, and the requests their links need. A record or folder that cannot be read leaves a warning. */
+async function readDeskRecords(root: string, requests: NonNullable<Snapshot['requests']>, warnings: string[]): Promise<Snapshot['asks']> {
+  const dir = path.join(root, 'board', 'decisions', 'asks');
+  const at = await fs.promises.lstat(dir).catch(() => undefined);
+  if (at && !at.isDirectory()) {
+    warnings.push('board/decisions/asks is not a folder, so the asks are read from the board.');
+  }
+  const { from, asks } = await readAsks(root);
+  if (from === 'files') {
+    await fs.promises.readdir(dir).catch(() => warnings.push('The folder board/decisions/asks could not be read, so no ask is listed.'));
+  }
+  if (from === 'none' || (from === 'board' && !asks.length)) {
+    return undefined;
+  }
+  const bad = asks.filter((a) => a.state === 'unreadable').length;
+  if (bad) {
+    warnings.push(`${bad === 1 ? 'One ask\'s record' : `The records of ${bad} asks`} cannot be read; the list says why.`);
+  }
+  return { from, asks, requests };
+}
+
 async function safe<T>(fn: () => Promise<T>, fallback: T, warnings: string[], what: string): Promise<T> {
   try {
     return await fn();
@@ -166,7 +204,8 @@ async function safe<T>(fn: () => Promise<T>, fallback: T, warnings: string[], wh
   }
 }
 
-async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: Seat[], now: number): Promise<RoleView[]> {
+/** The role windows the panel knows: the three roles, and each named Team Lead with a seat file. */
+function roleOrder(seats: Seat[]): { seat: string; kind: RoleKind }[] {
   const order: { seat: string; kind: RoleKind }[] = [
     { seat: 'cto', kind: 'cto' },
     { seat: 'architect', kind: 'architect' },
@@ -177,39 +216,59 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
       order.push({ seat: s.seat, kind: 'tl' });
     }
   }
+  return order;
+}
+
+/** A role and the window its records name: its seat file, else the newest gauge state of its command. */
+async function seatWindow(gaugeDir: string, project: ProjectConfig, seats: Seat[], seat: string, kind: RoleKind) {
+  const skill = `${project.prefix}-${kind}`;
+  const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
+  const s = seats.find((x) => x.seat === seat);
+  const role: RoleView = {
+    seat,
+    kind,
+    skill: s?.skill ?? skill,
+    label: seat === kind ? LABEL[kind] : `${LABEL[kind]} (${seat.slice(3)})`,
+    sessionId: s?.sessionId,
+    generation: s?.generation,
+    claimedAt: s?.claimedAt,
+    handOffAt: spec.handOffAt,
+    oldtonew: spec.oldtonew,
+    activity: 'no seat',
+    status: '',
+    seatSrc: s?.src,
+  };
+  // The newest window of the command, never one a seat file or its own state gives to another seat; none for the plain
+  // Team Lead where it could be another's.
+  role.noWindow = s?.problem ? unreadableSeat(s) : seat === 'tl' && !role.sessionId ? plainTlUnsure(seats) : undefined;
+  if (!role.sessionId && !s && !role.noWindow) {
+    const g = await newestForRole(gaugeDir, skill, seat, namedSessions(seats));
+    if (g) {
+      role.sessionId = g.sessionId;
+      role.statusSrc = { file: `gauge state ${g.sessionId.slice(0, 8)} (no seat file; the newest state for ${skill})` };
+    }
+  }
+  return { role, spec };
+}
+
+/**
+ * One role's window as the records name it now, for a message to it: no git, no transcript, no gauge reading of the
+ * window. Undefined where the panel knows no such role.
+ */
+export async function readWindow(root: string, machine: MachinePaths, seat: string): Promise<RoleView | undefined> {
+  const project = await readProject(root);
+  const seats = await readSeats(root);
+  const at = roleOrder(seats).find((x) => x.seat === seat);
+  return at && (await seatWindow(machine.gaugeDir, project, seats, at.seat, at.kind)).role;
+}
+
+async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: Seat[], now: number): Promise<RoleView[]> {
   const out: RoleView[] = [];
   const merging = opts.trusted && (await mergeInFlight(opts.root));
-  for (const { seat, kind } of order) {
-    const skill = `${project.prefix}-${kind}`;
-    const spec = project.roles[skill] ?? { skill, handOffAt: 60, oldtonew: `${skill}-oldtonew` };
-    const s = seats.find((x) => x.seat === seat);
-    const role: RoleView = {
-      seat,
-      kind,
-      skill: s?.skill ?? skill,
-      label: seat === kind ? LABEL[kind] : `${LABEL[kind]} (${seat.slice(3)})`,
-      sessionId: s?.sessionId,
-      generation: s?.generation,
-      claimedAt: s?.claimedAt,
-      handOffAt: spec.handOffAt,
-      oldtonew: spec.oldtonew,
-      activity: 'no seat',
-      status: '',
-      seatSrc: s?.src,
-    };
+  for (const { seat, kind } of roleOrder(seats)) {
+    const { role, spec } = await seatWindow(opts.machine.gaugeDir, project, seats, seat, kind);
     role.state = await readStateFile(opts.root, seat);
-    let sessionId = role.sessionId;
-    // The newest window of the command, never one a seat file or its own state gives to another seat; none for the plain
-    // Team Lead where it could be another's.
-    role.noWindow = s?.problem ? unreadableSeat(s) : seat === 'tl' && !sessionId ? plainTlUnsure(seats) : undefined;
-    if (!sessionId && !s && !role.noWindow) {
-      const g = await newestForRole(opts.machine.gaugeDir, skill, seat, namedSessions(seats));
-      if (g) {
-        sessionId = g.sessionId;
-        role.sessionId = sessionId;
-        role.statusSrc = { file: `gauge state ${sessionId.slice(0, 8)} (no seat file; the newest state for ${skill})` };
-      }
-    }
+    const sessionId = role.sessionId;
     if (sessionId) {
       role.gauge = await readGauge(opts.machine.gaugeDir, sessionId);
       opts.outside?.push(path.join(opts.machine.gaugeDir, `${sessionId}.json`));
@@ -245,7 +304,7 @@ async function readRoles(opts: SnapshotOptions, project: ProjectConfig, seats: S
 async function checkState(opts: SnapshotOptions, named: string | undefined, seat: string, kind: RoleKind): Promise<RoleView['stateCommit']> {
   const own = `board/state/${seat}.md`;
   const file = named && !(seat !== kind && (await exists(path.join(opts.root, 'board', 'state', `${seat}.md`)))) ? named : own;
-  return opts.trusted ? stateCommit(opts.root, file) : { file, status: 'untrusted' };
+  return opts.trusted ? stateCommit(opts.root, file, opts.fresh) : { file, status: 'untrusted' };
 }
 
 export function activityOf(role: RoleView, now: number, workingSeconds: number): Activity {

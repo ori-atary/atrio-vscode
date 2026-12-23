@@ -243,7 +243,7 @@ function statedReason(parts: string[]): string | undefined {
  * them. Any other wording ("do not delete", "anything but delete", "delete only if asked", "A or B") marks nothing: the
  * recommendation's words are shown instead.
  */
-function isDefault(said: string, label: string): boolean {
+export function isDefault(said: string, label: string): boolean {
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const d = said.toLowerCase().replace(/^(?:(?:yes|go|we|i|to|just|please|option|the|an?|for|with|on)[,:]?\s+)*(?=\S)/, '').trim();
   const l = label.toLowerCase().replace(/^(?:the|an?)\s+/, '').trim();

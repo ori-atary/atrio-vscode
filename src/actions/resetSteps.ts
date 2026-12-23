@@ -110,7 +110,7 @@ export class ResetSteps implements vscode.Disposable {
     return { ...(this.state.get<Record<string, PushConfirmation>>(PUSHED_KEY) ?? {}) };
   }
 
-  private look(snap: Snapshot, role: RoleView): { evidence: StepEvidence; states: StepStates; now: number } {
+  private look(snap: Pick<Snapshot, 'trusted'>, role: RoleView): { evidence: StepEvidence; states: StepStates; now: number } {
     const now = Date.now();
     const evidence = evidenceFor(role, snap, readSettings(), this.records, this.confirmations[role.seat], this.pushConfirmations[role.seat]);
     return { evidence, states: stepStates(role, evidence, now), now };
@@ -120,11 +120,21 @@ export class ResetSteps implements vscode.Disposable {
     // A fresh reading: the gate must not rest on a snapshot up to a poll old.
     const snap = await this.model.refresh('step');
     const role = snap.roles.find((r) => r.seat === seat);
-    if (!role) {
-      void vscode.window.showWarningMessage(`The panel knows no role window called '${seat}'.`);
-      return undefined;
-    }
-    return { snap, role };
+    return role ? { snap, role } : this.unknown(seat);
+  }
+
+  /**
+   * A message's fresh reading: only which window holds the seat, which is all it is checked against (it has no notice
+   * and no warning). A whole rebuild, git and all, would keep the CEO waiting for the box.
+   */
+  private async findWindow(seat: string): Promise<{ snap: Pick<Snapshot, 'trusted'>; role: RoleView } | undefined> {
+    const role = await this.model.readWindow(seat);
+    return role ? { snap: { trusted: vscode.workspace.isTrusted }, role } : this.unknown(seat);
+  }
+
+  private unknown(seat: string): undefined {
+    void vscode.window.showWarningMessage(`The panel knows no role window called '${seat}'.`);
+    return undefined;
   }
 
   /**
@@ -237,7 +247,7 @@ export class ResetSteps implements vscode.Disposable {
   }
 
   private async runOne(kind: StepKind, seat: string, freeText?: string, via?: DeliveryMode): Promise<StepRecord | undefined> {
-    const found = await this.find(seat);
+    const found = kind === 'message' ? await this.findWindow(seat) : await this.find(seat);
     if (!found) {
       return undefined;
     }

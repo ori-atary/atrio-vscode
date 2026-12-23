@@ -9,6 +9,8 @@ import { RoleView, Snapshot, SubProject } from '../data/types';
 import { teamRows } from '../data/subprojects';
 import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { readSettings } from '../settings';
+import { AnswerDesk, StoredAnswer } from '../actions/answerDesk';
+import { readyCount, unreadableText, waitingCount } from './desk';
 import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, pastSaid, shortTokens, groupedTokens, tokensText } from './gaugeLines';
 import { activityLabel, leadCard } from './viewModel';
 
@@ -78,28 +80,38 @@ function leadLine(p: SubProject): string {
   return `- ${c.label}: ${c.activityLabel}${tokens}${p.window.found ? ', no gauge in this window (window inferred)' : ''}`;
 }
 
-/** The decisions said to wait: those on the board's own list. */
-function waiting(s: Snapshot): number {
-  return s.needs.filter((n) => n.listed).length;
+/** "3 answers ready to submit", or undefined with none. */
+function readyText(s: Snapshot, answers: Record<string, StoredAnswer>): string | undefined {
+  const n = readyCount(s, answers);
+  return n ? `${countOf(n, 'answer')} ready to submit` : undefined;
 }
 
-export function statusText(s: Snapshot, heavyWorkAt = 55): string {
+export function statusText(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}): string {
   const parts = ['$(organization) ATRIO'];
   if (!s.ok) {
     return `${parts[0]} $(error)`;
   }
   const team = teamText(s);
+  const waiting = waitingCount(s, answers);
+  const ready = readyText(s, answers);
+  const unreadable = unreadableText(s)?.split(';')[0];
   if (!s.roles.some((r) => r.sessionId)) {
     // No seat file on this machine names a window: one item, in words, rather than a dash per role.
-    const bell = waiting(s) ? `  |  $(bell) ${waiting(s)}` : '';
-    return `${parts[0]} · no seats on this machine${team ? `  |  ${team}` : ''}${bell}`;
+    const bell = waiting ? `  |  $(bell) ${waiting}` : '';
+    return `${parts[0]} · no seats on this machine${team ? `  |  ${team}` : ''}${bell}${unreadable ? `  |  ${unreadable}` : ''}${ready ? `  |  ${ready}` : ''}`;
   }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
   if (team) {
     parts.push(team);
   }
-  if (waiting(s)) {
-    parts.push(`$(bell) ${waiting(s)}`);
+  if (waiting) {
+    parts.push(`$(bell) ${waiting}`);
+  }
+  if (unreadable) {
+    parts.push(unreadable);
+  }
+  if (ready) {
+    parts.push(ready);
   }
   return parts.join('  |  ');
 }
@@ -113,12 +125,22 @@ function countOf(n: number, word: string): string {
  * (the CEO page's "Next for the CEO", which ask nothing yet). "Nothing waiting" only when no record asks: what a
  * brief or a state file names is counted apart, and where the board keeps no list, only that is said.
  */
-export function needsLine(s: Snapshot): string {
-  const decisions = waiting(s);
+export function needsLine(s: Snapshot, answers: Record<string, StoredAnswer> = {}): string {
+  const ready = readyText(s, answers);
+  const unreadable = unreadableText(s);
+  let line = waitingLine(s, waitingCount(s, answers));
+  // Nothing to answer is not nothing on record.
+  if (unreadable && line === 'No record shows anything waiting on you.') {
+    line = 'Nothing needs your answer.';
+  }
+  return [line, ...[unreadable, ready].filter(Boolean).map((t) => `${t}.`)].join(' ');
+}
+
+function waitingLine(s: Snapshot, decisions: number): string {
   const next = (s.ceoNext ?? []).length;
-  const other = s.needs.length - decisions;
+  const other = s.needs.filter((n) => !n.listed).length;
   const named = `${countOf(other, 'question')} ${other === 1 ? 'is' : 'are'} named in a brief or a state file`;
-  if (other && s.keepsList === false) {
+  if (other && s.keepsList === false && s.asks?.from !== 'files') {
     return `The board keeps no list of decisions waiting; ${named}.${next ? ` Needs you: ${countOf(next, 'next step')}.` : ''}`;
   }
   if (!decisions && !next && !other) {
@@ -127,7 +149,7 @@ export function needsLine(s: Snapshot): string {
   return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.${other && !decisions ? ` ${named}.` : ''}`;
 }
 
-export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownString {
+export function statusTooltip(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.isTrusted = false;
   md.supportHtml = false;
@@ -156,7 +178,7 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55): vscode.MarkdownStr
   if (s.guard) {
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
   }
-  lines.push('', needsLine(s));
+  lines.push('', needsLine(s, answers));
   lines.push('', 'Click to open the panel.');
   md.appendText(lines.join('\n'));
   return md;
@@ -199,11 +221,18 @@ export class StatusBar implements vscode.Disposable {
   readonly item: vscode.StatusBarItem;
   private readonly sub: vscode.Disposable;
 
-  constructor(model: PanelModel) {
+  constructor(
+    private readonly model: PanelModel,
+    private readonly answers?: AnswerDesk,
+  ) {
     this.item = vscode.window.createStatusBarItem('atrio.status', vscode.StatusBarAlignment.Left, 50);
     this.item.name = 'ATRIO';
     this.item.command = 'atrio.sidebar.focus';
-    this.sub = model.onDidChange((s) => this.update(s));
+    const subs = [model.onDidChange((s) => this.update(s))];
+    if (answers) {
+      subs.push(answers.onDidChange(() => this.model.snapshot && this.update(this.model.snapshot)) as vscode.Disposable);
+    }
+    this.sub = vscode.Disposable.from(...subs);
     if (model.snapshot) {
       this.update(model.snapshot);
     }
@@ -211,8 +240,9 @@ export class StatusBar implements vscode.Disposable {
 
   update(s: Snapshot): void {
     const heavy = readSettings().heavyWorkAt;
-    this.item.text = statusText(s, heavy);
-    this.item.tooltip = statusTooltip(s, heavy);
+    const answers = this.answers?.entries() ?? {};
+    this.item.text = statusText(s, heavy, answers);
+    this.item.tooltip = statusTooltip(s, heavy, answers);
     const hot = s.roles.some(isHot);
     this.item.backgroundColor = hot ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     this.item.show();

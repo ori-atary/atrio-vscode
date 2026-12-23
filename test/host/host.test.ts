@@ -10,6 +10,7 @@ import { FakePanel, FakeView, Uri, context, host } from './fakeVscode';
 import { SID, cleanup, makeMachine, makeProject, tmp } from '../helpers';
 import type { PanelApi } from '../../src/extension';
 import { prepareText } from '../../src/actions/stepRules';
+import { clearActivityCache } from '../../src/data/activity';
 
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -25,7 +26,7 @@ const tick = () => new Promise((r) => setTimeout(r, 20));
  * Wait until a condition holds, polling every tick, for at most `ms`. Generous on purpose: a step first rebuilds the
  * snapshot, and on a busy machine that alone can take seconds. It does not assert; the test's assertions do.
  */
-const until = async (cond: () => boolean, ms = 10_000): Promise<void> => {
+const until = async (cond: () => boolean, ms = 30_000): Promise<void> => {
   const end = Date.now() + ms;
   while (!cond() && Date.now() < end) {
     await tick();
@@ -451,8 +452,66 @@ suite('host: activation, views and the reset buttons', () => {
     assert.strictEqual(host.clipboard, 'untouched');
   });
 
+  test('a message waits for no build, runs no git, and goes by the records as they are at the press', async () => {
+    const need = api.snapshot()?.needs[0];
+    assert.strictEqual(need?.askRole, 'cto');
+    const seatFile = path.join(workspace, '.claude', 'atrio', 'seats', 'cto.json');
+    const seat = fs.readFileSync(seatFile, 'utf8');
+    const answer = () => sidebar.webview.send({ type: 'answer', needId: need?.id, text: 'Yes.', via: 'clipboard' });
+    // Every git call from here is held: a rebuild in hand never ends, and each call is counted.
+    const cp = require('child_process') as { execFile: (...a: unknown[]) => unknown };
+    const real = cp.execFile;
+    const held: unknown[][] = [];
+    let build: Promise<unknown> | undefined;
+    await api.refresh();
+    // A rebuild with every answer kept starts no git, and this one must have a call to hang on.
+    clearActivityCache();
+    cp.execFile = (...a: unknown[]) => held.push(a);
+    try {
+      build = api.refresh();
+      let calls = -1;
+      while (calls !== held.length || !calls) {
+        calls = held.length;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      // The window changed after the last snapshot: the message goes to the one the seat file names now.
+      const next = '99999999-aaaa-bbbb-cccc-000000000000';
+      fs.writeFileSync(seatFile, JSON.stringify({ ...JSON.parse(seat), session_id: next }));
+      host.buttonAnswers = ['Copy'];
+      host.clipboard = '';
+      answer();
+      await until(() => !!host.clipboard);
+      assert.ok(host.clipboard.endsWith(': Yes.'), host.clipboard);
+      await tick();
+      assert.strictEqual(api.steps()?.history[0].sessionId, next);
+      // And a window that went away since is refused.
+      fs.writeFileSync(seatFile, '{}');
+      host.reset();
+      host.clipboard = 'untouched';
+      answer();
+      await until(() => host.prompts.length > 0);
+      assert.match(host.prompts[0]?.message ?? '', /^No seat file names a window for the CTO/);
+      assert.strictEqual(host.clipboard, 'untouched');
+      assert.strictEqual(held.length, calls, 'no git process for a message');
+    } finally {
+      cp.execFile = real;
+      fs.writeFileSync(seatFile, seat);
+      held.forEach((a) => real(...a));
+      await build;
+      await api.refresh();
+    }
+  });
+
+  test('a press for a question that is gone sends nothing and says so', async () => {
+    host.clipboard = 'untouched';
+    sidebar.webview.send({ type: 'answer', needId: 'board:000000000000', text: 'Yes.', via: 'clipboard' });
+    await until(() => host.prompts.length > 0);
+    assert.deepStrictEqual(host.prompts.map((p) => p.message), ['Nothing was sent: that question is no longer on record as it was when you pressed.']);
+    assert.strictEqual(host.clipboard, 'untouched');
+  });
+
   test('Grill me first: off by default sends nothing; on, it asks the role to question the CEO, quoting the question', async () => {
-    const need = api.snapshot()?.needs.find((n) => n.id === 'brief:demo-20261215-1');
+    const need = api.snapshot()?.needs.find((n) => n.id.startsWith('brief:demo-20261215-1:'));
     assert.ok(need);
     host.reset();
     host.clipboard = 'untouched';
@@ -714,5 +773,37 @@ suite('host: paths on Windows', () => {
     assert.strictEqual(canonicalPath('D:\\proj', 'win32'), 'D:\\proj');
     assert.strictEqual(canonicalPath('c:/x', 'linux'), 'c:/x');
     assert.strictEqual(canonicalPath('/home/me/proj', 'win32'), '/home/me/proj');
+  });
+});
+
+suite('host: a press asks git anew', () => {
+  test("no press is answered by a kept check of the state file, nor by a build waiting to start with one", async () => {
+    const root = makeProject();
+    const remote = tmp('remote');
+    const machine = makeMachine({ now: Date.now(), gauge: { tl: { handed_off: true, handed_off_at: Math.floor(Date.now() / 1000) } } });
+    const run = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+    run(remote, 'init', '-q', '--bare');
+    run(root, 'remote', 'add', 'origin', remote);
+    run(root, 'push', '-q', '-u', 'origin', 'main');
+    host.config = { 'atrio.claudeConfigDir': machine };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PanelModel } = require('../../src/model') as typeof import('../../src/model');
+    const model = new PanelModel({ root, log: { appendLine: () => undefined } as never });
+    const is = async (snap: ReturnType<typeof model.refresh>) => (await snap).roles.find((r) => r.seat === 'tl')?.stateCommit?.status;
+    try {
+      assert.strictEqual(await is(model.refresh('poll')), 'ok');
+      // A change no stamp sees, so only asking git can tell.
+      run(root, 'branch', '--unset-upstream');
+      const inHand = model.refresh('poll');
+      const waiting = model.refresh('poll');
+      const press = model.refresh('step');
+      assert.deepStrictEqual([await is(inHand), await is(waiting), await is(press)], ['ok', 'no-upstream', 'no-upstream']);
+      run(root, 'branch', '-q', '-u', 'origin/main');
+      assert.strictEqual(await is(model.refresh('poll')), 'no-upstream');
+      assert.strictEqual(await is(model.refresh('step')), 'ok');
+    } finally {
+      model.dispose();
+      cleanup(root, remote, machine);
+    }
   });
 });

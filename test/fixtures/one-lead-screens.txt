@@ -5,7 +5,7 @@
 <p class="muted small">The board keeps no list of decisions waiting; 2 questions are named in a brief or a state file.</p>
 <h3 class="group">Named in a brief or a state file: may come later, or be answered already<button class="count link-count" title="Open the CEO page" aria-label="2 named in a brief or a state file: may come later, or be answered already. Open the CEO page">2</button>
 </h3>
-<div class="card ask exec folded" data-need="brief:demo-HASH-1">
+<div class="card ask exec folded" data-need="brief:demo-HASH-1:HASH">
 <button class="xfold" aria-expanded="false" title="The export command · You can hand the whole board to someone outside the project as one file.">
 <span class="chev">▸</span>
 <span class="grow ellipsis">
@@ -14,7 +14,7 @@
 </span>
 </button>
 </div>
-<div class="card ask exec folded" data-need="cto:12:0">
+<div class="card ask exec folded" data-need="cto:HASH">
 <button class="xfold" aria-expanded="false" title="The release tag waits for you, after the export merges.">
 <span class="chev">▸</span>
 <span class="grow ellipsis">
@@ -697,7 +697,7 @@ accepted 2026-12-13, 0 days">
 <h2 class="needs-head">Needs you<span class="count">2 questions · 0 next steps</span>
 </h2>
 <h3>Named in a brief or a state file: may come later, or be answered already (2)</h3>
-<div class="card ask exec" data-need="brief:demo-HASH-1">
+<div class="card ask exec" data-need="brief:demo-HASH-1:HASH">
 <div class="xhead">
 <div class="xfeature">The <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> command</div>
 <div class="ximpact">You can hand the whole board to someone outside the project as one file.</div>
@@ -735,7 +735,7 @@ accepted 2026-12-13, 0 days">
 <button class="link small" title="Open board/briefs/demo-HASH-1.md at line 16">board/briefs/demo-HASH-1.md:16</button>
 </div>
 </div>
-<div class="card ask exec" data-need="cto:12:0">
+<div class="card ask exec" data-need="cto:HASH">
 <div class="xhead">
 <div class="xfeature">The release tag waits for you, after the <abbr class="term" title="Export: The one JSON file the command writes" tabindex="0">export</abbr> merges<span class="tag src" title="Read from the CTO's state file; no feature is named">inferred</span>
 </div>

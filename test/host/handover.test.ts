@@ -236,6 +236,8 @@ suite('compact-roleopt: the real buttons', function () {
   });
 
   test('a reading asked for while one is in hand comes from a build that starts after the question', async () => {
+    // A build an earlier test asked for may still be in hand; with it, all three below would share the next one.
+    await api.refresh();
     const first = api.refresh();
     const second = api.refresh();
     const third = api.refresh();

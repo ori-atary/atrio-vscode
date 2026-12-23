@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { parseLog, readActivity } from '../../src/data/activity';
+import { classify, parseLog, readActivity } from '../../src/data/activity';
 import { ActivityEvent } from '../../src/data/types';
 import { NOW, cleanup, makeProject, tmp } from '../helpers';
 import { execFileSync } from 'child_process';
@@ -108,6 +108,15 @@ suite('activity from git', () => {
     } finally {
       cleanup(dir);
     }
+  });
+
+  test("an ask's file is no decision and no event of its own", async () => {
+    const commit = (...files: string[]) => ({ sha: 'abc', at: 0, subject: 'The asks', parents: 1, files: files.map((file) => ({ status: 'A', file })) });
+    const ask = 'board/decisions/asks/CEO-1.md';
+    assert.strictEqual(await classify(root, commit(ask)), undefined);
+    assert.strictEqual(await classify(root, { ...commit(), files: [{ status: 'M', file: ask }] }), undefined);
+    assert.strictEqual((await classify(root, commit(ask, 'board/decisions/2026-12-15-go.md')))?.kind, 'Decision');
+    assert.strictEqual((await classify(root, commit(ask, 'board/state/cto.md')))?.kind, 'State');
   });
 
   test('the log parser reads the record separators and the file list', () => {

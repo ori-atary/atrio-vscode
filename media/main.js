@@ -3,9 +3,10 @@
 'use strict';
 
 const app = document.getElementById('app');
-const ui = Object.assign({ tab: 'map', roles: [], agents: [], agentNames: {}, sel: null }, vscodeApi.getState() || {});
-/** The open sub-agent pages, by tab. */
+const ui = Object.assign({ tab: 'map', roles: [], agents: [], requests: [], agentNames: {}, sel: null }, vscodeApi.getState() || {});
+/** The open sub-agent pages, by tab, and the open request pages. */
 const agentPages = {};
+const requestPages = {};
 let data = null;
 const explanations = {};
 
@@ -25,6 +26,9 @@ window.addEventListener('message', (e) => {
     if (m.tab) {
       if (m.tab === 'board' && typeof m.focus === 'string') {
         focusCard(m.focus);
+      } else if (m.tab === 'ceo' && typeof m.focus === 'string') {
+        ui.scrollTo = m.focus;
+        save();
       } else if (m.tab.startsWith('role:') && m.focus === 'subagents') {
         // The sidebar's line for a role's sub-agents: its tab, on the Sub-agents section.
         ui.scrollTo = 'subagents';
@@ -49,6 +53,13 @@ window.addEventListener('message', (e) => {
     if (m.data.tab === ui.tab) {
       render();
     }
+  } else if (m.type === 'requestPage') {
+    if (ui.requests.includes(m.data.tab)) {
+      requestPages[m.data.tab] = m.data;
+      if (m.data.tab === ui.tab) {
+        render();
+      }
+    }
   } else if (m.type === 'explanation') {
     explanations[m.data.eventId] = m.data;
     render();
@@ -62,6 +73,9 @@ function openTab(tab, quiet) {
   }
   if (tab.startsWith('agent:') && !ui.agents.includes(tab)) {
     ui.agents.push(tab);
+  }
+  if (tab.startsWith('request:') && !ui.requests.includes(tab)) {
+    ui.requests.push(tab);
   }
   ui.tab = tab;
   save();
@@ -86,6 +100,18 @@ function focusCard(key) {
 }
 
 function scrollToFocus() {
+  if (ui.tab === 'ceo' && String(ui.scrollTo).startsWith('ask:')) {
+    const ask = [...app.querySelectorAll('[data-ask]')].find((x) => x.dataset.ask === ui.scrollTo.slice(4));
+    ui.scrollTo = null;
+    save();
+    if (ask) {
+      if (ask.scrollIntoView) {
+        ask.scrollIntoView({ block: 'start' });
+      }
+      ask.focus({ preventScroll: true });
+    }
+    return;
+  }
   if (ui.scrollTo === 'subagents' && ui.tab.startsWith('role:')) {
     ui.scrollTo = null;
     save();
@@ -118,6 +144,8 @@ function scrollToFocus() {
 function closeTab(tab) {
   ui.roles = ui.roles.filter((t) => t !== tab);
   ui.agents = ui.agents.filter((t) => t !== tab);
+  ui.requests = ui.requests.filter((t) => t !== tab);
+  delete requestPages[tab];
   delete ui.agentNames[tab];
   delete agentPages[tab];
   if (ui.tab === tab) {
@@ -160,12 +188,15 @@ function render() {
   }
   // Each data message redraws the page; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd } : null;
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON' || act.tagName === 'ARTICLE') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop } : null;
   clearSentAnswers(data, ui, save);
+  clearCommittedDrafts(data, ui, save);
   // A redraw keeps where the CEO had scrolled each Board column and the page.
   const same = drawnTab === ui.tab;
   const scrolls = same ? [...app.querySelectorAll('.bcol')].map((c) => [c.dataset.col, c.querySelector('.blist') ? c.querySelector('.blist').scrollTop : 0]) : [];
   const pageY = same ? (document.scrollingElement || document.documentElement).scrollTop : 0;
+  // And where the panel's own list and message were.
+  const panel = same ? ['.panel-asks', '.panel-message textarea'].map((sel) => [sel, app.querySelector(sel) ? app.querySelector(sel).scrollTop : 0]) : [];
   drawnTab = ui.tab;
   clear(app);
   draw();
@@ -176,21 +207,38 @@ function render() {
     }
   }
   (document.scrollingElement || document.documentElement).scrollTop = pageY;
-  if (keep) {
-    const again = app.querySelector('[data-key="' + keep.key + '"]');
-    if (again) {
-      again.focus();
-      if (again.setSelectionRange) {
-        again.setSelectionRange(keep.a, keep.b);
-      }
+  for (const [sel, top] of panel) {
+    if (app.querySelector(sel)) {
+      app.querySelector(sel).scrollTop = top;
     }
   }
+  if (keep) {
+    restoreFocus(app, keep);
+  }
   focusAnswer(app, ui, save);
+  focusDesk(app, ui, save, keep);
+  sizePanel();
   if (ui.tab === 'map' && ui.sel && !explanations[ui.sel] && !asked[ui.sel]) {
     asked[ui.sel] = true;
     post({ type: 'explain', eventId: ui.sel });
   }
 }
+
+/**
+ * The panel with Submit stays in sight below the tabs, whatever their height, and is as high as what is left of the
+ * window from where it stands: lower before the page is scrolled to where it sticks.
+ */
+function sizePanel() {
+  const panel = app.querySelector('.deskpanel');
+  if (!panel) {
+    return;
+  }
+  const tabs = app.querySelector('.tabs').offsetHeight;
+  panel.style.setProperty('--tabs', tabs + 'px');
+  panel.style.setProperty('--top', Math.max(tabs, Math.round(panel.getBoundingClientRect().top)) + 'px');
+}
+window.addEventListener('scroll', sizePanel, { passive: true });
+window.addEventListener('resize', sizePanel);
 
 const asked = {};
 
@@ -216,6 +264,8 @@ function draw() {
     rolePage(page, ui.tab.slice(5));
   } else if (ui.tab.startsWith('agent:')) {
     agentPage(page, ui.tab);
+  } else if (ui.tab.startsWith('request:')) {
+    requestPage(page, ui.tab);
   } else {
     map(page);
   }
@@ -235,6 +285,9 @@ function tabBar() {
   }
   for (const t of ui.agents) {
     bar.appendChild(tab(t, ui.agentNames[t] || 'sub-agent', true));
+  }
+  for (const t of ui.requests) {
+    bar.appendChild(tab(t, 'Request ' + t.slice(8), true));
   }
   const c = needsCounts(data);
   const counted = c.noList ? countOf(c.other, 'question') : c.decisions;
@@ -273,7 +326,7 @@ function nodeState(id) {
     return { cls: live.length ? 'working' : '', sub: live.length ? live.length + ' running' + inferredCount(live, live.length) : quiet ? quiet + ' quiet' : 'none running', live, open };
   }
   const c = needsCounts(data);
-  return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, 'decision') : '' };
+  return { cls: c.decisions ? 'handed' : '', sub: c.noList ? countOf(c.other, 'question') : c.decisions ? countOf(c.decisions, c.word) : '' };
 }
 
 /**
@@ -708,6 +761,16 @@ function agentPage(page, tab) {
     mark(from),
     a.boardKey ? [' \u00b7 ', h('button', { class: 'link', 'data-key': 'agent-board', onclick: () => post({ type: 'openTab', tab: 'board', focus: a.boardKey }) }, a.lane ? 'Lane ' + a.lane + ' on the Board' : 'On the Board')] : null,
     a.background ? h('span', { class: 'muted' }, ' \u00b7 in the background') : null));
+  if (p.requests && p.requests.length) {
+    for (const [reviews, said] of [[false, 'Works on '], [true, 'Reviews work on ']]) {
+      const some = p.requests.filter((q) => !!q.reviews === reviews);
+      if (some.length) {
+        page.appendChild(h('p', { class: 'agent-requests' }, said, some.map((q, i) => [i ? ', ' : null,
+          h('button', { class: 'link', 'data-key': 'agent-request-' + q.number, onclick: () => openTab('request:' + q.number) }, 'request ' + q.number),
+          q.inferred ? h('span', { class: 'tag src', title: 'Inferred: its lane is read from its title or the Board; no state line names its id' }, 'inferred') : null])));
+      }
+    }
+  }
 
   // Its last steps on the left, the newest first; its numbers and files on the right. In one column, in that order.
   const left = h('section', { class: 'agent-main', 'aria-label': 'Its last steps' });
@@ -982,6 +1045,112 @@ function cycleMoves(r) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The page of one request
+
+const REQUEST_STATE = { waiting: 'waiting', 'in work': 'in work', done: 'done', dropped: 'dropped', unreadable: 'its record cannot be read' };
+const ASK_STATE = { open: '', unreadable: 'its record cannot be read', answered: 'answered', withdrawn: 'withdrawn', overtaken: 'overtaken by events' };
+
+function workerLine(w) {
+  const now = w.ended ? (HOW_WORDS[w.ended] || [w.ended])[0] : w.phase ? PHASE_WORDS[w.phase].toLowerCase() : '';
+  if (!w.tab) {
+    return h('div', { class: 'req-worker muted' }, 'worker ' + w.short + ', not listed now');
+  }
+  return h('div', { class: 'req-worker' },
+    h('button', { class: 'link', 'data-key': 'req-' + w.tab, onclick: () => openTab(w.tab) }, w.kind + ': ' + w.title),
+    w.inferred ? h('span', { class: 'tag src', title: 'Inferred: its lane is read from its title or the Board; no state line names its id' }, 'inferred') : null,
+    now || w.step ? h('span', { class: 'muted' }, ' \u00b7 ' + [now, w.step].filter(Boolean).join(': ')) : null);
+}
+
+function requestPage(page, tab) {
+  page.classList.add('request');
+  const p = requestPages[tab];
+  if (!p) {
+    page.appendChild(h('p', { class: 'muted' }, 'Reading the records...'));
+    return;
+  }
+  const g = data.glossary || [];
+  const said = (text) => withLists(text, (x) => withTerms(x, g));
+  const r = p.record;
+  const state = r ? REQUEST_STATE[r.state] : p.row && p.row.stage;
+  const title = (r && r.title) || (p.row && p.row.title);
+  page.appendChild(h('div', { class: 'agent-head' },
+    h('h1', {}, 'Request ' + p.number),
+    state ? h('span', { class: 'stage st-' + stageClass(state) }, state) : null,
+    r && r.asked ? h('span', { class: 'muted' }, 'asked on ' + dayText(r.asked)) : null,
+    p.private && !(r && r.unopened) ? h('span', { class: 'tag' }, 'private') : null,
+    p.row ? h('span', { class: 'muted' }, [p.row.level, p.row.size].filter(Boolean).join(', ')) : null));
+  // A file that could not be opened may be private: its number and that alone.
+  if (r && r.unopened) {
+    return;
+  }
+  if (title) {
+    page.appendChild(h('h2', { class: 'req-title' }, title));
+  }
+  if (r && r.problem) {
+    page.appendChild(h('p', { class: 'note' }, r.problem, ' ', srcLink(r.src, 'the record')));
+  }
+  if (p.private) {
+    page.appendChild(h('p', {}, 'Its words are private. ', srcLink(r.src, 'the record')));
+    return;
+  }
+  if (!r) {
+    page.appendChild(h('p', { class: 'note' }, p.row ? 'This request has no page of its own yet; this is what the backlog says.' : 'This request has no page of its own yet, and the backlog has no open row with its number.'));
+  }
+  const part = (name, body) => (body ? [h('h3', {}, name), body] : null);
+  for (const note of p.notes || []) {
+    page.appendChild(h('p', { class: 'note' }, note));
+  }
+  if (p.row && p.row.said) {
+    append(page, [part('What the backlog says', h('div', { class: 'wrap' }, p.row.said))]);
+  }
+  if (r && r.state !== 'unreadable') {
+    append(page, [
+      part('What was asked', r.what ? h('blockquote', { class: 'wrap' }, r.what) : null),
+      part('Why', r.why ? h('div', { class: 'wrap' }, said(r.why)) : null),
+      part('Done when', r.doneWhen ? h('div', { class: 'wrap' }, said(r.doneWhen)) : null),
+      part('Result', h('div', { class: 'wrap' }, r.result ? said(r.result) : 'Nothing yet.')),
+    ]);
+  }
+  if (p.lanes.length) {
+    // "Now" is said only while something runs.
+    const over = state === 'done' || state === 'dropped' || state === 'accepted';
+    const running = p.lanes.some((l) => l.workers.some((w) => w.tab && !w.ended));
+    page.appendChild(h('h3', {}, over ? 'Who worked on it' : running ? 'Who works on it now' : 'Lanes and workers'));
+    page.appendChild(h('ul', { class: 'plain req-lanes' }, p.lanes.map((l) => h('li', {},
+      h('div', { class: 'wrap' }, h('button', { class: 'link', 'data-key': 'req-lane-' + l.brief + '-' + l.name, title: 'Open the lane file of brief ' + l.brief, onclick: () => post({ type: 'open', src: l.src }) }, laneLabel(l.name)),
+        h('span', { class: 'muted' }, ' \u00b7 ' + (noPaths(l.state) || 'state not read'))),
+      l.workers.length ? l.workers.map(workerLine) : h('div', { class: 'req-worker muted' }, 'no worker on record')))));
+  }
+  const ask = (a) => h('li', { class: 'wrap' },
+    a.open
+      ? h('button', { class: 'link', 'data-key': 'req-' + a.id, 'aria-label': 'Open ' + a.id + ' on the CEO page', onclick: () => post({ type: 'openTab', tab: 'ceo', focus: 'ask:' + a.id }) }, a.id)
+      : h('b', {}, a.id),
+    ' ', a.question,
+    a.blocks && a.open ? h('span', { class: 'tag blocks' }, 'holds up work') : null,
+    !a.open || ASK_STATE[a.state] ? h('span', { class: 'muted' }, ' \u00b7 ' + (ASK_STATE[a.state] || a.state) + (a.closed ? ' on ' + dayText(a.closed) : '')) : null,
+    ' ', srcLink(a.src, 'record'));
+  const open = p.asks.filter((a) => a.open);
+  const closed = p.asks.filter((a) => !a.open);
+  if (p.asks.length) {
+    page.appendChild(h('h3', {}, 'Asks'));
+    if (open.length) {
+      page.appendChild(h('ul', { class: 'plain' }, open.map(ask)));
+    }
+    if (closed.length) {
+      page.appendChild(folded('asks:' + p.number, 'Closed (' + closed.length + ')', h('ul', { class: 'plain' }, closed.map(ask))));
+    }
+  }
+  const row = p.row && srcLink(p.row.src, 'its row on the backlog');
+  if (p.briefs.length || r || row) {
+    page.appendChild(h('h3', {}, 'Briefs and records'));
+    page.appendChild(h('ul', { class: 'plain' },
+      p.briefs.map((b) => h('li', { class: 'wrap' }, srcLink(b.src, b.title || b.id), h('span', { class: 'muted' }, ' \u00b7 ' + [b.title ? b.id : '', b.state].filter(Boolean).join(' \u00b7 ')))),
+      r ? h('li', {}, srcLink(r.src, 'the request\'s record')) : null,
+      row ? h('li', {}, row) : null));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The CEO page
 
 /** The CEO's page: what needs him first, in plain words; then how things stand; then the reference parts, folded. */
@@ -990,10 +1159,18 @@ function ceoPage(page) {
   page.appendChild(h('h1', {}, 'CEO page'));
   // Needs you in two counted groups: Decisions (each with its answer box) and Your next steps (no box).
   const c = needsCounts(data);
-  page.appendChild(h('p', { class: 'lead' }, leadLine(c)));
-  page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
-  if (!c.headline && !c.other) {
-    page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
+  const desk = data.desk;
+  if (desk) {
+    deskPage(page, data, c, store, folded);
+  } else {
+    page.appendChild(h('p', { class: 'lead' }, leadLine(c)));
+    page.appendChild(h('h2', { class: 'needs-head' }, 'Needs you', c.headline ? h('span', { class: 'count' + (c.decisions ? ' hot' : '') }, c.headline) : null));
+    if (!c.headline && !c.other) {
+      page.appendChild(h('p', { class: 'muted' }, NOTHING_WAITING));
+    }
+  }
+  if (desk && (c.listed || c.other)) {
+    page.appendChild(h('h2', { class: 'needs-head' }, 'Also asked, with no ID'));
   }
   // The board's list waits; what a brief or a state file names comes after it, in a group of its own.
   const group = (title, total, needs) => {
@@ -1008,9 +1185,9 @@ function ceoPage(page) {
       page.appendChild(h('p', { class: 'note' }, 'The first ' + needs.length + ' of ' + total + ' are shown here; ' + (total - needs.length) + (total - needs.length === 1 ? ' is left out.' : ' are left out.')));
     }
   };
-  group('Decisions', c.decisions, data.needs.filter((n) => n.listed));
+  group('Decisions', c.listed, data.needs.filter((n) => n.listed));
   group(NAMED_ELSEWHERE, c.other, data.needs.filter((n) => !n.listed));
-  if (c.decisions || c.other) {
+  if (c.listed || c.other) {
     page.appendChild(h('p', { class: 'note' }, 'The panel never answers for you: you see your words, quoted against the question, before they go to the window that asked.'));
   }
   if (c.next) {
@@ -1203,16 +1380,29 @@ function boardCard(c) {
     ? (c.closed ? 'accepted ' + c.closed : 'accepted') + (c.days !== undefined ? ', ' + plural(c.days, 'day') : '')
     : c.opened ? (c.column === 'progress' ? 'since ' : 'added ') + c.opened + (c.days !== undefined && c.column === 'progress' ? ', ' + plural(c.days, 'day') : '') : '';
   const box = h('div', { class: 'bcard' + (open ? ' open' : '') + (ui.boardFocus === c.key ? ' focus' : ''), 'data-key': c.key });
+  // Where the project keeps requests, the number is a button of its own, to the request's page.
+  const row = data.requestPages && /^row:([1-9]\d{0,6})$/.exec(c.key);
+  const request = row ? row[1] : null;
   // Two lines while closed: the id row, then the title. The column's usual stage (ranked in Backlog, accepted in
   // Done) is not repeated on every card, and the dates move into the details.
   const usual = (c.column === 'backlog' && c.stage === 'ranked') || (c.column === 'done' && c.stage === 'accepted');
-  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), title: open ? '' : c.title + (when ? '\n' + when : ''), onclick: () => { ui.boardOpen[c.key] = !open; if (ui.boardFocus !== c.key) { ui.boardFocus = null; } save(); render(); } },
-    h('div', { class: 'row' },
-      h('span', { class: 'id mono' }, shortId(c.id)),
+  const toggle = () => { ui.boardOpen[c.key] = !open; if (ui.boardFocus !== c.key) { ui.boardFocus = null; } save(); render(); };
+  const facts = h('div', { class: 'row' },
+      request
+        ? h('button', { class: 'link id mono breq', 'aria-label': 'Open the page of request ' + request, onclick: (e) => { e.stopPropagation(); openTab('request:' + request); } }, shortId(c.id))
+        : h('span', { class: 'id mono' }, shortId(c.id)),
       c.level ? h('span', { class: 'lvl ' + c.level }, c.level) : null,
       c.size ? h('span', { class: 'size' }, c.size) : null,
       h('span', { class: 'grow' }),
-      usual ? null : h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage)),
+      usual ? null : h('span', { class: 'stage st-' + stageClass(c.stage) }, c.stage));
+  // A button holds no other: with the number as one, its line stands above the card's own button.
+  if (request) {
+    facts.classList.add('brow');
+    facts.addEventListener('click', toggle);
+    box.appendChild(facts);
+  }
+  box.appendChild(h('button', { class: 'bsum', 'aria-expanded': String(open), title: open ? '' : c.title + (when ? '\n' + when : ''), onclick: toggle },
+    request ? null : facts,
     h('div', { class: 'btitle' + (open ? '' : ' ellipsis') }, c.title),
     open && when ? h('div', { class: 'small muted' }, when) : null));
   // In progress: a line per lane, with the state the lane file gives it, shown without opening the card.

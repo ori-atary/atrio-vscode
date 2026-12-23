@@ -161,6 +161,19 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
     await stopped('compact', () => fs.appendFileSync(state(), '\nmore\n'), /not committed/);
   });
 
+  test('step 3: a change that only git can tell, made while the boxes are open: the kept answer is not used', async () => {
+    await fresh(handOver);
+    await api.refresh();
+    api.setDeliveryUi(ui(() => git('config', 'branch.main.merge', 'refs/heads/none')));
+    try {
+      assert.strictEqual(await press('compact'), undefined);
+      assert.match(refusals.join(), /no upstream/);
+      assert.strictEqual(host.clipboard, '');
+    } finally {
+      git('config', 'branch.main.merge', 'refs/heads/main');
+    }
+  });
+
   test('nothing changes: the line goes, and a second /compact is locked, also after a reload', async () => {
     await fresh(handOver);
     api.setDeliveryUi(ui(() => undefined));

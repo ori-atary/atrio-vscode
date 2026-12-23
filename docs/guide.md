@@ -9,7 +9,10 @@ Every view, step and setting of ATRIO for VS Code. For what the panel is and how
 with a count, such as **4 of 6**, and the count opens the full list in a tab. Its head has **Map**, **Board**, a
 refresh button and **?** for help.
 
-- **Needs you.** Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
+- **Needs you, asks with an ID.** Where the CTO numbers what it asks you (CEO-1, CEO-2...), the sidebar shows these first,
+  one line each, with **Submit** under them: see [Answer what waits for you](#answer-what-waits-for-you).
+- **Needs you, the rest.** Questions with no ID come after, under **Also asked, with no ID**; a project without any ID
+  shows only these. Two groups, each counted, and the headline names both ("0 decisions · 3 next steps"):
   **Decisions** waiting for your answer and **Your next steps**, the "Next for the CEO" list of your page on the board
   (`board/BOARD.md`), which come to you next and have no answer box. Every line there is shown,
   whole; one that opens "Done:" comes after the plain steps, since it can still leave you something. A step's own
@@ -124,7 +127,8 @@ refresh button and **?** for help.
   `(brief <id>)` in the row, or the brief naming the item (`backlog: [74]` in its frontmatter, or "backlog item 74"
   in its title). A brief id the row only mentions, such as the brief a finding came from, moves nothing. A brief
   that names no row is a card of its own. When the Backlog column is empty, it says why.
-- **The CEO page.** One sentence on what waits for you, then every decision in full (the board's list first, then
+- **The CEO page.** One sentence on what waits for you, then your asks with IDs, **Submit** and the closed ones (see
+  [Answer what waits for you](#answer-what-waits-for-you)), then every decision with no ID in full (the board's list first, then
   those a brief or a state file names) and your next steps, the lines the CTO marked done
   after them, in sight; how things stand (the briefs in flight with their lanes finished, what is blocked,
   the risks); the project's glossary, folded; and a link to the page the CTO keeps for you, on record in
@@ -154,6 +158,80 @@ definitions and Claude Code's transcripts of the sessions that ran there. It rea
 out of it. Of those windows' text it keeps each one's latest line, and the title and latest step of each of its
 sub-agents. A sub-project's Team Lead has no gauge: the panel offers it no hand-over steps and prepares no text for it,
 and its window is inferred.
+
+## Answer what waits for you
+
+The CTO numbers what it needs from you: CEO-1, CEO-2 and so on. A number stays with its question for good. The CEO
+page lists every open one: those that still need your answer first (of these, those that hold up work), then those you
+committed, then those you submitted. The counts are of what still needs your answer. The sidebar shows the same in short. Each is a
+decision, your input, or something only you can do. A card says why it matters; then come the options, each a row you
+pick, with what it means under it and the recommended one marked (short ones stand side by side); a box, **In your own
+words, if you like** (in the sidebar, behind **Add your own words**); **Commit**; and what waits for your answer and
+what goes on without it. Where it matters, what your yes covers is shown exactly. A long extra part is folded under its
+name, with its first line in sight.
+
+**The panel.** From 900 pixels of page width, a panel stays in sight on the right: how many you have committed of those
+still yours to commit (**7 of 15 committed**), every open ask with a tick where committed, **copied** where submitted and a
+warning where it needs another look (press one to go to it), the message exactly as **Submit** would copy it, and
+**Submit committed answers**. Narrower, it is a bar with the count and the button, and **Show the message** under it.
+
+1. **Answer what you can.** Pick an option, write in your own words, or both, and press **Commit**. Nothing is sent.
+   The arrow keys move between options and Space picks; **Clear this answer** empties what is not committed.
+   The card folds to one line showing your answer, with **Change** and **Take back**, and you are moved to the next
+   question. A committed answer stays until you submit it or take
+   it back, also after you close VS Code. What you are still picking or typing is a draft: VS Code keeps it with the
+   view, a reload may keep it or lose it, and each view keeps its own. The line by **Submit** says which are not committed.
+2. **Leave the rest.** They stay on the list.
+3. **Press Submit committed answers.** You see a short line per answer and then the whole message. **Copy** marks those answers
+   as submitted. Paste the message into the CTO's window and press Enter: the CTO wakes once and gets all your answers together, each with its number. The panel never
+   types or sends it.
+4. **Wait for the record.** An answer reads "Submitted at 10:42, not recorded yet" until the CTO records it: it
+   closes the ask's file, or takes its bullet off the board. After 30 days without a record the panel forgets a submitted
+   answer, and an ask that is still open wants an answer again. **Copy submitted answers again** gives you one message of all of those, as they stand now; any
+   that no longer holds is named and left out, and so is a letter that stands for other words since the question moved
+   from the board into a file.
+
+**If a question changes** after you answered it, your answer is not sent. The card opens again, says what changed and
+shows what you had answered, with your words still in the box, to commit again. If the question was closed in the
+meantime, your answer shows under the list, to read and take back. When the CTO first moves the questions from the
+board into files of their own, look once more at what you had committed and not yet submitted. One you had submitted then stays "not recorded yet", but **Copy submitted answers again** leaves it out
+and says so.
+
+**Closed asks** are folded under the list, each with how it closed, your answer and its record, where the CTO keeps a
+file for each ask. A bullet only leaves the board: the panel then takes your submitted answer as recorded, and cannot tell
+whether the CTO wrote it down or withdrew the question. A question whose
+record the panel cannot read is listed too, with the reason, is counted apart, and cannot be answered until the CTO
+puts it right.
+
+**Where it is kept.** The questions are the CTO's files, `board/decisions/asks/CEO-<n>.md` (before that folder
+exists, the "Decisions waiting" bullets of `board/BOARD.md` that begin with an ID). Your committed answers are kept
+by VS Code in this workspace on this machine, not in the project: the panel writes no project file. VS Code keeps drafts
+with the view that holds them.
+
+## The page of a request
+
+A request is one thing you asked for, with its backlog number. Its page says what you asked, why, when it is done and
+its result, its lanes and who works on them, and the questions it raised: open ones first, each a link to its card on
+the CEO page, then the closed ones, folded. The list of lanes is headed **Who works on it now** only while something
+runs, else **Lanes and workers**, and **Who worked on it** once the request is done or dropped. A lane says its latest
+state line; where none can be tied to it, **state not read**.
+
+**Ways to it:** the request link on an ask's card; a card's number on the Board, where the project keeps request files
+(the sidebar's Backlog rows still open the Board, one click from there); and a sub-agent's page, which says
+**Works on request 12** for a worker, **Reviews work on request 12** for a reviewer, where the records tie it. A
+worker on the request's page opens its own page.
+
+**The tie.** A lane serves a request when its contract begins with `- Serves: 12`. A worker is tied to a lane when a
+state line of that lane names its id, before it names another lane; an id named on any lane is never tied to another. Else, while a sub-agent is at work, its
+title or the Board may put it on one lane: that is marked *inferred*, and a title that fits two lanes ties nothing.
+The request's page lists an inferred worker (at most three to a lane), never a reviewer. The lanes files read are
+those of the sub-agents' briefs, the briefs in flight and the newest ones not yet accepted, twelve at most, and the
+first 200 lanes of each. With transcripts off, or in a folder you have not trusted, a worker is shown by its id alone.
+
+The panel reads `board/decisions/requests/<n>.md` and writes nothing. A file that only has a slip (a missing part,
+`briefs: none`) still shows your words, with a note. A number with no file shows the backlog row's own words, and
+says so. A private request shows its number, its state and that its words are private; a file that cannot be opened
+shows its number and that its record cannot be read.
 
 ## compact-roleopt: the three steps
 
@@ -220,7 +298,7 @@ until you paste it. The panel never presses Enter.
 | `atrio.roadmapFile` | empty | The CTO's roadmap plan JSON, for the timeline. Empty: `board/roadmap/plan.json` when the project keeps one. |
 | `atrio.delivery` | ask | How text reaches a role window: ask, clipboard, terminal or claudePanel. |
 | `atrio.heavyWorkAt` | 55 | Your line on each gauge that runs the earlier (ATRIO 2.6) gauge, in percent; a 2.7 seat uses the gauge's own named lines instead. From here, start no high-volume task in that window. At or past the notice line, the notice mark carries it. `0` turns it off. |
-| `atrio.grillMe` | off | Add **Grill me first** to each decision: the role that asked questions you on it, one hard question at a time, before you answer. |
+| `atrio.grillMe` | off | Add **Grill me first** to each decision with no ID: the role that asked questions you on it, one hard question at a time, before you answer. |
 | `atrio.experimental.claudePanelLink` | off | Allow the Claude Code tab way (above). |
 | `atrio.experimental.modelSummaries` | off | Offer a two-sentence summary of an activity event by `claude -p` (no tools, no saved session, run outside the project folder), each after you confirm its cost cap. |
 | `atrio.modelSummaryBudgetUsd` | 0.25 | The cost cap of one summary. |

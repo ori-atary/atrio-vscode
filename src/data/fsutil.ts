@@ -101,3 +101,8 @@ export function str(v: unknown): string | undefined {
 export function num(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
+
+/** A path a view may open: relative, with no way out of the project. */
+export function inProject(file: string): boolean {
+  return !/^([\\/]|[A-Za-z]:)/.test(file) && !/(^|[\\/])\.\.([\\/]|$)/.test(file) && !file.includes('\0');
+}

@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { prepareText } from '../../src/actions/stepRules';
 import { readStateFile } from '../../src/data/board';
-import { mergeInFlight, stateCommit } from '../../src/data/git';
+import { clearGitAnswers, mergeInFlight, stateCommit } from '../../src/data/git';
 import { TAIL_BYTES, parseLines, readTranscriptView, resetEndScans } from '../../src/data/transcripts';
 import { cleanup, tmp } from '../helpers';
 
@@ -90,6 +90,8 @@ suite('the state file in git', () => {
       assert.strictEqual((await stateCommit(dir, 'board/state/tl.md')).commit, git('rev-parse', 'HEAD').trim());
       execFileSync('git', ['init', '-q', '--bare', remote]);
       git('remote', 'add', 'origin', remote);
+      // The config is in no stamp: a kept answer would stand for its 30 seconds.
+      clearGitAnswers();
       assert.strictEqual(await status(), 'no-upstream');
       git('checkout', '-q', '--detach');
       assert.strictEqual(await status(), 'detached');

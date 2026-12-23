@@ -12,10 +12,10 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as vscode from 'vscode';
-import { buildSnapshot } from './data/snapshot';
+import { buildSnapshot, readWindow } from './data/snapshot';
 import { machinePaths } from './data/gauge';
 import { subAgentTranscript } from './data/transcripts';
-import { Snapshot } from './data/types';
+import { RoleView, Snapshot } from './data/types';
 import { Settings, readSettings } from './settings';
 
 export interface ModelOptions {
@@ -39,6 +39,8 @@ export class PanelModel implements vscode.Disposable {
   private currentContent = '';
   private building: Promise<Snapshot> | undefined;
   private next: Promise<Snapshot> | undefined;
+  /** A step was pressed: the next build to start asks git anew, one already waiting to start included. */
+  private pressed = false;
   private timer: NodeJS.Timeout | undefined;
   private waitingSince: number | undefined;
   private poll: NodeJS.Timeout | undefined;
@@ -90,6 +92,11 @@ export class PanelModel implements vscode.Disposable {
     return subAgentTranscript(claudeDir, sessionId, name);
   }
 
+  /** A role's window as the records name it now, read on its own: it waits for no build. */
+  readWindow(seat: string): Promise<RoleView | undefined> {
+    return readWindow(this.opts.root, machinePaths({ claudeConfigDir: this.settings.claudeConfigDir, gaugeStateDir: this.settings.gaugeStateDir }), seat);
+  }
+
   /** A view reports that it became visible or hidden, so the poll can slow down while nobody looks. */
   setViewVisible(visible: boolean): void {
     this.visibleViews = Math.max(0, this.visibleViews + (visible ? 1 : -1));
@@ -119,9 +126,11 @@ export class PanelModel implements vscode.Disposable {
 
   /**
    * The snapshot of a build that starts after this call: one in hand may have read the records before the caller's
-   * question. Callers that arrive while one is in hand share the next.
+   * question. Callers that arrive while one is in hand share the next. 'step' is the reason of every reading a step's
+   * gate rests on.
    */
   refresh(reason = 'refresh'): Promise<Snapshot> {
+    this.pressed ||= reason === 'step';
     if (this.next) {
       return this.next;
     }
@@ -137,14 +146,16 @@ export class PanelModel implements vscode.Disposable {
   }
 
   private start(reason: string): Promise<Snapshot> {
-    const p: Promise<Snapshot> = this.build(reason).finally(() => {
+    const fresh = this.pressed;
+    this.pressed = false;
+    const p: Promise<Snapshot> = this.build(reason, fresh).finally(() => {
       this.building = undefined;
     });
     this.building = p;
     return p;
   }
 
-  private async build(reason: string): Promise<Snapshot> {
+  private async build(reason: string, fresh: boolean): Promise<Snapshot> {
     const started = Date.now();
     const s = this.settings;
     let snap: Snapshot;
@@ -152,6 +163,7 @@ export class PanelModel implements vscode.Disposable {
     try {
       snap = await buildSnapshot({
         outside,
+        fresh,
         root: this.opts.root,
         machine: machinePaths({ claudeConfigDir: s.claudeConfigDir, gaugeStateDir: s.gaugeStateDir }),
         trusted: vscode.workspace.isTrusted,

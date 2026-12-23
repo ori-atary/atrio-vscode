@@ -560,6 +560,19 @@ const NAMED_ELSEWHERE = 'Named in a brief or a state file: may come later, or be
  * board keeps no list, the headline counts those instead, as questions, and `noList` says why in words.
  */
 function needsCounts(d) {
+  if (d.desk) {
+    // The asks that have an ID, plus the listed questions that have none; the host's totals hold none of the former.
+    const listed = d.waitingTotal ?? (d.needs || []).filter((n) => n.listed).length;
+    const waiting = d.desk.open.filter(needsYou);
+    const broken = d.desk.open.filter((a) => a.state === 'unreadable').length;
+    const decisions = waiting.length + listed;
+    const other = (d.needsTotal ?? (d.needs || []).length) - listed;
+    const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
+    const blocking = waiting.filter((a) => a.blocks).length;
+    const headline = [decisions ? decisions + ' to answer' : null, blocking ? blocking + (blocking === 1 ? ' holds up work' : ' hold up work') : null,
+      broken ? broken + ' cannot be read' : null, d.desk.ready ? d.desk.ready + ' to submit' : null, !decisions && next ? countOf(next, 'next step') : null].filter(Boolean).join(' \u00b7 ');
+    return { decisions, listed, other, next, noList: null, word: 'ask', headline: headline || null };
+  }
   const decisions = d.waitingTotal ?? (d.needs || []).filter((n) => n.listed).length;
   const other = (d.needsTotal ?? (d.needs || []).length) - decisions;
   const next = d.ceoNextTotal ?? (d.ceoNext || []).length;
@@ -567,7 +580,7 @@ function needsCounts(d) {
     ? 'The board keeps no list of decisions waiting; ' + countOf(other, 'question') + (other === 1 ? ' is' : ' are') + ' named in a brief or a state file'
     : null;
   const first = noList ? countOf(other, 'question') : countOf(decisions, 'decision');
-  return { decisions, other, next, noList, headline: noList || decisions || next ? first + ' · ' + countOf(next, 'next step') : null };
+  return { decisions, listed: decisions, other, next, noList, word: 'decision', headline: noList || decisions || next ? first + ' · ' + countOf(next, 'next step') : null };
 }
 
 /**
@@ -693,7 +706,9 @@ function clearSentAnswers(d, ui, save) {
     if (!p) {
       continue;
     }
-    const went = (d.steps || []).some((r) => r.kind === 'message' && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent' && typeof r.text === 'string' && r.text.endsWith(': ' + p.text));
+    // A draft whose question is gone is kept: a later answer in the same words is not this one going.
+    const shown = (d.needs || []).some((n) => n.id === id);
+    const went = shown && (d.steps || []).some((r) => r.kind === 'message' && r.sentAt >= p.at - 1000 && r.outcome !== 'not sent' && typeof r.text === 'string' && r.text.endsWith(': ' + p.text));
     if (went) {
       delete ui.answers[id];
       if (ui.answering === id) {
@@ -924,4 +939,701 @@ function needCard(n, d, store, opts) {
       cited ? h('div', { class: 'note' }, 'It names brief ' + cited.briefId + ', \u201c' + cited.name + '\u201d, ', srcLink(cited.src)) : null,
       n.inferred ? h('div', { class: 'note' }, 'Read from the CTO\'s state file, not a recorded decision; it may be out of date.') : null,
       (sm.derived || []).length ? h('div', { class: 'note' }, 'Read from the record\'s own words, not from a labelled field: ' + sm.derived.filter((x) => x !== 'feature' || sm.feature).map((x) => PART_NAMES[x] || x).join(', ') + '.' + (derived('options') && (sm.options || []).length ? ' The options are read from the question\'s wording.' : '')) : null) : null);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The CEO's asks that have an ID: a card each, Commit, and one Submit for all of them. Both views draw them.
+//
+// What is typed and not committed is kept in the view's state, by project and ask: { words, choice: { label, print },
+// print, question, editing, was }. `print` and `question` are the ask's text as it was typed or picked under, and
+// `was` the time of the mark when Commit was pressed.
+
+const ASK_KINDS = { decision: 'Decision', input: 'Your input', action: 'Only you can do' };
+const CLOSED_AS = { answered: 'Answered', withdrawn: 'Withdrawn', overtaken: 'Overtaken by events' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function draftKey(d, id) {
+  return d.project.folder + '|' + d.project.prefix + '|' + id;
+}
+
+function draftOf(d, ui, id) {
+  ui.drafts = ui.drafts || {};
+  return ui.drafts[draftKey(d, id)];
+}
+
+const typed = (draft) => !!(draft && draft.words && draft.words.trim());
+
+function optionLabel(o) {
+  return o.letter ? o.letter + (o.words ? ': ' + o.words : '') : o.words;
+}
+
+/** An action's one option reads "Done", without its letter. */
+function choiceSaid(a, choice) {
+  return a && a.type === 'action' ? choice.replace(/^A: (?=Done$)/, '') : choice;
+}
+
+/** The place of an option among the card's, from the words a choice was kept in; -1 where none has them. */
+function optionAt(a, label) {
+  const at = a.options.findIndex((o) => optionLabel(o) === label || o.words === label);
+  return at >= 0 ? at : a.options.findIndex((o) => o.letter && String(label).split(':')[0] === o.letter);
+}
+
+/** "10:42", with the day where it is not today's. */
+function whenText(ms, now) {
+  const at = new Date(ms);
+  const same = !now || at.toDateString() === new Date(now).toDateString();
+  return (same ? '' : at.getDate() + ' ' + MONTHS[at.getMonth()] + ', ') + clock(ms);
+}
+
+/** "2026-12-19 12:00" -> "19 Dec 2026"; anything else as written. */
+function dayText(t) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(t || '');
+  return m && MONTHS[m[2] - 1] ? Number(m[3]) + ' ' + MONTHS[m[2] - 1] + ' ' + m[1] : t || '';
+}
+
+// Said to a screen reader. The region stands before anything is put in it and outlives the redraws, or nothing would
+// be announced.
+const liveRegion = h('div', { class: 'sr-only', 'aria-live': 'polite', role: 'status' });
+document.body.appendChild(liveRegion);
+function announce(text) {
+  liveRegion.textContent = text;
+}
+
+/**
+ * Whether an ask still waits for the CEO: nothing committed or submitted that stands. Every count of asks is this; one
+ * whose record cannot be read he cannot answer, so it is counted apart.
+ */
+function needsYou(a) {
+  return a.state !== 'unreadable' && (!a.mark || a.mark.state === 'held');
+}
+
+/** Whether the draft holds just what the mark does. */
+function draftIsMark(a, m, x) {
+  const label = x.choice && x.choice.print === a.print ? x.choice.label : '';
+  return x.print === a.print && label === (m.choice || '') && (typed(x) ? x.words : '') === (m.words || '');
+}
+
+/** The asks with a pick or words that are not committed, by ID. */
+function uncommitted(d, ui) {
+  return d.desk.open.filter((a) => {
+    const x = draftOf(d, ui, a.id);
+    const m = a.mark;
+    if (a.state === 'unreadable' || !x || !(typed(x) || x.choice)) {
+      return false;
+    }
+    return !(m && m.state !== 'held' && (x.choice ? x.choice.label : '') === (m.choice || '') && (typed(x) ? x.words.trim() : '') === (m.words || '').trim());
+  }).map((a) => a.id);
+}
+
+/** One with his earlier committed answer is in the message all the same, and is said to be. */
+function uncommittedText(d, ui) {
+  const carried = [];
+  const out = [];
+  for (const id of uncommitted(d, ui)) {
+    const a = d.desk.open.find((x) => x.id === id);
+    const m = a.mark;
+    if (m && m.state === 'committed' && !d.desk.noSubmit) {
+      const own = (m.words || '').replace(/\s+/g, ' ').trim();
+      const had = m.choice ? choiceSaid(a, m.choice) : '\u201c' + own + '\u201d';
+      carried.push(id + ': your new pick is not committed. The message carries your committed answer, ' + (had.length > 80 ? had.slice(0, 79) + '\u2026' : had) + '.');
+    } else {
+      out.push(id);
+    }
+  }
+  return carried.concat(out.length ? [countOf(out.length, 'answer') + ' picked but not committed: ' + out.join(', ')] : []).join(' ');
+}
+
+/** Those that need an answer first, in the list's order, then the committed, then the submitted. */
+function deskOrder(open) {
+  const rank = (a) => (a.state === 'unreadable' || needsYou(a) ? 0 : a.mark.state === 'submitted' ? 2 : 1);
+  return open.slice().sort((a, b) => rank(a) - rank(b));
+}
+
+/** A draft is dropped only once the host shows as committed just what it holds. */
+function clearCommittedDrafts(d, ui, save) {
+  for (const a of (d.desk && d.desk.open) || []) {
+    const draft = draftOf(d, ui, a.id);
+    const m = a.mark;
+    if (!draft || !m || m.state === 'held' || !draftIsMark(a, m, draft)) {
+      continue;
+    }
+    // A commit that landed has a time of its own; without one pressed, only a draft that is not being changed goes.
+    const landed = draft.was !== undefined;
+    if (landed ? m.at === draft.was : draft.editing) {
+      continue;
+    }
+    delete ui.drafts[draftKey(d, a.id)];
+    if (!landed) {
+      save();
+      continue;
+    }
+    if (ui.fold) {
+      delete ui.fold['ask:' + a.id];
+    }
+    // On to the next one that needs an answer, after this one in the list, else the first.
+    const waiting = d.desk.open.filter(needsYou);
+    const next = waiting.find((x) => d.desk.open.indexOf(x) > d.desk.open.indexOf(a)) || waiting[0];
+    // Not where he has gone on to something else in the meantime, one with no key of its own included.
+    const at = document.activeElement;
+    const away = !!at && at !== document.body && !(at.dataset.key || '').startsWith('desk:' + a.id + ':');
+    ui.deskNext = away ? null : { from: a.id, to: next ? next.id : null };
+    save();
+    announce(a.id + ': Committed. ' + (next ? next.id + ' is next.' : 'Nothing else needs your answer.'));
+  }
+}
+
+/** Focus stays where it was; where that button is gone, it moves to the next one of the same card. */
+function restoreFocus(app, keep) {
+  const all = [...app.querySelectorAll('[data-key]')];
+  let again = all.find((x) => x.dataset.key === keep.key);
+  const card = /^desk:([^:]+):/.exec(keep.key);
+  if (!again && card) {
+    again = all.find((x) => x.dataset.key.startsWith(card[0]) && !x.disabled);
+  }
+  if (again) {
+    again.focus({ preventScroll: true });
+    if (again.setSelectionRange) {
+      again.setSelectionRange(keep.a, keep.b);
+      again.scrollTop = keep.top;
+    }
+  }
+}
+
+/** After Commit: to the next ask that needs an answer. After Change or "Add your own words": into the words. */
+function focusDesk(app, ui, save, keep) {
+  const find = (key) => [...app.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key);
+  const next = ui.deskNext;
+  if (next) {
+    ui.deskNext = null;
+    save();
+    // Not where you have gone on to something else in the meantime.
+    const el = !keep || keep.key.startsWith('desk:' + next.from + ':')
+      ? next.to ? find('desk:' + next.to + ':line') || find('desk:' + next.to + ':card') : find('desk:submit') : null;
+    if (el) {
+      el.focus({ preventScroll: true });
+      if (el.scrollIntoView) {
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+  if (ui.deskGoto) {
+    const card = [...app.querySelectorAll('[data-ask]')].find((x) => x.dataset.ask === ui.deskGoto);
+    ui.deskGoto = null;
+    save();
+    if (card) {
+      if (card.scrollIntoView) {
+        card.scrollIntoView({ block: 'start' });
+      }
+      card.focus({ preventScroll: true });
+    }
+  }
+  if (!ui.deskFocus) {
+    return;
+  }
+  const id = ui.deskFocus;
+  ui.deskFocus = null;
+  save();
+  const ta = find('desk:' + id + ':words');
+  if (ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+}
+
+function deskSentence(d, c) {
+  const n = c.decisions;
+  const b = d.desk.open.filter((a) => needsYou(a) && a.blocks).length;
+  const broken = d.desk.open.filter((a) => a.state === 'unreadable').length;
+  const ready = d.desk.ready;
+  const first = !n ? 'Nothing needs your answer.' : countOf(n, 'ask') + (n === 1 ? ' needs' : ' need') + ' your answer' +
+    (!b ? '.' : n === 1 ? ', and it holds up work.' : ', ' + b + ' of them ' + (b === 1 ? 'holds' : 'hold') + ' up work.');
+  return first + (broken ? ' ' + countOf(broken, 'ask') + ' cannot be read; the CTO must repair ' + (broken === 1 ? 'its record.' : 'their records.') : '') + (ready ? ' ' + countOf(ready, 'answer') + (ready === 1 ? ' is' : ' are') + ' ready to submit.' : '');
+}
+
+/** Submit, and what was submitted and is not recorded yet. `stay` keeps it in sight while the page scrolls. */
+function deskBar(d, stay, ui) {
+  const desk = d.desk;
+  const why = desk.noSubmit || (desk.ready ? '' : desk.submitted ? 'Nothing new to submit.' : 'Commit an answer first.');
+  const again = desk.open.filter((a) => a.mark && a.mark.state === 'submitted' && !a.mark.held).length;
+  const submit = btn('Submit committed answers' + (desk.ready ? ' (' + desk.ready + ')' : ''), () => {
+    const ids = uncommitted(d, ui);
+    post(Object.assign({ type: 'submitAnswers' }, ids.length ? { uncommitted: ids } : {}));
+  }, 'primary', 'You see the whole message first. Nothing is sent: you copy it and paste it into the CTO\'s window.', !!why);
+  submit.setAttribute('data-key', 'desk:submit');
+  if (why) {
+    submit.setAttribute('aria-describedby', 'desk-why');
+  }
+  return h('div', { class: 'deskbar' + (stay ? ' stay' : '') },
+    submit,
+    why ? h('span', { class: 'small muted', id: 'desk-why' }, why) : null,
+    h('span', { class: 'small warn uncommitted' }, uncommittedText(d, ui)),
+    desk.submitted ? h('span', { class: 'small sent' }, desk.submitted + ' submitted, not recorded yet ',
+      again ? h('button', { class: 'link', 'data-key': 'desk:again', onclick: () => post({ type: 'copyAnswersAgain' }) }, 'Copy submitted answers again (' + again + ')') : null) : null);
+}
+
+/** What was answered, in a committed mark's own words, whole. */
+function hadAnswered(a, m) {
+  return h('div', { class: 'had wrap' },
+    h('span', { class: 'muted' }, 'What you had answered: '),
+    m.choice ? choiceSaid(a, m.choice) : null,
+    m.choice && m.words ? ' \u00b7 ' : null,
+    m.words ? h('span', { class: 'own' }, '\u201c' + m.words + '\u201d') : null);
+}
+
+function takeBackButton(d, store, a, m) {
+  return h('button', { class: 'btn mini', 'data-key': 'desk:' + m.id + ':back', 'aria-label': 'Take back your answer to ' + m.id, onclick: () => {
+    // The words go back into the box, so taking an answer back loses nothing typed.
+    if (a && !typed(draftOf(d, store.ui, m.id)) && m.words) {
+      // Words held back were typed under another text than the card's: it says so before they can be committed.
+      // One that cannot be read now has no text to type under: the words come back to it when it can.
+      store.ui.drafts[draftKey(d, m.id)] = { words: m.words, print: m.state === 'held' ? '' : a.print, question: m.question, editing: true };
+      store.save();
+    }
+    post({ type: 'takeBack', id: m.id });
+  } }, 'Take back');
+}
+
+function askHead(a) {
+  return h('div', { class: 'ask-head small' },
+    h('b', {}, a.id), a.rev >= 2 ? h('span', { class: 'muted' }, 'r' + a.rev) : null,
+    a.type ? h('span', { class: 'tag' }, ASK_KINDS[a.type] || a.type) : null,
+    a.blocks ? h('span', { class: 'tag blocks' }, 'Holds up work') : null);
+}
+
+/** One quiet line: what was given (waits, goes on), then the request, the records and where else it is asked. */
+function askRecords(a, said) {
+  const also = alsoInLine(a);
+  const items = [
+    said || null,
+    ...(a.links || []).map((l) => (l.request || l.boardKey
+      ? h('button', { class: 'link', 'data-key': 'desk:' + a.id + ':link:' + (l.request || l.boardKey), title: l.request ? 'Opens its page' : 'Opens it on the Board',
+        onclick: () => post(l.request ? { type: 'openTab', tab: 'request:' + l.request } : { type: 'openTab', tab: 'board', focus: l.boardKey }) }, l.label)
+      : l.label)),
+    srcLink(a.src, 'record'),
+    a.record ? srcLink({ file: a.record }, 'decision') : null,
+    also,
+  ].filter(Boolean);
+  return h('div', { class: 'small muted ask-rest' }, items.map((x, i) => [i ? ' \u00b7 ' : null, x]));
+}
+
+/**
+ * One committed or submitted answer on one line, with Change and Take back at its end. `bare`: the line above it (the
+ * sidebar's) already names the ask.
+ */
+function committedCard(a, d, store, bare) {
+  const m = a.mark;
+  const draft = draftOf(d, store.ui, a.id);
+  const sent = m.state === 'submitted';
+  const own = (m.words || '').replace(/\s+/g, ' ').trim();
+  const said = [m.choice ? choiceSaid(a, m.choice) : null, own ? '\u201c' + own + '\u201d' : null].filter(Boolean).join(' \u00b7 ');
+  const state = sent ? 'Submitted at ' + whenText(m.submittedAt || m.at, d.builtAt) + ', not recorded yet' : 'Committed';
+  const extra = typed(draft) && draft.words.trim() !== (m.words || '').trim();
+  const change = () => {
+    if (!extra) {
+      const at = m.choice ? optionAt(a, m.choice) : -1;
+      store.ui.drafts[draftKey(d, a.id)] = { words: m.words || '', choice: at >= 0 ? { label: optionLabel(a.options[at]), print: a.print } : undefined, print: a.print, question: a.question };
+    }
+    delete store.ui.drafts[draftKey(d, a.id)].was;
+    store.ui.drafts[draftKey(d, a.id)].editing = true;
+    store.ui.deskFocus = a.id;
+    store.save();
+    store.render();
+  };
+  return h('article', { class: 'card desk-card committed', tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + state },
+    h('div', { class: 'done-row' },
+      h('div', { class: 'done-line', title: [a.question, m.choice, m.words].filter(Boolean).join('\n') },
+        h('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713'),
+        bare ? null : [h('b', {}, a.id), ' \u00b7 '], state + (sent ? ' \u00b7 ' : ': '), said),
+      h('button', { class: 'btn mini', 'data-key': 'desk:' + a.id + ':change', 'aria-label': 'Change your answer to ' + a.id, onclick: change }, 'Change'),
+      takeBackButton(d, store, a, m)),
+    questionLine(d, store, a),
+    sent && m.held ? h('div', { class: 'small muted' }, m.held) : null,
+    extra ? h('div', { class: 'small warn' }, 'You also typed words here that are not committed. Change shows them.') : null);
+}
+
+/** The question on one line, whole when opened. */
+function questionLine(d, store, a) {
+  const key = draftKey(d, a.id);
+  const whole = !!(store.ui.whole && store.ui.whole[key]);
+  return h('button', { class: 'link q-line small' + (whole ? ' whole' : ''), 'data-key': 'desk:' + a.id + ':q', 'aria-expanded': String(whole), onclick: () => {
+    store.ui.whole = Object.assign({}, store.ui.whole, { [key]: !whole });
+    store.save();
+    store.render();
+  } }, a.question);
+}
+
+/** One ask as a card: open to answer, one line once committed, or said to be unreadable. */
+function deskCard(a, d, store, bare) {
+  const m = a.mark;
+  const ui = store.ui;
+  const draft = draftOf(d, ui, a.id);
+  const card = (cls, label, ...body) => h('article', { class: 'card desk-card' + cls, tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + label }, body);
+  if (a.state === 'unreadable') {
+    return card(' unreadable', 'its record cannot be read',
+      h('div', { class: 'ask-top' }, bare ? null : askHead(Object.assign({}, a, { type: '', rev: 1 })), a.question ? h('h3', {}, a.question) : null),
+      m ? [m.held ? h('div', { class: 'small warn' }, m.held) : null, hadAnswered(a, m)] : null,
+      typed(draft) ? h('div', { class: 'had' }, h('span', { class: 'muted' }, 'What you had typed:'), h('div', { class: 'wrap own' }, draft.words)) : null,
+      askRecords(a, h('span', {}, h('span', { class: 'warn' }, 'Its record cannot be read'), a.problem ? ': ' + a.problem : null)),
+      m || typed(draft) ? h('div', { class: 'btns' }, m ? takeBackButton(d, store, a, m) : null, typed(draft) ? discardButton(d, store, a.id) : null) : null);
+  }
+  if (m && m.state !== 'held' && !(draft && draft.editing)) {
+    return committedCard(a, d, store, bare);
+  }
+  const held = m && m.state === 'held';
+  const words = draft && draft.words !== undefined ? draft.words : held ? m.words || '' : '';
+  // A choice counts only for the text it was made on.
+  const picked = draft && draft.choice && draft.choice.print === a.print ? optionAt(a, draft.choice.label) : -1;
+  const edit = () => {
+    const key = draftKey(d, a.id);
+    const x = ui.drafts[key] || (ui.drafts[key] = {});
+    // With nothing in it yet, the draft is of the card shown now; after that it keeps the text it was made under.
+    if (!typed(x) && !x.choice) {
+      x.print = a.print;
+      x.question = a.question;
+    }
+    // Typed on after Commit: the card stays open when the committed answer arrives.
+    if (x.was !== undefined) {
+      delete x.was;
+      x.editing = true;
+    }
+    return x;
+  };
+  const changed = !!draft && draft.print !== a.print && (typed(draft) || !!draft.choice);
+  const input = a.type === 'input';
+  // Open at rest on the CEO page; the sidebar, which names the ask above the card, keeps it behind a button.
+  const boxed = !bare || input || !!words.trim() || !!(draft && draft.box);
+  // What is picked or written and not committed can be cleared; a committed answer being changed has its own way back.
+  const clearable = () => {
+    const x = draftOf(d, ui, a.id);
+    return !(m && !held) && !!x && (typed(x) || !!x.choice);
+  };
+  const clearAnswer = h('button', { class: 'link small', 'data-key': 'desk:' + a.id + ':clear', 'aria-label': 'Clear this answer to ' + a.id, onclick: () => {
+    delete ui.drafts[draftKey(d, a.id)];
+    store.save();
+    store.render();
+  } }, 'Clear this answer');
+  let ta = null;
+  const text = () => (ta ? ta.value : words);
+  const ready = () => picked >= 0 || !!text().trim();
+  const commit = h('button', { class: 'btn commit', 'data-key': 'desk:' + a.id + ':commit', 'aria-label': 'Commit your answer to ' + a.id, onclick: () => {
+    if (!ready()) {
+      return;
+    }
+    const x = edit();
+    x.words = text();
+    x.was = m ? m.at : 0;
+    store.save();
+    // The focus leaves the button: a second Enter must press nothing, whatever the host answers.
+    commit.closest('[data-ask]').focus({ preventScroll: true });
+    post(Object.assign({ type: 'commitAnswer', id: a.id, print: x.print }, picked >= 0 ? { choice: picked } : {}, text().trim() ? { words: text() } : {}));
+  } }, held ? 'Commit again' : 'Commit');
+  const rebind = h('button', { class: 'btn commit', 'data-key': 'desk:' + a.id + ':rebind', onclick: () => {
+    const x = ui.drafts[draftKey(d, a.id)];
+    x.print = a.print;
+    x.question = a.question;
+    delete x.was;
+    // A pick made on the old text is made again.
+    if (x.choice && x.choice.print !== a.print) {
+      delete x.choice;
+    }
+    store.save();
+    store.render();
+  } }, 'I have read the change: keep my words');
+  const boxLabel = input ? 'In your own words' : 'In your own words, if you like';
+  if (boxed) {
+    ta = h('textarea', { 'data-key': 'desk:' + a.id + ':words', rows: 2, 'aria-label': boxLabel + ' (' + a.id + ')', oninput: (e) => {
+      edit().words = e.target.value;
+      store.save();
+      commit.disabled = !ready();
+      clearAnswer.hidden = !clearable();
+      for (const el of document.querySelectorAll('.uncommitted')) {
+        el.textContent = uncommittedText(d, ui);
+      }
+    } });
+    ta.value = words;
+  }
+  commit.disabled = !ready();
+  clearAnswer.hidden = !clearable();
+  // An action's one row says Done: it needs no mark.
+  const action = a.type === 'action';
+  const pick = (o, i) => {
+    const x = edit();
+    x.words = text();
+    x.choice = picked === i ? undefined : { label: optionLabel(o), print: a.print };
+    store.save();
+    store.render();
+  };
+  const options = optionRows(a, picked, pick);
+  const marked = a.options.find((o) => o.recommended);
+  const reason = String(a.recommended || '').replace(/^\**[A-Z]\**(\s*[:.,;)]\s*|\s+-\s+|$)/, '');
+  // Advice that only says the recommended option again gives no reason, so no line says it.
+  const unended = (s) => s.toLowerCase().replace(/(?<![.,;:!?\s])[.,;:!?\s]+$/, '');
+  const advised = unended(reason.replace(/^\**\([A-Z]\)\**\s*[:.,;]?\s*/, ''));
+  const chosen = marked ? unended(marked.words) : '';
+  const again = !!marked && chosen.startsWith(advised) && /^($|[.!?]\s)/.test(chosen.slice(advised.length));
+  const row = h('div', { class: 'choices actions' },
+    boxed ? null : h('button', { class: 'link small add-words', 'data-key': 'desk:' + a.id + ':add', 'aria-label': 'Add your own words to ' + a.id, onclick: () => {
+      edit().box = true;
+      ui.deskFocus = a.id;
+      store.save();
+      store.render();
+    } }, 'Add your own words'),
+    changed ? rebind : commit,
+    clearAnswer,
+    m && !held ? h('button', { class: 'btn mini', 'data-key': 'desk:' + a.id + ':keep', onclick: () => {
+      delete ui.drafts[draftKey(d, a.id)];
+      store.save();
+      store.render();
+    } }, 'Keep it as it was') : null,
+    held ? takeBackButton(d, store, a, m) : null);
+  const g = d.glossary || [];
+  return card(held ? ' again' : '', a.question,
+    h('div', { class: 'ask-top' }, bare ? null : askHead(a), h('h3', {}, a.question)),
+    changed ? h('div', { class: 'small warn' }, 'The question changed while you were answering. What you typed is still here: read it again before you commit.',
+      draft.question && !a.private ? h('div', { class: 'muted wrap' }, 'When you began, it read: ' + draft.question) : null) : null,
+    a.problem ? h('div', { class: 'small muted' }, 'The record has a small fault: ' + a.problem) : null,
+    a.why ? h('div', { class: 'ask-why wrap' }, withLists(a.why, (x) => withTerms(x, g))) : null,
+    // Where the held answer already says what changed, it is not said twice.
+    a.rev >= 2 && a.changes && !(held && m.changes) ? h('div', { class: 'small muted wrap changes' }, 'What changed: ' + a.changes) : null,
+    held ? h('div', { class: 'again-why small' },
+      h('div', { class: 'wrap' }, h('span', { class: 'warn' }, m.held || 'The question changed since you answered.'), m.changes ? ' What changed: ' + m.changes : null),
+      hadAnswered(a, m)) : null,
+    moreParts(d, store, a),
+    a.forExactly ? [h('div', { class: 'small muted' }, 'What your yes covers'), h('pre', { class: 'exact mono' }, a.forExactly)] : null,
+    options,
+    ta ? h('label', { class: 'own-label small' }, boxLabel, ta) : null,
+    row,
+    m && !held ? h('div', { class: 'small muted' }, (m.state === 'submitted' ? 'Your submitted' : 'Your committed') + ' answer stands until you commit again.') : null,
+    reason && !again && !(action && /^(done\.?)?$/i.test(reason)) ? h('div', { class: 'small muted' }, (action ? '' : marked ? 'Why it is recommended: ' : 'Recommended: ') + (action ? reason.charAt(0).toUpperCase() + reason.slice(1) : reason)) : null,
+    a.waits ? h('div', { class: 'small waits' }, h('b', {}, 'Waits: '), a.waits) : null,
+    a.goesOn ? h('div', { class: 'small waits' }, h('b', {}, 'Goes on: '), a.goesOn) : null,
+    askRecords(a));
+}
+
+// A full stop after one of these ends no sentence.
+const SHORT_FORM = /(^|[\s("'\u201c\u2018])(St|Dr|Mr|Mrs|Ms|Prof|Inc|Ltd|Co|Corp|[Vv]s|[Ee]tc|[Aa]pprox|[Cc]a|[Ee]\.g|[Ii]\.e|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)$/;
+
+/**
+ * An option's words up to the first full stop that ends a sentence, and the rest, which says what it means. No full
+ * stop is lost.
+ */
+function optionSaid(a, o) {
+  const words = o.words || '';
+  let end = -1;
+  for (const m of words.matchAll(/\.(?=\s+["'\u201c\u2018\p{Lu}\p{N}])/gu)) {
+    const before = words.slice(0, m.index);
+    // Nor does one after a day's number ("24. December"), after another stop, or "No." before a number.
+    if (!/[^.\s]$/.test(before) || /(^|[\s(])\d{1,2}$/.test(before) || SHORT_FORM.test(before) || (/(^|\s)No$/.test(before) && /^\.\s+\d/.test(words.slice(m.index)))) {
+      continue;
+    }
+    end = m.index + 1;
+    break;
+  }
+  const head = end < 0 ? words : words.slice(0, end);
+  return { head: choiceSaid(a, o.letter ? o.letter + (head ? ': ' + head : '') : head), rest: end < 0 ? '' : words.slice(end).trim() };
+}
+
+/**
+ * The options as one radio group, each the whole of a row he picks; side by side where they are short and none says
+ * more. The arrows move, space picks, and a second press clears.
+ */
+function optionRows(a, picked, pick) {
+  if (!a.options.length) {
+    return null;
+  }
+  const said = a.options.map((o) => optionSaid(a, o));
+  const rows = said.some((x) => x.rest || x.head.length > 40);
+  const move = (e) => {
+    const by = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (!by) {
+      return;
+    }
+    e.preventDefault();
+    const all = [...e.currentTarget.parentNode.children];
+    const next = all[(all.indexOf(e.currentTarget) + by + all.length) % all.length];
+    for (const x of all) {
+      x.tabIndex = x === next ? 0 : -1;
+    }
+    next.focus();
+  };
+  return h('div', { class: 'options' + (rows ? ' rows' : ''), role: 'radiogroup', 'aria-label': 'Your answer to ' + a.id },
+    a.options.map((o, i) => h('button', { class: 'btn choice', role: 'radio', 'aria-checked': String(picked === i), tabindex: i === Math.max(picked, 0) ? '0' : '-1',
+      'data-key': 'desk:' + a.id + ':o' + i, onclick: () => pick(o, i), onkeydown: move },
+    h('span', { class: 'dot', 'aria-hidden': 'true' }),
+    h('span', { class: 'choice-text' },
+      h('b', {}, said[i].head),
+      o.recommended && a.type !== 'action' ? [' ', h('span', { class: 'rec' }, 'Recommended')] : null,
+      said[i].rest ? h('span', { class: 'means' }, said[i].rest) : null))));
+}
+
+/** The parts with other names, each under its own; a long one folded, its name the button and its first line in sight. */
+function moreParts(d, store, a) {
+  return (a.more || []).map((part, i) => {
+    const name = part.name || 'More';
+    const long = part.text.length > 240 || part.text.trim().split('\n').length > 3;
+    if (!long) {
+      return [h('div', { class: 'small muted' }, name), h('pre', { class: 'exact' }, part.text)];
+    }
+    const key = draftKey(d, a.id) + '|' + i;
+    const open = !!(store.ui.more && store.ui.more[key]);
+    return [h('div', { class: 'small more-head' },
+      h('button', { class: 'link', 'data-key': 'desk:' + a.id + ':part' + i, 'aria-expanded': String(open), onclick: () => {
+        store.ui.more = Object.assign({}, store.ui.more, { [key]: !open });
+        store.save();
+        store.render();
+      } }, (open ? '\u25be ' : '\u25b8 ') + name),
+      open ? null : h('span', { class: 'muted ellipsis first-line' }, part.text.trim().split('\n')[0])),
+    open ? h('pre', { class: 'exact' }, part.text) : null];
+  });
+}
+
+function discardButton(d, store, id) {
+  return h('button', { class: 'btn mini', 'data-key': 'desk:' + id + ':drop', onclick: () => {
+    delete store.ui.drafts[draftKey(d, id)];
+    store.save();
+    store.render();
+  } }, 'Discard these words');
+}
+
+/** His committed or submitted answers whose ask is closed or gone, as the host keeps them. */
+function markStrays(d, store) {
+  return d.desk.strays.map((m) => h('article', { class: 'card desk-card again small', 'data-stray': m.id },
+    h('div', {}, h('b', {}, m.id), ' \u00b7 ', m.question),
+    h('div', { class: 'wrap' }, h('span', { class: 'warn' }, m.held || 'This question is no longer open.'), m.changes ? ' What changed: ' + m.changes : null),
+    h('div', { class: 'stray-end' }, hadAnswered(null, m), takeBackButton(d, store, null, m))));
+}
+
+/** What was picked or typed in this view for a question that is no longer open: read and discarded here. */
+function draftStrays(d, store) {
+  const prefix = draftKey(d, '');
+  return Object.entries(store.ui.drafts || {}).flatMap(([key, draft]) => {
+    const id = key.slice(prefix.length);
+    const mark = d.desk.strays.find((m) => m.id === id);
+    if (!key.startsWith(prefix) || !(typed(draft) || draft.choice) || d.desk.open.some((a) => a.id === id) || (mark && (mark.words || '') === (draft.words || ''))) {
+      return [];
+    }
+    return [h('article', { class: 'card desk-card again', 'data-stray': mark ? undefined : id, 'data-draft': id },
+      h('div', { class: 'warn' }, id + ' is no longer open. You did not commit this:'),
+      // Its ask is gone from the list, so nothing says it was not private: only the letter, where it has one.
+      draft.choice ? h('div', {}, /^[A-Z]: /.test(draft.choice.label) ? draft.choice.label[0] : draft.choice.label) : null,
+      typed(draft) ? h('div', { class: 'wrap own' }, draft.words) : null,
+      h('div', { class: 'btns' }, discardButton(d, store, id)))];
+  });
+}
+
+function closedList(desk) {
+  const more = desk.closedTotal - desk.closed.length;
+  return h('div', {},
+    h('ul', { class: 'plain closed-asks' }, desk.closed.map((a) => h('li', { class: 'wrap', 'data-closed': a.id },
+      h('b', {}, a.id), ' ', a.question,
+      h('div', { class: 'small muted' }, (CLOSED_AS[a.state] || 'Closed') + (a.closed ? ' on ' + dayText(a.closed) : '')),
+      a.answer ? h('div', { class: 'small wrap' }, a.answer) : null,
+      a.problem ? h('div', { class: 'small warn' }, a.problem) : null,
+      askRecords(a)))),
+    more > 0 ? h('p', { class: 'note' }, 'The newest ' + desk.closed.length + ' of ' + desk.closedTotal + ' are shown here; the older ones stay in their records.') : null);
+}
+
+const PANEL_MARK = { committed: ['\u2713', 'committed'], submitted: ['copied', 'submitted'], held: ['\u26a0', 'not sent: look again'], unreadable: ['\u26a0', 'cannot be read'] };
+
+/**
+ * What stays in sight beside the asks: the count, every open ask, the message as it grows, and Submit. Narrower than
+ * two columns it is a bar with the count and the button, the message folded under it.
+ */
+function deskPanel(d, store) {
+  const desk = d.desk;
+  const ui = store.ui;
+  // Those still his to commit: what is submitted, and what cannot be read, count apart.
+  const mine = desk.open.filter((a) => a.state !== 'unreadable' && !(a.mark && a.mark.state === 'submitted'));
+  const done = mine.filter((a) => a.mark && a.mark.state === 'committed').length;
+  const list = h('ul', { class: 'plain panel-asks' }, desk.open.map((a) => {
+    const state = a.state === 'unreadable' ? 'unreadable' : a.mark ? a.mark.state : '';
+    const mark = PANEL_MARK[state];
+    const text = a.short || (a.question ? headline(a.question) : 'Its record cannot be read');
+    return h('li', {}, h('button', { class: 'panel-ask ' + state, 'data-key': 'panel:' + a.id, title: a.question, 'aria-label': a.id + ': ' + text + (mark ? ', ' + mark[1] : ''), onclick: () => {
+      ui.deskGoto = a.id;
+      // A card of one line shows its question whole.
+      ui.whole = Object.assign({}, ui.whole, { [draftKey(d, a.id)]: true });
+      store.save();
+      store.render();
+    } },
+    h('span', { class: 'panel-mark', 'aria-hidden': 'true' }, mark ? mark[0] : ''),
+    h('b', {}, a.id),
+    h('span', { class: 'ellipsis' }, text)));
+  }));
+  const shown = !!ui.showMessage;
+  const message = h('textarea', { class: 'mono', 'data-key': 'desk:message', readonly: true, rows: 4, 'aria-label': 'The message, exactly as Submit would copy it', placeholder: 'Nothing is committed yet.' });
+  message.value = desk.message || '';
+  return h('aside', { class: 'deskpanel' + (shown ? ' message-open' : ''), 'aria-label': 'Your answers so far' },
+    h('div', { class: 'panel-count' }, h('span', { class: 'big' }, String(done)), ' of ' + mine.length + ' committed'),
+    // Right under the count, so that it is in sight at every height; the list and the message share what is left.
+    deskBar(d, false, ui),
+    list,
+    h('button', { class: 'link small panel-toggle', 'data-key': 'desk:showmessage', 'aria-expanded': String(shown), onclick: () => {
+      ui.showMessage = !shown;
+      store.save();
+      store.render();
+    } }, shown ? 'Hide the message' : 'Show the message'),
+    h('div', { class: 'panel-message' + (shown ? ' open' : '') },
+      h('div', { class: 'small muted' }, 'The message. Nothing is sent from here: you copy it and paste it into the CTO\'s window.'),
+      message));
+}
+
+/** The head of the CEO page: the sentence; then the asks, the strays and the closed ones, with the panel beside them. */
+function deskPage(page, d, c, store, folded) {
+  const desk = d.desk;
+  page.classList.add('desk');
+  page.appendChild(h('p', { class: 'lead' }, deskSentence(d, c)));
+  const main = h('div', { class: 'desk-main' }, deskOrder(desk.open).map((a) => deskCard(a, d, store)), markStrays(d, store), draftStrays(d, store),
+    desk.closedTotal ? folded('closed', 'Closed asks (' + desk.closedTotal + ')', closedList(desk)) : null);
+  page.appendChild(h('div', { class: 'desk-cols' }, deskPanel(d, store), main));
+}
+
+/** The first few asks, and the one that is open, wherever the order has moved it. */
+function deskShown(d, ui, top) {
+  // One with a pick or words not committed stays in the view that holds them.
+  const mine = uncommitted(d, ui);
+  return deskOrder(d.desk.open).filter((a, i) => i < top || !!(ui.fold && ui.fold['ask:' + a.id]) || mine.includes(a.id) || (a.state === 'unreadable' && typed(draftOf(d, ui, a.id))));
+}
+
+/** The sidebar's short form: a line per ask, one open at a time with the same card inside, then Submit. */
+function deskSidebar(into, d, shown, accordion, store) {
+  const desk = d.desk;
+  const ui = store.ui;
+  const words = { committed: 'committed', submitted: 'submitted', held: 'look again' };
+  for (const a of shown) {
+    const key = 'ask:' + a.id;
+    const open = !!(ui.fold && ui.fold[key]);
+    const state = a.mark ? a.mark.state : '';
+    const line = h('button', { class: 'xfold ask-line', 'data-key': 'desk:' + a.id + ':line', 'aria-expanded': String(open), title: a.question || 'Its record cannot be read',
+      onclick: () => (open ? setFold([key], false, store) : openOnly(key, accordion, store)) },
+    h('span', { class: 'chev' }, open ? '\u25be' : '\u25b8'),
+    state === 'committed' || state === 'submitted' ? h('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713') : null,
+    h('b', {}, a.id),
+    open ? [a.rev >= 2 ? h('span', { class: 'muted' }, 'r' + a.rev) : null,
+      a.state !== 'unreadable' ? h('span', { class: 'tag' }, ASK_KINDS[a.type] || a.type) : null]
+      : h('span', { class: 'grow ellipsis' }, a.question || 'Its record cannot be read'),
+    state ? h('span', { class: state === 'held' ? 'warn' : 'muted' }, words[state]) : null,
+    a.blocks ? h('span', { class: 'tag blocks' }, 'holds up work') : null);
+    into.appendChild(h('div', { class: 'desk-item' }, line, open ? deskCard(a, d, store, true) : null));
+  }
+  const rest = desk.open.filter((a) => !shown.includes(a));
+  if (rest.length) {
+    const blocking = rest.filter((a) => needsYou(a) && a.blocks).length;
+    const done = rest.filter((a) => a.mark && a.mark.state === 'committed').length;
+    const again = rest.filter((a) => a.mark && a.mark.state === 'held').length;
+    const of = [blocking ? blocking + (blocking === 1 ? ' holds up work' : ' hold up work') : null,
+      done ? countOf(done, 'committed answer') : null,
+      again ? countOf(again, 'answer') + ' to look at again' : null].filter(Boolean).join(', ');
+    into.appendChild(h('button', { class: 'link small', 'data-key': 'desk:more', onclick: () => post({ type: 'openTab', tab: 'ceo' }) },
+      'and ' + rest.length + ' more on the CEO page' + (of ? ': ' + of : '')));
+  }
+  append(into, [draftStrays(d, store)]);
+  const strays = desk.strays.length;
+  if (strays) {
+    into.appendChild(h('button', { class: 'link small warn', 'data-key': 'desk:strays', onclick: () => post({ type: 'openTab', tab: 'ceo' }) },
+      countOf(strays, 'answer') + ' to a question no longer open: see the CEO page'));
+  }
+  if (desk.open.length || desk.ready || desk.submitted) {
+    into.appendChild(deskBar(d, false, ui));
+  }
 }

@@ -5,7 +5,7 @@
 
 import { safeBranch } from './project';
 import * as path from 'path';
-import { git } from './git';
+import { branchStamp, clearGitAnswers, git, kept, shallowMark } from './git';
 import { frontmatter } from './markdown';
 import { readText } from './fsutil';
 import { ActivityEvent, EventKind, NodeId } from './types';
@@ -57,7 +57,8 @@ export function parseLog(out: string): Commit[] {
 
 const ROLE_FILE: Record<string, NodeId> = { cto: 'cto', architect: 'architect', tl: 'tl' };
 
-export async function classify(root: string, c: Commit): Promise<Omit<ActivityEvent, 'id'> | undefined> {
+/** `asked`: git has already been asked about the reports of this reading, so it is not asked again for one commit. */
+export async function classify(root: string, c: Commit, asked = false): Promise<Omit<ActivityEvent, 'id'> | undefined> {
   const base = { at: c.at, what: c.subject, commit: c.sha.slice(0, 8), files: c.files.map((f) => f.file) };
   const ev = (kind: EventKind, from: NodeId, to: NodeId, extra: Partial<ActivityEvent> = {}) => ({ ...base, kind, from, to, ...extra });
   if (c.parents > 1) {
@@ -78,6 +79,7 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
     const to: NodeId = !asker ? 'cto' : /CEO/i.test(asker[1]) ? 'ceo' : /CTO/i.test(asker[1]) ? 'cto' : 'tl';
     return ev('Consult', 'architect', to);
   }
+  // Only the files directly in decisions/: an ask's file, in decisions/asks/, is no decision.
   if (added(/^board\/decisions\/[^/]+\.md$/)) {
     return ev('Decision', 'ceo', 'cto');
   }
@@ -87,10 +89,10 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
   if (touched(/^board\/briefs\/[^/]+\.md$/) && /^accept/i.test(c.subject)) {
     return ev('Accepted', 'cto', 'ceo');
   }
-  const lanes = touched(/^board\/briefs\/[^/]+\/lanes\.md$/);
+  const lanes = touched(LANES);
   if (lanes) {
     // The TL's report to the CTO is the lane file's last part (STANDARD §4 step 7), not a plan for the workers.
-    return (await isReport(root, c, lanes.file)) ? ev('Report', 'tl', 'cto') : ev('Plan', 'tl', 'workers');
+    return (await isReport(root, c, lanes.file, asked)) ? ev('Report', 'tl', 'cto') : ev('Plan', 'tl', 'workers');
   }
   if (touched(/^board\/briefs\/[^/]+\.md$/)) {
     return ev('Brief update', 'cto', 'tl');
@@ -113,22 +115,99 @@ export async function classify(root: string, c: Commit): Promise<Omit<ActivityEv
   return undefined;
 }
 
-/** A commit that writes the lane file's "Report" section, or says in its subject that it is the report. */
-async function isReport(root: string, c: Commit, file: string): Promise<boolean> {
-  if (/^report\b/i.test(c.subject)) {
-    return true;
+const LANES = /^board\/briefs\/[^/]+\/lanes\.md$/;
+const SAYS_REPORT = /^report\b/i;
+const WRITES_REPORT = /^\+#{1,3}\s+Report\b/im;
+const reportKey = (root: string, sha: string, file: string) => [root, sha, file].join('\0');
+// Whether a commit wrote the report into a lanes file. A commit never changes, so its answer is kept.
+const reports = new Map<string, boolean>();
+const MAX_REPORTS = 2000;
+/** How many commits one git start is asked about: far below what a command line holds. */
+const PER_SHOW = 100;
+/** How many more starts one reading spends on batches that git refused: one odd commit in a hundred takes 14. */
+const MORE_SHOWS = 30;
+const HASH = /^[0-9a-f]{40,64}$/;
+
+/**
+ * Asks git, once for all of them, what the commits not yet known wrote into their lanes files. False when an answer
+ * did not come.
+ */
+async function learnReports(root: string, commits: Commit[]): Promise<boolean> {
+  const need = commits.flatMap((c) => {
+    const file = c.parents > 1 || SAYS_REPORT.test(c.subject) ? undefined : c.files.find((f) => f.status !== 'D' && LANES.test(f.file))?.file;
+    // What is not a hash is no commit to ask about.
+    return file && HASH.test(c.sha) && !reports.has(reportKey(root, c.sha, file)) ? [{ sha: c.sha, file }] : [];
+  });
+  let whole = true;
+  const more = { left: MORE_SHOWS };
+  for (let i = 0; i < need.length; i += PER_SHOW) {
+    whole = (await askReports(root, need.slice(i, i + PER_SHOW), more)) && whole;
   }
-  const r = await git(root, ['show', '--format=', '--unified=0', '--no-color', c.sha, '--', file], 5000);
-  return r.ok && /^\+#{1,3}\s+Report\b/im.test(r.stdout);
+  return whole;
 }
 
-// The poll rebuilds the snapshot every few seconds while a view is open; the history only changes when the branch
-// moves, so its reading is kept per branch tip and redone at most every two minutes otherwise (the window slides).
+/**
+ * A batch that git refuses, or whose output passes the cap, is asked again in halves, so that one odd commit costs only
+ * itself. A git that is late, missing or crashed would be so for each half too: that waits for the next reading.
+ */
+async function askReports(root: string, batch: { sha: string; file: string }[], more: { left: number }): Promise<boolean> {
+  const r = await git(
+    root,
+    ['--literal-pathspecs', 'show', '--format=%x1e%H', '--unified=0', '--no-color', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/',
+      '--end-of-options', ...batch.map((x) => x.sha), '--', ...new Set(batch.map((x) => x.file))],
+    30_000,
+  );
+  if (!r.ok) {
+    if (batch.length === 1 || !(r.code === 128 || r.over) || more.left < 2) {
+      return false;
+    }
+    more.left -= 2;
+    const half = Math.ceil(batch.length / 2);
+    const first = await askReports(root, batch.slice(0, half), more);
+    return (await askReports(root, batch.slice(half), more)) && first;
+  }
+  let whole = true;
+  const shown = r.stdout.split(/^\x1e([0-9a-f]{40,64})$/m);
+  for (const { sha, file } of batch) {
+    const at = shown.indexOf(sha);
+    if (at < 0) {
+      whole = false;
+      continue;
+    }
+    // One commit may touch several lanes files, and only its own file's parts count: a file that changes its kind
+    // (a symlink that becomes a file) has two.
+    const own = shown[at + 1].split(/^diff --git /m).filter((part) => part.startsWith(`a/${file} b/${file}\n`));
+    if (reports.size >= MAX_REPORTS) {
+      reports.delete(reports.keys().next().value as string);
+    }
+    reports.set(reportKey(root, sha, file), own.some((part) => WRITES_REPORT.test(part)));
+  }
+  return whole;
+}
+
+/** A commit that writes the lane file's "Report" section, or says in its subject that it is the report. */
+async function isReport(root: string, c: Commit, file: string, asked: boolean): Promise<boolean> {
+  if (SAYS_REPORT.test(c.subject)) {
+    return true;
+  }
+  if (!asked && !reports.has(reportKey(root, c.sha, file))) {
+    await learnReports(root, [c]);
+  }
+  return reports.get(reportKey(root, c.sha, file)) ?? false;
+}
+
+// The poll rebuilds the snapshot every few seconds while a view is open. The events are kept per branch tip and made
+// again every two minutes (the window slides, and a record's file may be edited); the log is read once per tip, since
+// with the tip unmoved a later window only holds fewer of the same commits.
 const CACHE_MS = 120_000;
 const cache = new Map<string, { at: number; result: { events: ActivityEvent[]; note?: string } }>();
+const logs = new Map<string, { at: number; commits: Commit[] }>();
 
 export function clearActivityCache(): void {
   cache.clear();
+  logs.clear();
+  reports.clear();
+  clearGitAnswers();
 }
 
 export async function readActivity(root: string, opts: ActivityOptions): Promise<{ events: ActivityEvent[]; note?: string }> {
@@ -136,7 +215,10 @@ export async function readActivity(root: string, opts: ActivityOptions): Promise
   if (!safeBranch(opts.branch)) {
     return { events: [], note: 'The integration branch name is not a plain branch name, so its history is not read.' };
   }
-  const head = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${opts.branch}^{commit}`]);
+  const head = await kept(`tip\0${root}\0${opts.branch}`, await branchStamp(root, opts.branch), async () => {
+    const r = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${opts.branch}^{commit}`]);
+    return { ok: r.ok, value: r };
+  });
   if (!head.ok) {
     const inside = await git(root, ['rev-parse', '--is-inside-work-tree']);
     return {
@@ -151,15 +233,26 @@ export async function readActivity(root: string, opts: ActivityOptions): Promise
   if (hit && opts.now - hit.at >= 0 && opts.now - hit.at < CACHE_MS) {
     return hit.result;
   }
-  const result = await readHistory(root, opts, since);
+  const { whole, ...result } = await readHistory(root, opts, since, head.stdout.trim(), key);
   if (cache.size > 16) {
     cache.clear();
   }
-  cache.set(key, { at: opts.now, result });
+  // What a time-out left out is asked for again next time.
+  if (whole) {
+    cache.set(key, { at: opts.now, result });
+  }
   return result;
 }
 
-async function readHistory(root: string, opts: ActivityOptions, since: string): Promise<{ events: ActivityEvent[]; note?: string }> {
+/** The window's commits, oldest first: read from git, or what was read for this tip less what has left the window. */
+async function readLog(root: string, opts: ActivityOptions, since: string, tip: string, read: string): Promise<Commit[] | { error: string }> {
+  const key = [read, await shallowMark(root)].join('\0');
+  const had = logs.get(key);
+  if (had && opts.now >= had.at) {
+    // git counts whole seconds.
+    const from = Math.floor(Date.parse(since) / 1000) * 1000;
+    return had.commits.filter((c) => c.at >= from);
+  }
   const r = await git(root, [
     'log',
     `--since=${since}`,
@@ -168,17 +261,31 @@ async function readHistory(root: string, opts: ActivityOptions, since: string): 
     '--name-status',
     '--format=%x1e%H%x1f%ct%x1f%s%x1f%P',
     '--end-of-options',
-    opts.branch,
+    // The tip the answer is kept under, not the branch: a commit may land in between.
+    tip,
     '--',
   ]);
   if (!r.ok) {
-    return { events: [], note: `The history of ${opts.branch} could not be read (${r.error ?? 'git failed'}).` };
+    return { error: r.error ?? 'git failed' };
   }
   // git lists newest first; turned round, a stable sort keeps git's order for commits made in the same second.
   const commits = parseLog(r.stdout).reverse().sort((a, b) => a.at - b.at);
+  if (logs.size > 16) {
+    logs.clear();
+  }
+  logs.set(key, { at: opts.now, commits });
+  return commits;
+}
+
+async function readHistory(root: string, opts: ActivityOptions, since: string, tip: string, read: string): Promise<{ events: ActivityEvent[]; note?: string; whole: boolean }> {
+  const commits = await readLog(root, opts, since, tip, read);
+  if (!Array.isArray(commits)) {
+    return { events: [], note: `The history of ${opts.branch} could not be read (${commits.error}).`, whole: false };
+  }
+  const whole = await learnReports(root, commits);
   const events: ActivityEvent[] = [];
   for (const c of commits) {
-    const e = await classify(root, c);
+    const e = await classify(root, c, true);
     if (e) {
       events.push({ id: `e${events.length + 1}`, ...e });
     }
@@ -186,5 +293,5 @@ async function readHistory(root: string, opts: ActivityOptions, since: string): 
   const note = events.length
     ? undefined
     : `No board record changed on ${opts.branch} in the last ${opts.hours} hours.`;
-  return { events, note };
+  return { events, note, whole };
 }
