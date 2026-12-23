@@ -203,21 +203,21 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
     await fresh(handOver);
     git('remote', 'remove', 'origin');
     try {
-      const sidebar = async () => {
+      const ctoPage = async () => {
         await api.refresh();
         await sleep();
         const data = view.webview.posted.filter((m) => (m as { type: string }).type === 'data').pop();
         const posted: unknown[] = [];
         const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', { runScripts: 'outside-only' });
         const w = dom.window as unknown as Record<string, unknown> & { eval(s: string): unknown };
-        w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => ({ open: { 'btns:cto': true } }), setState: () => undefined });
-        w.eval(media('common.js') + '\n' + media('sidebar.js'));
-        dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: JSON.parse(JSON.stringify(data)) }));
+        w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined, setState: () => undefined });
+        w.eval(media('common.js') + '\n' + media('main.js'));
+        dom.window.dispatchEvent(new dom.window.MessageEvent('message', { data: { ...JSON.parse(JSON.stringify(data)), tab: 'role:cto' } }));
         posted.length = 0;
         const set = dom.window.document.querySelector('.compact-set[aria-label="compact-roleopt for the CTO"]') as HTMLElement;
         return { set, posted, ticks: [...set.querySelectorAll('.cstep')].map((li) => li.querySelector('.tick')?.textContent === '\u2713') };
       };
-      let s = await sidebar();
+      let s = await ctoPage();
       assert.deepStrictEqual(s.ticks, [true, false, false]);
       assert.match(s.set.textContent ?? '', /no remote to push to/);
       const link = s.set.querySelector('.cstep-confirm') as HTMLElement;
@@ -227,12 +227,12 @@ suite('compact-roleopt: the lock is read again before anything goes', function (
       host.buttonAnswers = ['Yes, confirm it'];
       view.webview.send(s.posted[0]);
       await until(() => !!(ctx.workspaceState.get('atrio.confirmedPush') as Record<string, unknown> | undefined)?.cto);
-      s = await sidebar();
+      s = await ctoPage();
       assert.deepStrictEqual(s.ticks, [true, true, false]);
       assert.match(s.set.textContent ?? '', /the push is confirmed by you/);
       fs.appendFileSync(state(), '\nlater\n');
       git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'later', 'board/state/cto.md');
-      assert.deepStrictEqual((await sidebar()).ticks, [true, false, false]);
+      assert.deepStrictEqual((await ctoPage()).ticks, [true, false, false]);
     } finally {
       git('remote', 'add', 'origin', remote);
     }

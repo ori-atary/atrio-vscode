@@ -51,6 +51,18 @@ suite('compact-roleopt: the steps from the records', () => {
     assert.ok(!isPrepareNotice('The CTO says: ' + prepareText(60)));
   });
 
+  test('an open step that warns says so in a field of its own', () => {
+    const unseen = stepStates(plain({ transcript: undefined, gauge: handed(3) }), { transcript: 'off', confirmed: { sessionId: SID, at: ago(10), cycle: 0 } as never }, now);
+    assert.match(unseen.steps[1].warn ?? unseen.steps[2].warn ?? '', /cannot see/);
+    const aged = stepStates(plain({ gauge: handed(600), transcript: transcript({ notice: { at: ago(700), answeredAt: ago(699) } }) }), read, now);
+    assert.match(aged.steps[2].warn ?? '', /Save again/);
+    assert.strictEqual(stepStates(plain(), read, now).steps.some((x) => x.warn), false);
+    for (const outcome of ['waiting', 'not recorded'] as const) {
+      const sentSave = stepStates(plain({ transcript: transcript({ notice: { at: ago(50), answeredAt: ago(49) } }) }), { ...read, sent: [sent('save', 5, { outcome })] }, now);
+      assert.match(sentSave.steps[1].warn ?? '', /at \d\d:\d\d/, outcome);
+    }
+  });
+
   test('nothing on record: step 1 open, 2 and 3 locked with why', () => {
     const s = stepStates(plain(), read, now);
     assert.deepStrictEqual(s.steps.map((x) => x.state), ['open', 'locked', 'locked']);

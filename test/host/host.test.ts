@@ -44,6 +44,7 @@ suite('host: activation, views and the reset buttons', () => {
     machine = makeMachine({ now: Date.now() });
     host.workspaceFolders = [{ uri: Uri.file(workspace), name: 'sample', index: 0 }];
     host.config = { 'atrio.claudeConfigDir': machine, 'atrio.activityHours': 48 };
+    host.panels = [];
     ctx = context(EXT);
     api = await ext.activate(ctx as never);
   });

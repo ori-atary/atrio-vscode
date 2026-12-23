@@ -2,7 +2,7 @@
 
 **See where your ATRIO organisation stands, and what needs you, without leaving VS Code.**
 
-Experimental, version 0.6.0. Not on the Marketplace: [install the `.vsix` by hand](#install).
+Experimental, version 0.7.0. Not on the Marketplace: [install the `.vsix` by hand](#install).
 
 ![The activity map: the organisation as nodes, one line per direction between two roles, and the moves of the last two days listed under it](docs/images/map-wide-dark.png)
 
@@ -13,7 +13,8 @@ ATRIO 2.7 and 2.6.
 ## What you get
 
 - **Needs you:** the decisions waiting for your answer, and your next steps.
-- **Organisation:** what each role is doing, and how full its context is.
+- **Organisation:** what each role is doing, how full its context is, and its agents at work. Click an agent for its own
+  page: what it is doing now, its last steps, its test runs and the files its editing tools changed.
 - **In flight** and **Backlog:** the work under way, and what comes next.
 - **Tabs with the full picture:** an activity map, a timeline, a board, a CEO page and one page per role.
 - **compact-roleopt:** three guided steps to save a role's knowledge and compact its window.
@@ -28,15 +29,15 @@ Items name the record they came from, and most open it at its line. The picture 
 - **It sends nothing off your machine,** except an optional summary through your own Claude Code, off by default and
   confirmed each time.
 
-It does read outside the project folder: how full each role's context is, as ATRIO's gauge records it; the roles' Claude
-Code transcripts; and, for sub-projects your board names, the Team Lead's state file, agent definitions and transcripts.
+It does read outside the project folder: how full each role's context is, as ATRIO's gauge records it; the Claude
+Code transcripts of the roles and of their agents; and, for sub-projects your board names, the Team Lead's state file, agent definitions and transcripts.
 Turning off `atrio.readTranscripts` (on by default) stops the last two.
 
 ## Install
 
 You need VS Code 1.94 or later, and a project already set up with [ATRIO](https://github.com/ori-atary/atrio).
 
-1. Download `atrio-vscode-0.6.0.vsix` from the [releases page](https://github.com/ori-atary/atrio-vscode/releases).
+1. Download `atrio-vscode-0.7.0.vsix` from the [releases page](https://github.com/ori-atary/atrio-vscode/releases).
 2. In VS Code, open **Extensions**, then the `...` menu, **Install from VSIX...**, and pick the file.
 3. Open your ATRIO project: the folder that holds `.claude` and `board`. Trust it if VS Code asks: without
    trust the panel runs no git, reads no transcripts and types into no terminal.

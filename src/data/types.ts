@@ -117,6 +117,12 @@ export interface SubAgentContext {
   capSrc?: Source;
 }
 
+/**
+ * What a live sub-agent is doing, read from its recent tool calls, so inferred; 'quiet' is a fact: no write to its
+ * transcript for ten minutes or more.
+ */
+export type AgentPhase = 'reading' | 'building' | 'testing' | 'committing' | 'reporting' | 'quiet';
+
 export interface SubAgent {
   id: string;
   kind: SubAgentKind;
@@ -145,6 +151,7 @@ export interface SubAgent {
   /** When its own transcript was last written. */
   lastWrite?: number;
   step?: SubAgentStep;
+  phase?: AgentPhase;
   context?: SubAgentContext;
 }
 

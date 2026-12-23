@@ -334,20 +334,9 @@ function compactSet(r, mini) {
     c.last ? h('div', { class: 'note' }, c.last) : null);
 }
 
-function subAgentLine(r) {
-  if (!r.subAgents || !r.subAgents.length) {
-    return null;
-  }
-  const w = r.subAgents.filter((a) => a.kind === 'worker').length;
-  const v = r.subAgents.filter((a) => a.kind === 'reviewer').length;
-  const hp = r.subAgents.filter((a) => a.kind === 'helper').length;
-  const o = r.subAgents.length - w - v - hp;
-  const parts = [];
-  if (w) parts.push(w + ' worker' + (w > 1 ? 's' : ''));
-  if (v) parts.push(v + ' reviewer' + (v > 1 ? 's' : '') + inferredCount(r.subAgents, v));
-  if (hp) parts.push(hp + ' helper' + (hp > 1 ? 's' : ''));
-  if (o) parts.push(o + ' other');
-  return parts.join(', ') + ' running';
+/** Those counted as at work: a quiet one may be dead, so it is listed as quiet and left out of every count. */
+function busySubs(subs) {
+  return (subs || []).filter((a) => a.phase !== 'quiet');
 }
 
 /** " (inferred)" where each of the `of` counted was read from a title, " (1 inferred)" where only some were. */
@@ -398,27 +387,14 @@ function openSubAgents(r) {
   post({ type: 'openTab', tab: 'role:' + r.seat, focus: 'subagents' });
 }
 
+/** Opens the page of one sub-agent, live or ended: the tab names the role and the sub-agent's id, never a path. */
+function openAgent(r, a) {
+  post({ type: 'openTab', tab: 'agent:' + r.seat + ':' + a.id });
+}
+
 /** Asks the host to open a sub-agent's own transcript, read-only: by the role and the sub-agent's id, never a path. */
 function openSubTranscript(r, a) {
   post({ type: 'openSubAgent', seat: r.seat, id: a.id });
-}
-
-/** The sidebar's list: each row its kind, its lane and its latest step, briefly; a row opens its transcript. */
-function subAgentList(r) {
-  if (!r.subAgents || !r.subAgents.length) {
-    return null;
-  }
-  return h('ul', { class: 'subs' }, r.subAgents.map((a) => {
-    const step = a.step ? stepText(a.step) : '';
-    const say = kindSaid(a) + (a.lane ? ', lane ' + a.lane : '') + ': ' + a.title + (step ? '. Latest step: ' + step : '');
-    const open = a.transcript ? pressable(() => openSubTranscript(r, a), 'Open the transcript of the ' + say) : {};
-    return h('li', { class: 'subrow', title: say + (a.transcript ? '\nOpens its transcript, read-only' : '') },
-      h('div', Object.assign({ class: 'subrow-main' }, open),
-        h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
-        a.lane ? h('b', { class: 'sublane' }, a.lane) : h('span', { class: 'ellipsis' }, a.title),
-        step ? h('span', { class: 'muted ellipsis substep' }, ' \u00b7 ' + step) : null),
-      a.boardKey ? h('button', { class: 'link small', title: 'Open lane ' + a.lane + ' on the Board', 'aria-label': 'Open lane ' + a.lane + ' on the Board', onclick: (e) => { e.stopPropagation(); post({ type: 'openTab', tab: 'board', focus: a.boardKey }); } }, 'board') : null);
-  }));
 }
 
 const SUB_KINDS = 'A worker builds one lane in its own worktree; a reviewer checks one change, fresh, and gives a verdict; a helper reads for its role.';
@@ -451,39 +427,36 @@ const BRIEF_FROM = {
   board: 'inferred: the brief of its lane on the Board',
 };
 
-/** One live sub-agent: what it is, what it runs on, how long, its latest step and the context it holds. */
+const PHASE_WORDS = { reading: 'Reading', building: 'Building', testing: 'Testing', committing: 'Committing', reporting: 'Reporting', quiet: 'Quiet' };
+
+/** One live sub-agent in brief: what it is, its phase, how long, its latest step. The rest is on its page. */
 function subAgentCard(r, a, now) {
-  const k = (label) => h('span', { class: 'k' }, label);
-  const inferred = (why) => h('span', { class: 'tag src', title: why }, 'inferred');
-  const rows = [];
+  const facts = [];
+  const why = [];
+  if (a.phase === 'quiet') {
+    facts.push(h('span', { class: 'quiet' }, 'quiet' + (a.lastWrite ? ' ' + spanText(now - a.lastWrite) : '')));
+  } else if (a.phase) {
+    why.push('the phase from its recent tool calls');
+    facts.push(h('span', { title: 'inferred from its recent tool calls' }, PHASE_WORDS[a.phase].toLowerCase()));
+  }
+  facts.push(h('span', {}, a.startedAt ? 'running for ' + spanText(now - a.startedAt) : 'start not on record'));
   if (a.lane) {
-    rows.push(k('Lane'), h('span', {}, a.lane, inferred(LANE_FROM[a.laneFrom] || 'inferred')));
+    why.push('the lane ' + (LANE_FROM[a.laneFrom] || 'inferred').replace(/^inferred:? ?/, ''));
+    facts.push(h('span', { title: LANE_FROM[a.laneFrom] || 'inferred' }, 'lane ' + a.lane));
   }
-  if (a.brief) {
-    rows.push(k('Brief'), h('span', {}, h('span', { class: 'mono' }, a.brief), inferred(BRIEF_FROM[a.briefFrom] || 'inferred')));
-  }
-  if (a.model || a.agentType) {
-    rows.push(k('Model'), h('span', {},
-      a.model ? (a.modelFrom === 'meta' ? 'model asked for: ' + a.model : a.model) : 'not on record',
-      a.agentType ? h('span', { class: 'muted' }, ' \u00b7 ' + a.agentType) : null));
-  }
-  rows.push(k('Running for'), h('span', {}, a.startedAt ? spanText(now - a.startedAt) + ', since ' + clock(a.startedAt) : 'not on record'));
-  if (a.lastWrite) {
-    rows.push(k('Last written'), h('span', {}, clock(a.lastWrite) + ' (' + ago(a.lastWrite, now) + ')'));
-  }
-  rows.push(k('Latest step'), a.step
-    ? h('span', { class: 'wrap' }, a.step.at ? h('span', { class: 'muted' }, clock(a.step.at) + ' \u00b7 ') : null, a.step.tool ? h('span', { class: 'mono' }, a.step.tool) : null, a.step.tool && a.step.text ? ': ' : null, a.step.text || '')
-    : h('span', { class: 'muted' }, a.transcript ? 'none in its transcript yet' : 'its transcript is not on this machine'));
-  rows.push(k('Context'), contextPart(a, !!r.sub));
   const say = kindSaid(a) + ': ' + a.title;
   return h('article', { class: 'card subcard', 'aria-label': say },
     h('div', { class: 'subhead' },
       h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
       h('span', { class: 'subtitle' }, a.title),
       a.background ? h('span', { class: 'muted small' }, ' (background)') : null),
-    h('div', { class: 'kv' }, rows),
+    h('div', { class: 'small subfacts' }, facts.map((f, i) => [i ? ' \u00b7 ' : null, f]),
+      why.length ? h('span', { class: 'tag src', title: 'Inferred: ' + why.join('; ') }, 'inferred') : null),
+    h('div', { class: 'small wrap substep' }, a.step
+      ? [h('span', { class: 'muted' }, 'Latest step' + (a.step.at ? ' ' + clock(a.step.at) : '') + ': '), stepText(a.step)]
+      : h('span', { class: 'muted' }, a.transcript ? 'No step in its transcript yet.' : 'Its transcript is not on this machine.')),
     h('div', { class: 'btns' },
-      a.transcript ? btn('Open its transcript', () => openSubTranscript(r, a), 'mini', 'Opens its own transcript, read-only') : null,
+      h('button', { class: 'btn mini', 'data-key': 'page:' + r.seat + ':' + a.id, 'aria-label': 'Open the page of the ' + say, onclick: () => openAgent(r, a) }, 'Open its page'),
       a.boardKey ? btn('Lane ' + a.lane + ' on the Board', () => post({ type: 'openTab', tab: 'board', focus: a.boardKey }), 'mini', 'Opens the Board on the card that holds this lane') : null));
 }
 
@@ -528,11 +501,18 @@ function subAgentSection(r, now, store) {
   const live = r.subAgents || [];
   const ended = r.endedToday || [];
   const sec = h('section', { class: 'subagents', id: 'subagents', tabindex: '-1', 'aria-label': 'Sub-agents of the ' + r.label });
-  sec.appendChild(h('h3', {}, 'Sub-agents', live.length ? h('span', { class: 'count' }, String(live.length) + ' running') : null));
+  // The totals count all of them, past any cut of the cards.
+  const at = r.subAgentsAtWork ?? busySubs(live).length;
+  const quiet = (r.subAgentsTotal ?? live.length) - at;
+  sec.appendChild(h('h3', {}, 'Sub-agents', live.length ? h('span', { class: 'count' }, [at ? at + ' running' : null, quiet ? quiet + ' quiet' : null].filter(Boolean).join(', ')) : null));
   if (live.length) {
     sec.appendChild(h('p', { class: 'note sub-kinds' }, SUB_KINDS));
     for (const a of live) {
       sec.appendChild(subAgentCard(r, a, now));
+    }
+    const more = (r.subAgentsTotal ?? live.length) - live.length;
+    if (more > 0) {
+      sec.appendChild(h('p', { class: 'note' }, 'and ' + more + ' more, not listed here.'));
     }
   } else {
     sec.appendChild(h('p', { class: 'note' }, 'None running, as far as the transcript shows.' + (r.recentSubAgentFiles ? ' ' + r.recentSubAgentFiles + ' sub-agent transcripts were written to recently.' : '')));
@@ -548,10 +528,10 @@ function subAgentSection(r, now, store) {
       sec.appendChild(h('ul', { class: 'plain small ended' }, ended.map((a) => {
         const how = HOW_WORDS[a.how] || [a.how, ''];
         return h('li', {},
-          h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ', a.title,
+          h('span', { class: 'tag ' + a.kind }, a.kind), kindMark(a), ' ',
+          h('button', { class: 'link', 'data-key': 'page:' + r.seat + ':' + a.id, 'aria-label': 'Open the page of the ' + kindSaid(a) + ' ' + a.title, onclick: () => openAgent(r, a) }, a.title),
           a.lane ? h('span', { class: 'muted' }, ' \u00b7 lane ' + a.lane, h('span', { class: 'tag src', title: LANE_FROM[a.laneFrom] || 'inferred' }, 'inferred')) : null,
-          ' \u00b7 ', h('span', { class: 'how how-' + a.how, title: how[1] }, how[0]), a.at ? ' at ' + clock(a.at) : '',
-          a.transcript ? [' ', h('button', { class: 'link small', 'aria-label': 'Open the transcript of the ' + kindSaid(a) + ' ' + a.title, onclick: () => openSubTranscript(r, a) }, 'transcript')] : null);
+          ' \u00b7 ', h('span', { class: 'how how-' + a.how, title: how[1] }, how[0]), a.at ? ' at ' + clock(a.at) : '');
       })));
     }
   }

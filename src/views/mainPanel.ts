@@ -2,7 +2,8 @@
 // editor tabs). One panel, its tabs inside it, so the panel can be restored after a reload with the tab it showed.
 
 import * as vscode from 'vscode';
-import { Controller } from '../controller';
+import { Controller, agentTab } from '../controller';
+import { AgentPage } from './agentPage';
 import { ResetSteps } from '../actions/resetSteps';
 import { PanelModel } from '../model';
 import { readSettings } from '../settings';
@@ -21,6 +22,7 @@ export class MainPanel implements vscode.Disposable {
   /** The last card asked to be brought into view (for the tests). */
   lastFocus: string | undefined;
   lastPosted: ViewData | undefined;
+  lastAgentPage: AgentPage | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -85,6 +87,7 @@ export class MainPanel implements vscode.Disposable {
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'tabShown' && typeof (m as { tab?: unknown }).tab === 'string') {
           this.tab = (m as { tab: string }).tab;
           this.focus = undefined;
+          void this.postAgent();
           return;
         }
         if (m && typeof m === 'object' && (m as { type?: unknown }).type === 'ready') {
@@ -130,6 +133,21 @@ export class MainPanel implements vscode.Disposable {
     void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab, focus: this.focus } : { type: 'data', data: this.lastPosted });
     if (withTab && this.focus) {
       this.lastFocus = this.focus;
+    }
+    void this.postAgent();
+  }
+
+  /** The open page of a sub-agent: its transcript is read for it alone, and only while the panel shows. */
+  private async postAgent(): Promise<void> {
+    const tab = this.tab;
+    const at = agentTab(tab);
+    if (!at || !this.panel?.visible) {
+      return;
+    }
+    const data = await this.controller.agentPage(at.seat, at.id);
+    if (data && this.tab === tab && this.panel) {
+      this.lastAgentPage = data;
+      void this.panel.webview.postMessage({ type: 'agentPage', data });
     }
   }
 

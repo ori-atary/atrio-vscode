@@ -23,20 +23,23 @@
 </button>
 </div>
 </section>
-<section>
-<h2>Organisation</h2>
+<section class="org">
+<h2>Organisation<span class="at-work">2 agents at work</span>
+</h2>
 <div class="role" title="CTO: idle. The export brief is out.
 Model: model-a">
-<div class="row">
+<div class="row first">
 <span class="dot idle" title="idle">
 </span>
-<button class="link grow ellipsis" title="Open the CTO page">CTO</button>
+<button class="link grow ellipsis" data-key="role-cto" title="Open the CTO page">CTO</button>
+<span class="word muted" title="idle">idle 10 min</span>
 <span class="pct " title="42% of the context window in use (168k of 400k tokens in use)
 Window: 400k tokens, compacts at 65%, from the installation profile
 
 Lines:
 55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
-60%: hand over now (/atrio-cto-oldtonew)">42%</span>
+60%: hand over now (/atrio-cto-oldtonew)">42%<span class="of"> / 60%</span>
+</span>
 </div>
 <div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42" aria-valuetext="42%" title="42% of the context window in use (168k of 400k tokens in use)
 Window: 400k tokens, compacts at 65%, from the installation profile
@@ -51,25 +54,22 @@ Lines:
 <div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-cto-oldtonew)">
 </div>
 </div>
-<div class="small">
-<span class="muted">idle</span> · <span class="wrap">The export brief is out.</span>
-</div>
-<div class="small">
-<button class="link" data-key="set-cto" aria-expanded="false">compact-roleopt</button>
-</div>
+<div class="small ellipsis said" title="The export brief is out.">The export brief is out.</div>
 </div>
 <div class="role" title="Architect: idle. The consult on the export file is answered.
 Model: model-a">
-<div class="row">
+<div class="row first">
 <span class="dot idle" title="idle">
 </span>
-<button class="link grow ellipsis" title="Open the Architect page">Architect</button>
+<button class="link grow ellipsis" data-key="role-architect" title="Open the Architect page">Architect</button>
+<span class="word muted" title="idle">idle 10 min</span>
 <span class="pct " title="18% of the context window in use (72k of 400k tokens in use)
 Window: 400k tokens, compacts at 65%, from the installation profile
 
 Lines:
 55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
-60%: hand over now (/atrio-architect-oldtonew)">18%</span>
+60%: hand over now (/atrio-architect-oldtonew)">18%<span class="of"> / 60%</span>
+</span>
 </div>
 <div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="18" aria-valuetext="18%" title="18% of the context window in use (72k of 400k tokens in use)
 Window: 400k tokens, compacts at 65%, from the installation profile
@@ -84,26 +84,23 @@ Lines:
 <div class="mark line" style="left: 60%;" title="60%: hand over now (/atrio-architect-oldtonew)">
 </div>
 </div>
-<div class="small">
-<span class="muted">idle</span> · <span class="wrap">The consult on the export file is answered.</span>
-</div>
-<div class="small">
-<button class="link" data-key="set-architect" aria-expanded="false">compact-roleopt</button>
-</div>
+<div class="small ellipsis said" title="The consult on the export file is answered.">The consult on the export file is answered.</div>
 </div>
 <div class="role" title="Team Lead: supervising 1 worker, 1 reviewer. Starting lane E1 and its review.
 Model: model-a">
-<div class="row">
+<div class="row first">
 <span class="dot working" title="supervising 1 worker, 1 reviewer">
 </span>
-<button class="link grow ellipsis" title="Open the Team Lead page">Team Lead</button>
+<button class="link grow ellipsis" data-key="role-tl" title="Open the Team Lead page">Team Lead</button>
+<span class="word muted" title="supervising 1 worker, 1 reviewer">supervising 2</span>
 <span class="pct soon" title="57% of the context window in use (228k of 400k tokens in use)
 Past 55%: start no long step and no high-volume task
 Window: 400k tokens, compacts at 65%, from the installation profile
 
 Lines:
 55%: the gauge tells the role to start no long step and no high-volume task; it finishes the step in hand
-60%: hand over now (/atrio-tl-oldtonew)">57%</span>
+60%: hand over now (/atrio-tl-oldtonew)">57%<span class="of"> / 60%</span>
+</span>
 </div>
 <div class="gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57" aria-valuetext="57%, Past 55%: start no long step and no high-volume task" title="57% of the context window in use (228k of 400k tokens in use)
 Past 55%: start no long step and no high-volume task
@@ -120,57 +117,37 @@ Lines:
 </div>
 </div>
 <div class="small past soon">Past 55%: start no long step and no high-volume task</div>
-<div class="small">
-<button class="link sub-open" title="Open the Team Lead's sub-agents" aria-label="supervising 1 worker, 1 reviewer. Open the Team Lead's sub-agents">supervising 1 worker, 1 reviewer</button> · <span class="wrap">Starting lane E1 and its review.</span>
+<ul class="agents small">
+<li>
+<div class="agent" data-key="agent-tl-toolu_w1" title="worker, lane E1: Build lane E1: the export command, its transcript is not on this machine, running 30 min
+Opens its page" role="button" tabindex="0" aria-label="Open the page of the worker, lane E1: Build lane E1: the export command, its transcript is not on this machine, running 30 min">
+<span class="akind">worker</span>
+<span class="aname ellipsis">E1</span>
+<span class="ameta">
+<span class="phase" title="its transcript is not on this machine">–</span>
+<span class="muted">30 min</span>
+</span>
 </div>
-<div class="small subs-line">
-<button class="link" title="Open the Team Lead's sub-agents" aria-label="1 worker, 1 reviewer running. Open the Team Lead's sub-agents">1 worker, 1 reviewer running</button> <button class="link muted" aria-expanded="true" aria-label="Hide the list of sub-agents here">hide list</button>
-</div>
-<ul class="subs">
-<li class="subrow" title="worker, lane E1: Build lane E1: the export command">
-<div class="subrow-main">
-<span class="tag worker">worker</span> <b class="sublane">E1</b>
-</div>
-<button class="link small" title="Open lane E1 on the Board" aria-label="Open lane E1 on the Board">board</button>
 </li>
-<li class="subrow" title="reviewer, lane E1: Review lane E1 at HASH. Latest step: Bash: Run the export tests
-Opens its transcript, read-only">
-<div class="subrow-main" role="button" tabindex="0" aria-label="Open the transcript of the reviewer, lane E1: Review lane E1 at HASH. Latest step: Bash: Run the export tests">
-<span class="tag reviewer">reviewer</span> <b class="sublane">E1</b>
-<span class="muted ellipsis substep"> · Bash: Run the export tests</span>
+<li>
+<div class="agent" data-key="agent-tl-toolu_r1" title="reviewer, lane E1: Review lane E1 at HASH, reading, running 29 min
+Latest step: Bash: Run the export tests
+Opens its page" role="button" tabindex="0" aria-label="Open the page of the reviewer, lane E1: Review lane E1 at HASH, reading, running 29 min">
+<span class="akind">reviewer</span>
+<span class="aname ellipsis">E1</span>
+<span class="ameta">
+<span class="phase">reading</span>
+<span class="muted">29 min</span>
+</span>
 </div>
-<button class="link small" title="Open lane E1 on the Board" aria-label="Open lane E1 on the Board">board</button>
 </li>
 </ul>
-<div class="compact-set" role="group" aria-label="compact-roleopt for the Team Lead">
-<div class="compact-title">compact-roleopt</div>
-<ol class="csteps">
-<li class="cstep done">
-<div class="cstep-head">
-<span class="tick" aria-hidden="true">✓</span>
-<button class="btn step mini" data-key="step-tl-prepare" title="The 55% notice by hand: start no long step. Asks yes or no first, then shows the text before it goes." aria-describedby="step-tl-prepare-say">1 Prepare to reset</button>
-</div>
-<div class="small cstep-say" id="step-tl-prepare-say">Done: the gauge gave the window its own short-step notice.</div>
-</li>
-<li class="cstep open">
-<div class="cstep-head">
-<span class="tick" aria-hidden="true">
-</span>
-<button class="btn step mini" data-key="step-tl-save" title="Sends /atrio-tl-oldtonew: the hand-over, as at the hand-over line. Shows the text before it goes." aria-describedby="step-tl-save-say">2 Save before reset</button>
-</div>
-<div class="small cstep-say muted" id="step-tl-save-say">Missing: the gauge records no hand-over.</div>
-</li>
-<li class="cstep locked">
-<div class="cstep-head">
-<span class="tick" aria-hidden="true">
-</span>
-<button class="btn step mini off" data-key="step-tl-compact" title="Step 2 first: the gauge records no hand-over." aria-disabled="true" aria-describedby="step-tl-compact-why step-tl-compact-say">3 Compact<span class="unproven"> (not yet proven by hand)</span>
-</button>
-</div>
-<div class="small cstep-say muted" id="step-tl-compact-say">Waits for step 2.</div>
-<span class="sr-only" id="step-tl-compact-why">Step 2 first: the gauge records no hand-over.</span>
-</li>
-</ol>
+<div class="compact-line small" role="group" aria-label="compact-roleopt for the Team Lead">
+<span class="muted">compact-roleopt: step 2 of 3</span>
+<button class="btn mini step" data-key="step-tl-save" title="Missing: the gauge records no hand-over.
+Sends /atrio-tl-oldtonew: the hand-over, as at the hand-over line. Shows the text before it goes." aria-describedby="line-tl-lacks">Save before reset</button>
+<span class="sr-only" id="line-tl-lacks">Missing: the gauge records no hand-over.</span>
+<button class="link small" data-key="set-tl" aria-expanded="false" aria-label="Show all of the compact-roleopt steps for the Team Lead">all steps</button>
 </div>
 </div>
 </section>
@@ -326,14 +303,14 @@ Opens it on the Board" role="button" tabindex="0" aria-label="P3, #21: Tidy the 
 <text class="sub" x="64" y="31">57% · supervising 1 worker, 1 reviewer</text>
 <title>Starting lane E1 and its review.</title>
 </g>
-<g class="node working" transform="translate(516 352)" style="cursor: default;">
+<g class="node working" transform="translate(516 352)" style="cursor: pointer;" role="button" tabindex="0" aria-label="Open the page of the worker: Build lane E1: the export command">
 <rect width="128" height="40" rx="7">
 </rect>
 <text x="64" y="16">Workers</text>
 <text class="sub" x="64" y="31">1 running</text>
 <title>Build lane E1: the export command</title>
 </g>
-<g class="node working" transform="translate(716 352)" style="cursor: default;">
+<g class="node working" transform="translate(716 352)" style="cursor: pointer;" role="button" tabindex="0" aria-label="Open the page of the reviewer: Review lane E1 at HASH">
 <rect width="128" height="40" rx="7">
 </rect>
 <text x="64" y="16">Reviewers</text>
@@ -1132,26 +1109,15 @@ Lines:
 <div class="subhead">
 <span class="tag worker">worker</span> <span class="subtitle">Build lane E1: the export command</span>
 </div>
-<div class="kv">
-<span class="k">Lane</span>
-<span>E1<span class="tag src" title="inferred from its title">inferred</span>
-</span>
-<span class="k">Brief</span>
-<span>
-<span class="mono">demo-HASH-1</span>
-<span class="tag src" title="inferred from the first lines of its prompt">inferred</span>
-</span>
-<span class="k">Model</span>
-<span>not on record<span class="muted"> · atrio-worker</span>
-</span>
-<span class="k">Running for</span>
-<span>30 min, since 09:30</span>
-<span class="k">Latest step</span>
-<span class="muted">its transcript is not on this machine</span>
-<span class="k">Context</span>
-<span class="muted">not known without its transcript</span>
+<div class="small subfacts">
+<span>running for 30 min</span> · <span title="inferred from its title">lane E1</span>
+<span class="tag src" title="Inferred: the lane from its title">inferred</span>
+</div>
+<div class="small wrap substep">
+<span class="muted">Its transcript is not on this machine.</span>
 </div>
 <div class="btns">
+<button class="btn mini" data-key="page:tl:toolu_w1" aria-label="Open the page of the worker: Build lane E1: the export command">Open its page</button>
 <button class="btn mini" title="Opens the Board on the card that holds this lane">Lane E1 on the Board</button>
 </div>
 </article>
@@ -1160,48 +1126,23 @@ Lines:
 <span class="tag reviewer">reviewer</span> <span class="subtitle">Review lane E1 at HASH</span>
 <span class="muted small"> (background)</span>
 </div>
-<div class="kv">
-<span class="k">Lane</span>
-<span>E1<span class="tag src" title="inferred from its title">inferred</span>
-</span>
-<span class="k">Brief</span>
-<span>
-<span class="mono">demo-HASH-1</span>
-<span class="tag src" title="inferred from the first lines of its prompt">inferred</span>
-</span>
-<span class="k">Model</span>
-<span>model-r<span class="muted"> · atrio-reviewer</span>
-</span>
-<span class="k">Running for</span>
-<span>29 min, since 09:31</span>
-<span class="k">Last written</span>
-<span>09:59 (1m ago)</span>
-<span class="k">Latest step</span>
-<span class="wrap">
-<span class="muted">09:58 · </span>
-<span class="mono">Bash</span>: Run the export tests</span>
-<span class="k">Context</span>
-<span class="subctx">
-<span>42,002 of 684,000 tokens</span>
-<div class="gauge subgauge" role="meter" aria-valuemin="0" aria-valuemax="684000" aria-valuenow="42002" aria-valuetext="42,002 of 684,000 tokens of its backstop" title="42,002 of 684,000 tokens of the backstop its definition declares (autoCompactWindow)">
-<div class="fill" style="width: 6.1%;">
+<div class="small subfacts">
+<span title="inferred from its recent tool calls">reading</span> · <span>running for 29 min</span> · <span title="inferred from its title">lane E1</span>
+<span class="tag src" title="Inferred: the phase from its recent tool calls; the lane from its title">inferred</span>
 </div>
-</div>
-<span class="note">Backstop from <button class="link small" title="Open .claude/agents/atrio-reviewer.md at line 7">atrio-reviewer.md:7</button>
-</span>
-</span>
-</div>
+<div class="small wrap substep">
+<span class="muted">Latest step 09:58: </span>Bash: Run the export tests</div>
 <div class="btns">
-<button class="btn mini" title="Opens its own transcript, read-only">Open its transcript</button>
+<button class="btn mini" data-key="page:tl:toolu_r1" aria-label="Open the page of the reviewer: Review lane E1 at HASH">Open its page</button>
 <button class="btn mini" title="Opens the Board on the card that holds this lane">Lane E1 on the Board</button>
 </div>
 </article>
 <button class="link small ended-toggle" aria-expanded="true">▾ Ended today (1)</button>
 <ul class="plain small ended">
 <li>
-<span class="tag worker">worker</span> Lane E2 first build<span class="muted"> · lane E2<span class="tag src" title="inferred from its title">inferred</span>
-</span> · <span class="how how-completed" title="Its end notification says completed.">completed</span> at 09:45 <button class="link small" aria-label="Open the transcript of the worker Lane E2 first build">transcript</button>
-</li>
+<span class="tag worker">worker</span> <button class="link" data-key="page:tl:toolu_g1" aria-label="Open the page of the worker Lane E2 first build">Lane E2 first build</button>
+<span class="muted"> · lane E2<span class="tag src" title="inferred from its title">inferred</span>
+</span> · <span class="how how-completed" title="Its end notification says completed.">completed</span> at 09:45</li>
 </ul>
 </section>
 <div class="compact-set" role="group" aria-label="compact-roleopt for the Team Lead">

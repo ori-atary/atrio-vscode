@@ -2,7 +2,7 @@
   "name": "atrio-vscode",
   "displayName": "ATRIO for VS Code",
   "description": "See your ATRIO organisation in VS Code at a glance: what waits on you, each role's context gauge, the work in flight, the recent activity and the next five days. It writes no file and sends nothing for you.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "atriostandard",
   "license": "Apache-2.0",
   "repository": {
@@ -262,7 +262,7 @@
         "atrio.readTranscripts": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Read the role windows' transcripts on this machine (their tails only) to show what each role last said, whether it is working, and its live workers and reviewers. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Nothing read leaves this machine. Off: those parts show \"not read\", and nothing is read in those folders."
+          "markdownDescription": "Read the role windows' transcripts on this machine (their tails only; for a sub-agent whose page is open, at most the last 16 MB of its own) to show what each role last said, whether it is working, and its live workers and reviewers. It also controls reading the folders beside the project's own, where a sub-project's Team Lead is read. Nothing read leaves this machine. Off: those parts show \"not read\", and nothing is read in those folders."
         },
         "atrio.backlogTop": {
           "type": "number",

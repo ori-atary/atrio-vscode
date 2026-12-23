@@ -6,8 +6,9 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { isRecord, num, readTail, readText, str } from './fsutil';
-import { Source, SubAgentStep } from './types';
+import { isRecord, num, readTail, readText, statOrNull, str } from './fsutil';
+import { Act, actOf, phaseOf } from './phase';
+import { AgentPhase, Source, SubAgentStep } from './types';
 
 export const SUB_TAIL_BYTES = 256 * 1024;
 export const STEP_CHARS = 120;
@@ -46,7 +47,7 @@ export function baseName(p: string): string {
 }
 
 // A full path: a drive letter, a home or temporary folder, a UNC share, or a path that starts at ~.
-const FULL_PATH = /(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\$\{?HOME\}?[\\/]|%USERPROFILE%[\\/]?|\/(?:tmp|home|Users|Volumes|workspace|mnt|var|private|srv|opt|etc|usr|root|c|d)\/)[^\s'"`<>|,;)]*/g;
+const FULL_PATH = /(?:(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|~[\\/]|\$\{?HOME\}?[\\/]|%USERPROFILE%[\\/]?|\/(?:tmp|home|Users|Volumes|workspace|mnt|var|private|srv|opt|etc|usr|root|c|d)\/)[^\s'"`<>|,;)]*/g;
 
 /** Text with every full path cut to its base name. */
 export function noFullPaths(text: string): string {
@@ -62,23 +63,75 @@ export function oneLine(text: string, n = STEP_CHARS): string {
   return t;
 }
 
-const COMMANDS = 'git|npm|npx|node|python3?|py|pip|bash|sh|zsh|pwsh|powershell|cmd|cd|rm|cp|mv|ls|cat|grep|rg|sed|awk|find|echo|curl|wget|make|yarn|pnpm|gh|docker|tsc|mocha|code|vsce';
+const COMMANDS =
+  'git|npm|npx|node|python3?|py|pip|bash|sh|zsh|pwsh|powershell|cmd|cd|rm|cp|mv|ls|cat|grep|rg|sed|awk|find|echo|curl|wget|make|yarn|pnpm|gh|docker|tsc|mocha|code|vsce|' +
+  'aws|systemctl|ssh|scp|cargo|kubectl|psql|mysql|dotnet|mvn|gradle|gradlew|brew|apt|apt-get|sudo|chmod|chown|terraform|helm|pytest|deno|bun|go';
 const AFTER_VERB = new RegExp(`\\b(?:with|ran|run|runs|running|using|via|executed?|called|typed)\\s+(?:${COMMANDS})\\b`, 'i');
+// Case as written: "Make the list shorter" and "Go through the tests" are English, "make" and "go" at a start are not.
 const STARTS_WITH = new RegExp(`^(?:${COMMANDS})\\s`);
+/** How much of a text is looked at: far more than a line shows, and little enough that no check takes long. */
+const MAX_CHECKED = 2000;
+/** A long word of letters and digits is taken for a key, unless it is a git hash or a brief's id. */
+const LONG_WORD = /[\w+-]{20,}/g;
+const HASH_OR_BRIEF = /^(?:[0-9a-f]+|[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)*-\d{8}-\d{1,3})$/;
+/** Keys and tokens by their shape, a password or a key with its value however it is written, a user at a host. */
+const SECRET = new RegExp(
+  [
+    '\\bsk-[A-Za-z0-9_-]{8,}',
+    '\\b(?:[sr]k_(?:live|test)|xox[abeoprs]|glpat|npm)[_-][A-Za-z0-9_-]{6,}',
+    '\\bAIza[\\w-]{6,}',
+    '\\b(?:gh[opsur]|github_pat)_[A-Za-z0-9_]{10,}',
+    '\\bA[KS]IA[0-9A-Z]{12,}',
+    '\\beyJ[\\w-]{5,}\\.[\\w-]{5,}\\.',
+    '\\bBearer\\s+\\S',
+    '(?:PASS|PWD|KEY|TOKEN|SECRET)[A-Z0-9_]*\\s*:\\s*\\S',
+    '\\b(?:[Pp](?:assword|asswd|assphrase)|[Ss]ecret|[Tt]oken)\\s+is\\s+\\S',
+    '\\b[A-Za-z_]\\w*\\s+=\\s+\\S',
+    '[\\w.-]@[A-Za-z0-9]',
+    '\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b',
+    '\\b(?:systemctl|aws)\\s+[a-z0-9]',
+  ].join('|'),
+);
+/** A tool and one of its own words, anywhere in a line: "then kubectl delete ...". */
+const SUBCOMMAND =
+  /\b(?:cargo|kubectl|terraform|docker|npm|pnpm|yarn|helm)\s+(?:test|build|run|delete|apply|push|pull|install|exec|get|destroy|logs)\b|\bgit\s+(?:add|branch|checkout|cherry-pick|clone|commit|fetch|merge|pull|push|rebase|reset|restore|revert|stash|switch|tag)\b/;
 
 /**
- * Whether a line still looks like a command or a path once the code is cut out: a command word after "with", "ran" and
- * the like, or at its start; a word with a slash in it (a path, a branch such as issue/x, a ruling such as /cto/71: all
- * dropped, better than one leaked); a flag such as --force or -x; an environment setting such as KEY=value.
+ * What no line may hold, path or not: a command, a flag, KEY=value in any case, a password or token with its value,
+ * an address of any scheme, a user at a host. Checked on the text as it came and as it was cut.
+ */
+function holdsSecretOrCommand(s: string): boolean {
+  return (
+    AFTER_VERB.test(s) ||
+    STARTS_WITH.test(s) ||
+    SUBCOMMAND.test(s) ||
+    SECRET.test(s) ||
+    /(^|\s)--?[A-Za-z][\w-]*/.test(s) ||
+    /\b[A-Za-z_][A-Za-z0-9_]*=\S/.test(s) ||
+    /(?:password|passwd|token|secret|api[_-]?key)[\w-]*\s*:\s*\S/i.test(s) ||
+    (s.match(LONG_WORD) ?? []).some((w) => /[A-Za-z]/.test(w) && /\d/.test(w) && !HASH_OR_BRIEF.test(w)) ||
+    s.includes('://')
+  );
+}
+
+/**
+ * Whether a line still looks like a command or a path once the code is cut out: what no line may hold, or a word with a
+ * slash in it (a path, a branch such as issue/x, a ruling such as /cto/71: all dropped, better than one leaked).
  */
 export function looksLikeCommand(s: string): boolean {
-  return AFTER_VERB.test(s) || STARTS_WITH.test(s) || /(^|[^\s])[\\/][^\s]|(^|\s)[\\/]\S/.test(s) || /(^|\s)--?[A-Za-z][\w-]*/.test(s) || /\b[A-Z_]{2,}=\S/.test(s);
+  return holdsSecretOrCommand(s) || /(^|[^\s])[\\/][^\s]|(^|\s)[\\/]\S/.test(s);
 }
 
 /** A safe one-line text, or '' when it looks like a command or a path. */
 export function safeLine(text: string): string {
-  const t = oneLine(text);
-  return t && !looksLikeCommand(t) ? t : '';
+  let raw = String(text).replace(/\s+/g, ' ').trim();
+  if (raw.length > MAX_CHECKED) {
+    // A word the cut goes through is dropped whole: what is left of a key may look like nothing.
+    raw = raw.slice(0, MAX_CHECKED + 1).replace(/\S*$/, '').trim();
+  }
+  const t = oneLine(raw);
+  // The raw text too: cutting a path or clipping the line must not turn what it held into something that passes.
+  return t && !looksLikeCommand(t) && !holdsSecretOrCommand(raw) ? t : '';
 }
 
 /**
@@ -86,7 +139,11 @@ export function safeLine(text: string): string {
  * sentence that still looks like a command or a path is passed over for the one before it. '' when none is safe.
  */
 export function lastSentence(text: string): string {
-  const prose = text.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`?/g, ' ');
+  // A code span that is cut leaves a mark, so the sentence is not read as whole with a hole in it.
+  const prose = text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/`[^`\n]*`?/g, ' \u2026 ')
+    .replace(/\u2026 +(?=[.,;:!?])/g, '\u2026');
   const parts = prose
     .split(/\n\s*\n|(?<=[.!?:])\s+(?=[A-Z0-9(])|\n(?=\s*(?:[-*]|\d+[.)])\s)/)
     .map((s) => s.replace(/\s+/g, ' ').trim())
@@ -130,7 +187,7 @@ export function toolStep(name: string, input: Record<string, unknown>): Omit<Sub
       const todos = Array.isArray(input.todos) ? input.todos.filter(isRecord) : [];
       const now = todos.find((x) => x.status === 'in_progress');
       const t = now ? str(now.activeForm) ?? str(now.content) : undefined;
-      return { tool: name, text: t ? oneLine(t) : 'its to-do list' };
+      return { tool: name, text: (t && safeLine(t)) || 'its to-do list' };
     }
     case 'WebFetch': {
       const u = str(input.url);
@@ -166,16 +223,23 @@ export function usageTokens(usage: unknown): number | undefined {
 export interface SubDetail {
   model?: string;
   step?: SubAgentStep;
+  /** From the calls in the part read; 'quiet' is added by the reader that knows the time. */
+  phase?: AgentPhase;
   tokens?: number;
   tokensAt?: number;
   lastWrite?: number;
 }
 
-/** The model, the latest step and the context in use, from the tail of a sub-agent's own transcript. */
+/** How many of the latest calls are classed for the phase. */
+const PHASE_CALLS = 20;
+
+/** The model, the latest step, the phase and the context in use, from the tail of a sub-agent's own transcript. */
 export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
   const out: Omit<SubDetail, 'lastWrite'> = {};
   let said: SubAgentStep | undefined;
   let bare: SubAgentStep | undefined;
+  let calls: { name: string; input: Record<string, unknown> }[] = [];
+  let reported = false;
   for (const raw of text.split('\n')) {
     if (!raw.trim()) {
       continue;
@@ -185,6 +249,10 @@ export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
       rec = JSON.parse(raw);
     } catch {
       continue;
+    }
+    if (isRecord(rec) && rec.type === 'user') {
+      // Anything handed to it after its report starts it again.
+      reported = false;
     }
     if (!isRecord(rec) || rec.type !== 'assistant' || !isRecord(rec.message)) {
       continue;
@@ -209,12 +277,16 @@ export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
         continue;
       }
       if (b.type === 'tool_use' && typeof b.name === 'string') {
+        calls.push({ name: b.name, input: isRecord(b.input) ? b.input : {} });
+        calls = calls.slice(-PHASE_CALLS);
+        reported = false;
         const st = { ...toolStep(b.name, isRecord(b.input) ? b.input : {}), at };
         if (st.text) {
           said = st;
         }
         bare = st;
       } else if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+        reported = msg.stop_reason === 'end_turn';
         const t = lastSentence(b.text);
         if (t) {
           said = { text: t, at };
@@ -228,15 +300,32 @@ export function parseSubTail(text: string): Omit<SubDetail, 'lastWrite'> {
   if (last) {
     out.step = last;
   }
+  const acts: Act[] = calls.map((c) => actOf(c.name, c.input).act);
+  out.phase = phaseOf(acts, reported);
   return out;
 }
 
+/** What each file's tail said, kept while its size and time stand: a quiet sub-agent costs a refresh one look. */
+const details = new Map<string, { size: number; mtimeMs: number; detail: SubDetail }>();
+const KEPT_DETAILS = 100;
+
 export async function readSubDetail(file: string): Promise<SubDetail> {
+  const st = await statOrNull(file);
+  const had = details.get(file);
+  if (st && had && had.size === st.size && had.mtimeMs === st.mtimeMs) {
+    return had.detail;
+  }
   const tail = await readTail(file, SUB_TAIL_BYTES);
   if (!tail) {
     return {};
   }
-  return { ...parseSubTail(tail.text), lastWrite: tail.mtimeMs };
+  const detail = { ...parseSubTail(tail.text), lastWrite: tail.mtimeMs };
+  details.delete(file);
+  details.set(file, { size: tail.size, mtimeMs: tail.mtimeMs, detail });
+  while (details.size > KEPT_DETAILS) {
+    details.delete(details.keys().next().value as string);
+  }
+  return detail;
 }
 
 /**

@@ -112,6 +112,8 @@ export interface StepState {
   confirm?: boolean;
   /** One more short line under the step. */
   note?: string;
+  /** What the CEO should see before pressing an open step, where only one line of the set shows. */
+  warn?: string;
 }
 
 export interface StepStates {
@@ -334,6 +336,11 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
     }
   }
 
+  if (save.state !== 'done' && waiting) {
+    // Sent already: said on the one line too, so that it is not pressed again unawares.
+    save.warn = waiting.trim();
+  }
+
   // Step 3: never ticked. Once it is recorded, a new cycle has begun and `last` says so.
   const compact: StepState = { kind: 'compact', state: 'open', say: 'Not done.' };
   const c = sent('compact');
@@ -352,6 +359,7 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
     const unrecorded = c?.outcome === 'not recorded' ? `${passed(c)} at ${at(c.sentAt)}; not recorded. Look at the window.` : '';
     const aged = staleHandOver(role, now);
     compact.say = [aged, unrecorded || (aged ? '' : 'Not done.')].filter(Boolean).join(' ');
+    compact.warn = [aged, unrecorded].filter(Boolean).join(' ') || undefined;
   }
 
   // With no transcript the panel sees no sub-agents: each open step that would end the work says so.
@@ -359,6 +367,7 @@ export function stepStates(role: RoleView, evidence: StepEvidence, now: number):
     for (const step of [save, compact]) {
       if (step.state !== 'locked') {
         step.note = step.note ? `${step.note} ${UNSEEN_NOTE}` : UNSEEN_NOTE;
+        step.warn = step.warn ? `${step.warn} ${UNSEEN_NOTE}` : UNSEEN_NOTE;
       }
     }
   }
@@ -390,6 +399,11 @@ export function liveSubAgents(role: RoleView): string[] {
   return (role.transcript?.subAgents ?? []).map((a) => `${a.kind}: ${a.title}`);
 }
 
+/** The same as a box lists them, a quiet one said so. Never compared: going quiet is not new work. */
+export function liveSubAgentsShown(role: RoleView): string[] {
+  return liveSubAgents(role).map((s, i) => (role.transcript?.subAgents[i].phase === 'quiet' ? `${s} (quiet)` : s));
+}
+
 /** "2 workers and 1 reviewer". */
 export function runningCount(role: RoleView): string {
   const subs = role.transcript?.subAgents ?? [];
@@ -415,7 +429,7 @@ export function holdNotice(kind: StepKind, role: RoleView): { message: string; d
     return undefined;
   }
   const unseen = !role.transcript?.found;
-  const subs = liveSubAgents(role);
+  const subs = liveSubAgentsShown(role);
   const merge = !!role.mergeInFlight;
   if (!unseen && !subs.length && !merge) {
     return undefined;
@@ -484,7 +498,7 @@ export function considerations(role: RoleView, evidence: StepEvidence, reading: 
       : 'Quiet now.';
   const where = ['working', 'idle'].includes(role.activity) ? '' : ` The panel reads it as: ${role.activity}.`;
   out.push(doing + where);
-  const subs = liveSubAgents(role);
+  const subs = liveSubAgentsShown(role);
   if (!seen) {
     out.push('The panel cannot see its workers and reviewers: no transcript was read.');
   } else if (subs.length) {

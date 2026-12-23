@@ -18,8 +18,8 @@ const EXT = path.resolve(__dirname, '..', '..', '..');
 const GOLDEN = path.join(FIXTURES, 'one-lead-screens.txt');
 const media = (f: string) => fs.readFileSync(path.join(EXT, 'media', f), 'utf8').replace(/\r\n/g, '\n');
 
-/** The pages' own memory, with the folded lists open: the sidebar's sub-agents and a tab's "Ended today". */
-const OPENED = { open: { 'role:cto': true, 'role:architect': true, 'role:tl': true, 'ended:cto': true, 'ended:architect': true, 'ended:tl': true } };
+/** The pages' own memory, with the folded lists open: a tab's "Ended today" (the sidebar shows its agents unfolded). */
+const OPENED = { open: { 'ended:cto': true, 'ended:architect': true, 'ended:tl': true } };
 
 function screen(script: 'sidebar.js' | 'main.js', data: unknown, tab?: string): string {
   const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', { runScripts: 'outside-only' });
@@ -50,7 +50,7 @@ suite('one Team Lead: every screen is as it was', function () {
         ['status', statusText(s)],
         ['tooltip', statusTooltip(s).value],
       ];
-      for (const open of ['<ul class="subs">', '<ul class="plain small ended">']) {
+      for (const open of ['<ul class="agents small">', '<ul class="plain small ended">']) {
         assert.ok(shown.some(([, html]) => html.includes(open)), `a folded list is open: ${open}`);
       }
       // The temporary folder's name and the commits' hashes differ from run to run.

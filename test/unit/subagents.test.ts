@@ -5,7 +5,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { briefFromPrompt, laneFromTitle, noFullPaths, parseSubTail, readCap, toolStep, usageTokens } from '../../src/data/subagents';
+import { briefFromPrompt, laneFromTitle, noFullPaths, parseSubTail, readCap, safeLine, toolStep, usageTokens } from '../../src/data/subagents';
 import { MAX_ENDED, TAIL_BYTES, readTranscriptView, resetEndScans, scanEnds, kindOf } from '../../src/data/transcripts';
 import { SubAgentCard, withLanes } from '../../src/views/viewModel';
 import { BoardCard } from '../../src/data/types';
@@ -58,7 +58,7 @@ suite('sub-agents', () => {
     // A sentence that carries a command is passed over for the safe one before it; code spans go whole.
     const s = parseSubTail(said(3, 'The lane is built and its tests pass. The branch is ready, so I pushed with git push origin issue/demo-20261215-1-export.')).step;
     assert.deepStrictEqual(s, { text: 'The lane is built and its tests pass.', at: Date.parse(at(3)) });
-    assert.deepStrictEqual(parseSubTail(said(3, 'Pushed it with `git push origin issue/x --force` just now.')).step, { text: 'Pushed it with just now.', at: Date.parse(at(3)) });
+    assert.deepStrictEqual(parseSubTail(said(3, 'Pushed it with `git push origin issue/x --force` just now.')).step, { text: 'Pushed it with \u2026 just now.', at: Date.parse(at(3)) });
     for (const bad of ['Ran npm run build for it.', 'Now run --watch on it.', 'Committed on design/0.4.0-agents.', 'Set ATRIO_PY=python and went on.', 'git rebase main']) {
       assert.strictEqual(parseSubTail(call(1, 'Read', { file_path: '/home/someone/a.ts' }) + said(2, bad)).step?.text, 'a.ts', bad);
     }
@@ -284,5 +284,32 @@ suite('sub-agents: a reviewer run as a general agent', () => {
     assert.deepStrictEqual(kindOf('Explore', 'Review the parser'), { kind: 'other' });
     assert.deepStrictEqual(kindOf('sample-worker', 'Review the parser'), { kind: 'worker' });
     assert.deepStrictEqual(kindOf('sample-reviewer', 'Look at it'), { kind: 'reviewer' });
+  });
+});
+
+suite('sub-agents: words that are never shown', () => {
+  test('keys and tokens by their shape or their name, a long mixed word, a git command in a sentence', () => {
+    // Plainly made up, and split so that no scanner takes one for a key.
+    const tokens = ['xo' + 'xb-1111-fake', 'glp' + 'at-fake1111', 'np' + 'm_fake1111', 'AI' + 'zaFake1111', 'sk_' + 'live_fake11', 'AS' + 'IAFAKE11111111FAKE'];
+    for (const bad of [
+      ...tokens.map((t) => `Use ${t} here`),
+      'client_' + 'secret: x', 'access' + 'Token: x', 'The secret is x', 'The token is x', 'Got q7w8e9r0t1y2u3i4o5p6 back', 'Then git push origin main to share it',
+    ]) {
+      assert.strictEqual(safeLine(bad), '', bad);
+    }
+    for (const good of ['Merged 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567 today', 'Work on atrio-vscode-20261215-12 now', 'Read the git history first', 'Count the tokens in the context']) {
+      assert.strictEqual(safeLine(good), good);
+    }
+  });
+
+  test('white space is collapsed before the cut, and a word the cut goes through is dropped', () => {
+    assert.strictEqual(safeLine('Read' + ' \n'.repeat(3000) + 'root@prod'), '');
+    assert.strictEqual(safeLine('/tmp/' + 'd/'.repeat(993) + 'f.ts ' + 'xo' + 'xb-1111-fake'), 'f.ts');
+  });
+
+  test('a very long text is cut before it is checked', () => {
+    const from = Date.now();
+    safeLine('PASS'.repeat(25_000));
+    assert.ok(Date.now() - from < 150, `${Date.now() - from} ms`);
   });
 });
