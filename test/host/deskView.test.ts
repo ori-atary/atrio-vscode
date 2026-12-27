@@ -20,7 +20,9 @@ function page(script: 'main.js' | 'sidebar.js', state?: unknown) {
   const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window as unknown as Record<string, unknown> & { eval(s: string): unknown; addEventListener: Window['addEventListener'] };
   let saved = state;
-  w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => saved, setState: (s: unknown) => (saved = JSON.parse(JSON.stringify(s))) });
+  /** Every write of the view's state, so that what stood there only for a moment is seen too. */
+  const writes: string[] = [];
+  w.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => saved, setState: (s: unknown) => (saved = JSON.parse(writes[writes.push(JSON.stringify(s)) - 1])) });
   w.addEventListener('error', (e: ErrorEvent) => errors.push(String(e.error?.stack ?? e.message)));
   w.eval(media('common.js') + '\n;\n' + media(script));
   const doc = dom.window.document;
@@ -42,7 +44,7 @@ function page(script: 'main.js' | 'sidebar.js', state?: unknown) {
     ta.value = text;
     ta.dispatchEvent(new dom.window.Event('input'));
   };
-  return { doc, posted, send, $, all, card, button, type, box: (id: string) => $<HTMLTextAreaElement>('[data-ask="' + id + '"] textarea'), state: () => saved, text: () => doc.getElementById('app')?.textContent ?? '' };
+  return { doc, posted, writes, send, $, all, card, button, type, box: (id: string) => $<HTMLTextAreaElement>('[data-ask="' + id + '"] textarea'), state: () => saved, text: () => doc.getElementById('app')?.textContent ?? '' };
 }
 
 function open(script: 'main.js' | 'sidebar.js' = 'main.js', d = data()) {
@@ -55,6 +57,28 @@ function open(script: 'main.js' | 'sidebar.js' = 'main.js', d = data()) {
 const markOf = (d: ReturnType<typeof data>, id: string, m: object) => {
   d.desk.open.find((a: { id: string }) => a.id === id).mark = Object.assign({ id, rev: 1, question: '', at: 1, state: 'committed' }, m);
   return d;
+};
+
+/** Made-up data with marks, their counts and two dropped asks, one of them private. */
+function moved() {
+  const d = data();
+  const mark = (id: string, since: string) => (d.desk.open.find((a: { id: string }) => a.id === id).since = since);
+  mark('CEO-3', 'changed');
+  mark('CEO-4', 'new');
+  mark('CEO-6', 'changed');
+  mark('CEO-9', 'back');
+  d.desk.since = { new: 1, changed: 2, back: 1 };
+  d.desk.dropped = [
+    { id: 'CEO-12', question: 'Should the kettle be replaced?', how: 'withdrawn', closed: '2026-12-26', why: 'The old one was repaired.' },
+    // The host sends no words of a private one; the view must not show them if it ever did.
+    { id: 'CEO-13', private: true, question: 'Hidden words', how: 'overtaken', closed: '2026-12-25', why: 'Hidden reason' },
+  ];
+  return d;
+}
+
+const seen = (d: ReturnType<typeof data>, id: string) => {
+  const a = d.desk.open.find((x: { id: string }) => x.id === id);
+  return { type: 'sawAsk', id, rev: a.rev, print: a.print };
 };
 
 suite('the desk: the CEO\'s asks in the views', () => {
@@ -653,6 +677,438 @@ suite('the desk: the CEO\'s asks in the views', () => {
       const p = open(script, d);
       assert.strictEqual(p.all('.deskbar, [data-ask], .desk-item').length, 0);
       assert.ok(!p.text().includes('Also asked, with no ID'));
+    }
+  });
+
+  test('marks and the sentence on the CEO page, each in a word and named; a private ask is marked too', () => {
+    const p = open('main.js', moved());
+    assert.strictEqual(p.$('.since-line span').textContent, 'Since you last looked: 1 new, 2 changed, 1 back.');
+    assert.strictEqual(p.$('.lead').nextElementSibling, p.$('.since-line'), 'over the list');
+    assert.ok(p.$('.since-line').compareDocumentPosition(p.$('.desk-cols')) & 4);
+    assert.deepStrictEqual(p.all('.desk-card .since').map((b) => [b.closest<HTMLElement>('[data-ask]')!.dataset.ask, b.textContent]),
+      [['CEO-3', 'Changed'], ['CEO-4', 'New'], ['CEO-9', 'Back again'], ['CEO-6', 'Changed']]);
+    const mark = p.card('CEO-4').querySelector<HTMLButtonElement>('.since')!;
+    assert.strictEqual(mark.tagName, 'BUTTON');
+    assert.strictEqual(mark.getAttribute('aria-label'), 'CEO-4: New. Press to mark it as seen');
+    assert.strictEqual(p.$('[data-key="panel:CEO-9"] .since').textContent, 'Back again');
+    assert.match(p.$('[data-key="panel:CEO-9"]').getAttribute('aria-label') ?? '', /, back again$/);
+    mark.click();
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-4')], 'the mark itself, once, though it stands in the card');
+  });
+
+  test('where nothing moved nothing is added, also with no counts from an older host', () => {
+    const zero = data();
+    zero.desk.since = { new: 0, changed: 0, back: 0 };
+    zero.desk.dropped = [];
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      // The fixture itself is an older host's: it has neither field.
+      for (const d of [data(), zero]) {
+        const p = open(script, d);
+        assert.strictEqual(p.all('.since-line, .dropped, .since').length, 0);
+        assert.ok(!/since you last looked|mark all/i.test(p.text()));
+        assert.strictEqual(p.$('[role="status"]').textContent, '');
+        p.all('.desk-card, .ask-line')[0].click();
+        assert.ok(p.posted.every((m) => !String(m.type).startsWith('saw')), 'an unmarked ask says nothing');
+      }
+    }
+  });
+
+  test('a press on a marked card is a look and still does its own work; focus and words stay, and it is told once', () => {
+    const p = open('main.js', moved());
+    const radio = () => p.card('CEO-3').querySelectorAll<HTMLButtonElement>('.choice')[1];
+    radio().focus();
+    radio().click();
+    assert.strictEqual(radio().getAttribute('aria-checked'), 'true', 'the pick is not lost');
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-3')]);
+    radio().click();
+    radio().click();
+    p.card('CEO-3').querySelector<HTMLElement>('h3')!.click();
+    assert.strictEqual(p.posted.length, 1, 'once until the host has answered');
+    p.type(p.box('CEO-3'), 'Half');
+    p.box('CEO-3').focus();
+    p.box('CEO-3').setSelectionRange(2, 2);
+    const after = moved();
+    delete after.desk.open[0].since;
+    p.send(after);
+    assert.strictEqual(p.card('CEO-3').querySelector('.since'), null);
+    assert.strictEqual(p.box('CEO-3').value, 'Half');
+    assert.strictEqual(p.doc.activeElement, p.box('CEO-3'));
+    assert.strictEqual(p.box('CEO-3').selectionStart, 2);
+    assert.strictEqual(radio().getAttribute('aria-checked'), 'true');
+    assert.strictEqual(p.posted.length, 1);
+  });
+
+  test('typing in a marked card, a link in it, its row in the panel and a committed line are looks; a mark that stays is told again', () => {
+    const p = open('main.js', moved());
+    p.type(p.box('CEO-3'), 'x');
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-3')]);
+    p.posted.length = 0;
+    p.button('record', p.card('CEO-4')).click();
+    assert.deepStrictEqual(p.posted[0], seen(moved(), 'CEO-4'), 'a link stops the click on its way up, and is a press all the same');
+    p.posted.length = 0;
+    p.$('[data-key="panel:CEO-9"]').click();
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-9')], 'the focus on the card adds nothing');
+    p.posted.length = 0;
+    p.card('CEO-6').querySelector<HTMLElement>('.done-line')!.click();
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-6')]);
+    p.posted.length = 0;
+    // The host left the mark, as where the press named a revision that was gone: the next press is told.
+    const again = moved();
+    p.send(again);
+    p.card('CEO-3').querySelector<HTMLElement>('h3')!.click();
+    assert.deepStrictEqual(p.posted, [seen(again, 'CEO-3')]);
+  });
+
+  test('the focus the view moves to the next card after Commit is no look', () => {
+    const d = moved();
+    d.desk.open.find((a: { id: string }) => a.id === 'CEO-7').since = 'new';
+    const p = open('main.js', d);
+    p.card('CEO-3').querySelectorAll<HTMLButtonElement>('.choice')[1].click();
+    p.button('Commit', p.card('CEO-3')).click();
+    const after = markOf(moved(), 'CEO-3', { choice: 'B: a repository of their own' });
+    delete after.desk.open[0].since;
+    after.desk.open.find((a: { id: string }) => a.id === 'CEO-7').since = 'new';
+    after.desk.since = { new: 2, changed: 1, back: 1 };
+    p.posted.length = 0;
+    p.send(after);
+    assert.strictEqual(p.doc.activeElement, p.card('CEO-7'));
+    assert.deepStrictEqual(p.posted, []);
+    assert.strictEqual(p.$('[role="status"]').textContent, 'CEO-3: Committed. CEO-7 is next. Since you last looked: 2 new, 1 changed, 1 back.', 'neither is lost');
+  });
+
+  test('the sidebar: opening a line is the look, the mark beside it is one too, and the rest says how many are marked', () => {
+    const d = moved();
+    const p = open('sidebar.js', d);
+    assert.strictEqual(p.$('.since-line span').textContent, 'Since you last looked: 1 new, 2 changed, 1 back.');
+    assert.ok(p.$('.since-line').compareDocumentPosition(p.$('.desk-item')) & 4, 'over the list');
+    const item = (id: string) => p.$('[data-key="desk:' + id + ':line"]').parentElement!;
+    const mark = item('CEO-4').querySelector<HTMLButtonElement>(':scope > .since')!;
+    assert.strictEqual(mark.textContent, 'New');
+    assert.strictEqual(mark.getAttribute('aria-label'), 'CEO-4: New. Press to mark it as seen');
+    assert.strictEqual(p.all('button button').length, 0);
+    assert.match(p.text(), /and 5 more on the CEO page: 1 committed answer, 1 answer to look at again, 1 changed, 1 back/);
+    mark.focus();
+    mark.click();
+    assert.deepStrictEqual(p.posted, [seen(d, 'CEO-4')]);
+    assert.strictEqual(p.all('.desk-card').length, 0, 'the mark opens nothing');
+    const after = moved();
+    delete after.desk.open[3].since;
+    p.send(after);
+    assert.strictEqual(item('CEO-4').querySelector('.since'), null);
+    assert.strictEqual((p.doc.activeElement as HTMLElement).dataset.key, 'desk:CEO-4:line', 'the focus goes to the line');
+    p.posted.length = 0;
+    const line = () => p.$<HTMLButtonElement>('[data-key="desk:CEO-3:line"]');
+    line().click();
+    assert.deepStrictEqual(p.posted, [seen(d, 'CEO-3')]);
+    assert.strictEqual(p.all('.desk-card').length, 1);
+    assert.strictEqual(p.all('.desk-card .since').length, 0, 'the line has the mark');
+    p.send(moved());
+    p.posted.length = 0;
+    line().click();
+    assert.deepStrictEqual(p.posted, [], 'folding is no look');
+    line().click();
+    p.posted.length = 0;
+    p.send(moved());
+    p.card('CEO-3').querySelectorAll<HTMLButtonElement>('.choice')[0].click();
+    assert.deepStrictEqual(p.posted, [seen(d, 'CEO-3')], 'a press in the open card, marked while it was open');
+  });
+
+  test('a narrow sidebar: a held line with a mark keeps its words, the mark beside it, and both may wrap', () => {
+    const d = moved();
+    d.desk.open = d.desk.open.filter((a: { id: string }) => a.id === 'CEO-9');
+    d.desk.open[0].blocks = true;
+    const p = open('sidebar.js', d);
+    const line = p.$('.ask-line');
+    assert.ok(line.textContent?.includes('look again') && line.textContent.includes('holds up work'));
+    assert.strictEqual(line.nextElementSibling?.textContent, 'Back again');
+    line.click();
+    assert.ok(p.card('CEO-9').textContent?.includes('The options changed since you answered'));
+    const css = media('panel.css');
+    assert.match(css, /\.desk-item \{ display: flex; flex-wrap: wrap;/);
+    assert.match(css, /\.desk-item > \.ask-line \{ flex: 1 1 0; width: auto; min-width: 0; \}/);
+    assert.match(css, /\.desk-item > \.desk-card \{ flex: 0 0 100%;/);
+    assert.match(css, /\.since-line \{ display: flex; flex-wrap: wrap;/);
+  });
+
+  test('Mark all as seen sends the marked open asks as shown, not the dropped ones, once', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const d = moved();
+      const p = open(script, d);
+      const all = () => p.button('Mark all as seen');
+      all().focus();
+      all().click();
+      all().click();
+      const asks = ['CEO-3', 'CEO-4', 'CEO-6', 'CEO-9'].map((id) => d.desk.open.find((a: { id: string }) => a.id === id)).map((a) => ({ id: a.id, rev: a.rev, print: a.print }));
+      assert.deepStrictEqual(p.posted, [{ type: 'sawAll', asks }]);
+      const after = data();
+      after.desk.since = { new: 0, changed: 0, back: 0 };
+      after.desk.dropped = d.desk.dropped;
+      p.send(after);
+      assert.strictEqual(p.all('.since-line, .since').length, 0);
+      assert.ok(p.$('.dropped'), 'the dropped line stays until opened');
+      assert.ok((p.doc.activeElement as HTMLElement).matches('.ask-line, .desk-card'), 'the focus is not dropped with the button');
+    }
+  });
+
+  test('the dropped line opens in place and is told at the press; a private one shows its ID and how it ended only', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      const head = () => p.$<HTMLButtonElement>('.dropped button');
+      assert.strictEqual(head().textContent, '\u25b8 Dropped since you last looked (2)');
+      assert.strictEqual(head().getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(p.all('[data-dropped]').length, 0);
+      assert.ok(head().compareDocumentPosition(p.$('.desk-cols, .desk-item')) & 4, 'above the asks');
+      head().focus();
+      head().click();
+      assert.deepStrictEqual(p.posted, [{ type: 'sawDropped', ids: ['CEO-12', 'CEO-13'] }]);
+      assert.strictEqual(p.doc.activeElement, head());
+      assert.strictEqual(head().getAttribute('aria-expanded'), 'true');
+      assert.deepStrictEqual(p.all('[data-dropped]').map((l) => l.textContent),
+        ['CEO-12 Should the kettle be replaced?Withdrawn on 26 Dec 2026The old one was repaired.', 'CEO-13 privateOvertaken by events']);
+    }
+  });
+
+  test('a dropped ask\'s card of your answer says why, in place of what an earlier revision changed', () => {
+    const d = data();
+    Object.assign(d.desk.strays[0], { held: 'Withdrawn on 26 Dec.', changes: 'The price rose.', why: 'The service was closed.' });
+    const p = open('main.js', d);
+    const stray = () => p.$('[data-stray="CEO-11"]').textContent ?? '';
+    assert.ok(stray().includes('Withdrawn on 26 Dec.') && stray().includes('The service was closed.'), stray());
+    assert.ok(!stray().includes('The price rose.'));
+    delete d.desk.strays[0].why;
+    delete d.desk.strays[0].changes;
+    p.send(d);
+    assert.ok(!stray().includes('The service was closed.'));
+  });
+
+  test('the sentence is said once when it changes, not at each redraw, and not over another tab', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      const region = p.$('[role="status"]');
+      assert.strictEqual(region.textContent, 'Since you last looked: 1 new, 2 changed, 1 back.');
+      region.textContent = '';
+      p.send(moved());
+      p.$('.dropped button').click();
+      assert.strictEqual(region.textContent, '');
+      const less = moved();
+      less.desk.since = { new: 0, changed: 1, back: 0 };
+      p.send(less);
+      assert.strictEqual(region.textContent, 'Since you last looked: 1 changed.');
+    }
+    const q = page('main.js');
+    q.send(data());
+    q.all('.tab').find((t) => t.textContent === 'Board')!.click();
+    q.send(moved());
+    assert.strictEqual(q.$('[role="status"]').textContent, '');
+    q.all('.tab').find((t) => t.textContent?.startsWith('CEO page'))!.click();
+    assert.strictEqual(q.$('[role="status"]').textContent, 'Since you last looked: 1 new, 2 changed, 1 back.');
+  });
+
+  const PROJECT = 'demo|demo|';
+  /** As the host sends them after a press: the same entries, seen. */
+  const told = (more: object = {}) => {
+    const d = moved();
+    d.desk.dropped = d.desk.dropped.map((x: object) => Object.assign({}, x, { seen: true }, more));
+    return d;
+  };
+  const opened = (p: { state(): unknown }) => (p.state() as { dropped?: Record<string, string[]> }).dropped?.[PROJECT];
+  const ids = (p: { all(sel: string): HTMLElement[] }) => p.all('[data-dropped]').map((l) => l.dataset.dropped);
+
+  test('of a dropped ask the saved state holds its ID, and no word', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      p.$('.dropped button').click();
+      p.send(told());
+      assert.deepStrictEqual(opened(p), ['CEO-12', 'CEO-13']);
+      for (const saved of [...p.writes, JSON.stringify(p.state())]) {
+        assert.ok(!/kettle|repaired|hidden|withdrawn|overtaken|2026-12-2/i.test(saved), saved);
+      }
+    }
+  });
+
+  test('the open line shows what the host sends as it stands now, also after a reload; folding drops the keys', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      const head = () => p.$<HTMLButtonElement>('.dropped button');
+      head().click();
+      // It turned private, and ended another way: nothing the view had before stands beside what is sent now.
+      p.send(told({ private: true, how: 'overtaken' }));
+      assert.deepStrictEqual(p.all('[data-dropped]').map((l) => l.textContent), ['CEO-12 privateOvertaken by events', 'CEO-13 privateOvertaken by events']);
+      assert.strictEqual(head().textContent, '\u25be Dropped since you last looked (2)');
+      const again = page(script, p.state());
+      again.send(told());
+      assert.deepStrictEqual(ids(again), ['CEO-12', 'CEO-13']);
+      head().click();
+      assert.strictEqual(p.$('.dropped'), null, 'all seen: no line');
+      assert.strictEqual(opened(p), undefined);
+    }
+  });
+
+  test('only what was not seen is counted and told; one seen earlier is not shown again', () => {
+    const d = moved();
+    d.desk.dropped[0].seen = true;
+    const p = open('sidebar.js', d);
+    assert.strictEqual(p.$('.dropped button').textContent, '\u25b8 Dropped since you last looked (1)');
+    p.$('.dropped button').click();
+    assert.deepStrictEqual(p.posted, [{ type: 'sawDropped', ids: ['CEO-13'] }]);
+    assert.deepStrictEqual(ids(p), ['CEO-13']);
+    assert.strictEqual(open('sidebar.js', told()).$('.dropped'), null);
+  });
+
+  test('one dropped while the line is open joins it, is not told, and brings the line back after folding', () => {
+    const p = open('sidebar.js', moved());
+    const head = () => p.$<HTMLButtonElement>('.dropped button');
+    head().click();
+    p.posted.length = 0;
+    const more = told();
+    more.desk.dropped.push({ id: 'CEO-14', how: 'gone' });
+    p.send(more);
+    assert.deepStrictEqual(ids(p), ['CEO-12', 'CEO-13', 'CEO-14']);
+    assert.strictEqual(p.$('[data-dropped="CEO-14"]').textContent, 'CEO-14 No longer on record');
+    assert.deepStrictEqual(p.posted, []);
+    assert.strictEqual(opened(p)?.length, 2);
+    head().click();
+    assert.strictEqual(head().textContent, '\u25b8 Dropped since you last looked (1)');
+  });
+
+  test('a line left open is folded at the next start where nothing of what it showed is sent any more', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      p.$('.dropped button').click();
+      // A new start: none of the seen ones is sent, and another ask was dropped since.
+      const later = moved();
+      later.desk.dropped = [{ id: 'CEO-14', how: 'gone' }];
+      const again = page(script, p.state());
+      again.send(later);
+      again.posted.length = 0;
+      const head = again.$<HTMLButtonElement>('.dropped button');
+      assert.strictEqual(head.getAttribute('aria-expanded'), 'false');
+      assert.strictEqual(opened(again), undefined);
+      head.click();
+      assert.deepStrictEqual(again.posted, [{ type: 'sawDropped', ids: ['CEO-14'] }]);
+    }
+  });
+
+  test('a failed reading while the keyboard is on the dropped line throws nothing', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      p.$<HTMLButtonElement>('.dropped button').focus();
+      const failed = data();
+      delete failed.desk;
+      failed.ok = false;
+      // `send` asserts that the page raised no error.
+      p.send(failed);
+    }
+  });
+
+  test('an entry that leaves the host\'s list leaves the line; with nothing left the line and its keys go', () => {
+    const p = open('sidebar.js', moved());
+    p.$('.dropped button').click();
+    const one = told();
+    one.desk.dropped.shift();
+    p.send(one);
+    assert.deepStrictEqual(ids(p), ['CEO-13']);
+    // As after a restart of VS Code: the host sends none of the seen ones.
+    const none = moved();
+    none.desk.dropped = [];
+    p.send(none);
+    assert.strictEqual(p.$('.dropped'), null);
+    assert.strictEqual(opened(p), undefined);
+  });
+
+  test('what is opened is kept by project: another one\'s line is not open', () => {
+    const p = open('sidebar.js', moved());
+    p.$('.dropped button').click();
+    const other = moved();
+    other.project.folder = 'other';
+    p.send(other);
+    assert.strictEqual(p.$('.dropped button').getAttribute('aria-expanded'), 'false');
+    p.send(told());
+    assert.deepStrictEqual(ids(p), ['CEO-12', 'CEO-13'], 'back, it is as it was left');
+  });
+
+  test('where the dropped line goes from under the keyboard, the focus goes to the heading and stays there', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const only = told();
+      Object.assign(only.desk, { open: [], strays: [], closed: [], closedTotal: 0, ready: 0, submitted: 0, since: { new: 0, changed: 0, back: 0 } });
+      // With asks and without any.
+      for (const after of [told(), only]) {
+        const before = JSON.parse(JSON.stringify(after));
+        before.desk.dropped = moved().desk.dropped;
+        const p = open(script, before);
+        const head = () => p.$<HTMLButtonElement>('.dropped button');
+        head().click();
+        p.send(after);
+        head().focus();
+        head().click();
+        assert.strictEqual(p.$('.dropped'), null);
+        const heading = () => p.$(script === 'main.js' ? '#app h1' : '#app h2');
+        assert.strictEqual(p.doc.activeElement, heading());
+        assert.strictEqual(heading().getAttribute('tabindex'), '-1');
+        p.send(after);
+        assert.strictEqual(p.doc.activeElement, heading(), 'through a redraw too');
+      }
+    }
+  });
+
+  test('the region stops saying the sentence once all is seen, and a failed reading says nothing again', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const p = open(script, moved());
+      const region = p.$('[role="status"]');
+      const failed = data();
+      delete failed.desk;
+      failed.ok = false;
+      region.textContent = '';
+      p.send(failed);
+      p.send(moved());
+      assert.strictEqual(region.textContent, '');
+      const less = moved();
+      less.desk.since = { new: 1, changed: 0, back: 0 };
+      p.send(less);
+      p.send(data());
+      assert.strictEqual(region.textContent, '');
+    }
+    const q = open('main.js', moved());
+    q.all('.tab').find((t) => t.textContent === 'Board')!.click();
+    q.send(data());
+    assert.strictEqual(q.$('[role="status"]').textContent, '', 'also over another tab');
+  });
+
+  test('a drag that leaves words of a marked card selected is no look; a press on its button still is', () => {
+    const p = open('main.js', moved());
+    const title = p.card('CEO-3').querySelector<HTMLElement>('h3')!;
+    const selection = p.doc.defaultView!.getSelection()!;
+    selection.selectAllChildren(title);
+    title.click();
+    assert.deepStrictEqual(p.posted, []);
+    p.card('CEO-3').querySelectorAll<HTMLButtonElement>('.choice')[0].click();
+    assert.deepStrictEqual(p.posted, [seen(moved(), 'CEO-3')]);
+    // Words selected outside the card are not this press's doing.
+    selection.selectAllChildren(p.$('.lead'));
+    p.card('CEO-4').querySelector<HTMLElement>('h3')!.click();
+    assert.strictEqual(p.posted.length, 2);
+  });
+
+  test('an ask that comes back as it was, marked again, can be told as seen again, by a press and by Mark all', () => {
+    for (const script of ['main.js', 'sidebar.js'] as const) {
+      const marked = (since?: string) => {
+        const d = data();
+        d.desk.open[0].since = since;
+        d.desk.since = { new: since === 'new' ? 1 : 0, changed: 0, back: since === 'back' ? 1 : 0 };
+        return d;
+      };
+      const p = open(script, marked('new'));
+      for (const press of [() => p.$('.since').click(), () => p.button('Mark all as seen').click()]) {
+        p.send(marked('new'));
+        p.posted.length = 0;
+        press();
+        assert.strictEqual(p.posted.length, 1);
+        p.send(marked());
+        p.send(marked('back'));
+        press();
+        assert.strictEqual(p.posted.length, 2, 'told again');
+        assert.deepStrictEqual(p.posted[1], p.posted[0], 'the same revision and words');
+      }
     }
   });
 });

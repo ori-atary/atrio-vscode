@@ -10,6 +10,7 @@ window.addEventListener('message', (e) => {
   const m = e.data;
   if (m && m.type === 'data') {
     data = m.data;
+    sawSent.clear();
     render();
   }
 });
@@ -24,8 +25,10 @@ function render() {
   // Each data message redraws the view; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
   const keep = act && act.dataset && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop } : null;
+  const was = liveRegion.textContent;
   clearSentAnswers(data, ui, store.save);
   clearCommittedDrafts(data, ui, store.save);
+  announceSince(data, was);
   draw(data);
   if (keep) {
     restoreFocus(app, keep);
@@ -251,6 +254,7 @@ function draw(d) {
   const asks = desk ? deskShown(d, ui, TOP) : [];
   const ids = groups.flatMap((g) => g.top.map((n) => n.id)).concat(asks.map((a) => 'ask:' + a.id));
   if (desk) {
+    append(needs, deskMoved(d, store));
     deskSidebar(needs, d, asks, ids, store);
     if (!c.listed && c.other) {
       needs.appendChild(h('h3', { class: 'group' }, 'Also asked, with no ID'));

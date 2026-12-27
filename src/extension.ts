@@ -8,6 +8,7 @@ import { Deliverer, DeliveryUi } from './actions/deliver';
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Controller, realDeskUi, registerMessageDocument } from './controller';
 import { pickHelp } from './actions/help';
+import { LastLook } from './actions/lastLook';
 import { isProject, MARKERS, projectsBelow } from './data/project';
 import { Snapshot } from './data/types';
 import { PanelModel } from './model';
@@ -241,11 +242,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<PanelA
     ctoKnown: async () => !!(await model.readWindow('cto'))?.sessionId,
     stale: () => model.request('an answer met newer records', 0),
   });
-  const controller = new Controller(model, steps, deliverer, log, answers);
+  const looked = new LastLook(root, context.workspaceState);
+  // Every reading, so that an end that changes nothing on the screen is noted too.
+  context.subscriptions.push(
+    model.onDidRead((s) => {
+      void answers.see(s);
+      void looked.see(s);
+    }),
+  );
+  const controller = new Controller(model, steps, deliverer, log, answers, looked);
   controller.extVersion = String(context.extension?.packageJSON?.version ?? 'unknown');
   const sidebar = new SidebarProvider(context.extensionUri, model, steps, controller);
   const main = new MainPanel(context.extensionUri, model, steps, controller);
-  const status = new StatusBar(model, answers);
+  const status = new StatusBar(model, answers, looked);
   context.subscriptions.push(registerMessageDocument());
   context.subscriptions.push(model, steps, controller, sidebar, main, status);
   context.subscriptions.push(

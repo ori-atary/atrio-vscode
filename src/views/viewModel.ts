@@ -10,6 +10,7 @@ import { AgentPhase, BoardCard, Capacity, GaugeReading, GlossaryTerm, NeedItem, 
 import { StoredAnswer } from '../actions/answerDesk';
 import { stepStates } from '../actions/stepRules';
 import { buildDesk, Desk } from './desk';
+import type { Looked } from '../data/since';
 import type { Confirmation, PushConfirmation, StepEvidence, StepRecord, StepStates } from '../actions/stepRules';
 import type { Settings } from '../settings';
 import {
@@ -422,8 +423,8 @@ export function readingWords(r: RoleView): string {
   return `Context: ${now}. ${c.form === 'v2.7' ? c.lineText : `Hand-over line ${c.lineText}`}.${c.past ? ` ${c.past}.` : ''}`;
 }
 
-export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}, answers: Record<string, StoredAnswer> = {}): ViewData {
-  const desk = buildDesk(s, answers);
+export function toView(s: Snapshot, steps: StepRecord[], settings: Settings, projects = 1, confirmed: Record<string, Confirmation> = {}, pushed: Record<string, PushConfirmation> = {}, answers: Record<string, StoredAnswer> = {}, looked?: Looked): ViewData {
+  const desk = buildDesk(s, answers, looked);
   const flying = s.briefs.filter(inFlight);
   const shown = flying.slice(-MAX_IN_FLIGHT).reverse();
   return {

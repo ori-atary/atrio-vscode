@@ -1,10 +1,13 @@
 // The desk as the views draw it: the asks of the snapshot with what the CEO has committed to each. Pure.
 
 import { isWaiting, judge, messageOf, noSubmit, StoredAnswer } from '../actions/answerDesk';
-import { Ask } from '../data/asks';
+import { Ask, everyAsk } from '../data/asks';
 import { inProject } from '../data/fsutil';
+import { Dropped, droppedOf, Looked, Since, sinceOf, whyOf } from '../data/since';
 import { REQUEST_NUMBER } from './requestPage';
 import { BoardCard, Snapshot, Source } from '../data/types';
+
+export type { Dropped, Since };
 
 export interface Mark {
   id: string;
@@ -21,10 +24,13 @@ export interface Mark {
   held?: string;
   /** The ask's own words on what changed. */
   changes?: string;
+  /** Why its ask was dropped. */
+  why?: string;
 }
 
 export interface AskCard extends Ask {
   mark?: Mark;
+  since?: Since;
   /** `request`: the number whose page the link opens; `boardKey`: its card, where there is no page. */
   links: { label: string; boardKey?: string; request?: string }[];
 }
@@ -41,11 +47,38 @@ export interface Desk {
   noSubmit?: string;
   /** Exactly what Submit would copy now; empty with nothing to send or where Submit is refused. */
   message: string;
+  dropped: Dropped[];
+  since: Record<Since, number>;
 }
 
 const MAX_CLOSED_SHOWN = 30;
 
+const countMarks = (marks: Map<string, Since>): Record<Since, number> => {
+  const n = { new: 0, changed: 0, back: 0 };
+  for (const since of marks.values()) {
+    n[since]++;
+  }
+  return n;
+};
+
 const openAsks = (s: Snapshot): Ask[] => (s.asks?.asks ?? []).filter(isWaiting);
+
+/**
+ * What moved since he last looked: the open asks' marks by ID, and the dropped ones. Nothing before the panel has met
+ * the project's files, or from a reading that was not of them.
+ */
+export function movedOf(s: Snapshot, looked: Looked | undefined): { marks: Map<string, Since>; dropped: Dropped[] } {
+  if (!looked || s.asksRead !== 'files') {
+    return { marks: new Map(), dropped: [] };
+  }
+  const marks = new Map(
+    openAsks(s).flatMap((a): [string, Since][] => {
+      const since = sinceOf(looked.memory, a);
+      return since ? [[a.id, since]] : [];
+    }),
+  );
+  return { marks, dropped: droppedOf(looked.memory, everyAsk(s.asks), looked.told) };
+}
 
 /**
  * What still needs him: the open asks with no committed or submitted answer (a held one counts) and the board's
@@ -53,7 +86,7 @@ const openAsks = (s: Snapshot): Ask[] => (s.asks?.asks ?? []).filter(isWaiting);
  * answer: it counts apart.
  */
 export function waitingCount(s: Snapshot, stored: Record<string, StoredAnswer> = {}): number {
-  const asks = s.asks?.asks ?? [];
+  const asks = everyAsk(s.asks);
   const answered = (a: Ask) => !!stored[a.id] && judge(stored[a.id], asks).state !== 'held';
   return openAsks(s).filter((a) => a.state === 'open' && !answered(a)).length + s.needs.filter((n) => n.listed).length;
 }
@@ -66,7 +99,7 @@ export function unreadableText(s: Snapshot): string | undefined {
 
 /** The committed answers that still hold and wait for Submit. */
 export function readyCount(s: Snapshot, stored: Record<string, StoredAnswer> = {}): number {
-  const asks = s.asks?.asks ?? [];
+  const asks = everyAsk(s.asks);
   return openAsks(s).filter((a) => stored[a.id] && judge(stored[a.id], asks).state === 'committed').length;
 }
 
@@ -87,12 +120,15 @@ function links(ask: Ask, s: Snapshot): AskCard['links'] {
 }
 
 /** Undefined where no ask is on record and no answer of his is left without one. */
-export function buildDesk(s: Snapshot, stored: Record<string, StoredAnswer>): Desk | undefined {
-  const asks = s.asks?.asks ?? [];
+export function buildDesk(s: Snapshot, stored: Record<string, StoredAnswer>, looked?: Looked): Desk | undefined {
+  const asks = everyAsk(s.asks);
   const marks: { mark: Mark; done: boolean }[] = Object.values(stored).map((a) => {
     const j = judge(a, asks);
     const ask = asks.find((x) => x.id === a.answer.id);
-    const changes = j.state === 'held' ? ask?.changes : undefined;
+    // A dropped one says why; what changed before that would only mislead.
+    const droppedAsk = ask?.state === 'withdrawn' || ask?.state === 'overtaken';
+    const changes = j.state === 'held' && !droppedAsk ? ask?.changes : undefined;
+    const why = droppedAsk ? whyOf(ask) : undefined;
     // Of an ask that turned private, only its ID and his own answer are shown: not what he was shown before.
     const hidden = !!ask?.private;
     return {
@@ -108,19 +144,26 @@ export function buildDesk(s: Snapshot, stored: Record<string, StoredAnswer>): De
         submittedAt: a.submittedAt,
         held: j.held,
         changes,
+        ...(why ? { why } : {}),
       },
     };
   });
+  const moved = movedOf(s, looked);
   const card = (a: Ask): AskCard => ({
     ...a,
+    // The views get the mark, not what it was made from.
+    broughtBack: undefined,
+    changesPrint: undefined,
+    since: moved.marks.get(a.id),
     record: openable(a.record, s),
     alsoIn: a.alsoIn?.slice(0, 6) as Source[] | undefined,
     links: links(a, s),
     mark: marks.find((m) => m.mark.id === a.id && (isWaiting(a) || m.done))?.mark,
   });
   const open = openAsks(s);
-  const closed = asks.filter((a) => !isWaiting(a));
+  const closed = (s.asks?.asks ?? []).filter((a) => !isWaiting(a));
   const strays = marks.filter((m) => !m.done && !open.some((a) => a.id === m.mark.id)).map((m) => m.mark);
+  // Dropped ones are told only from files, where the asks are on the snapshot even when none is left.
   if (!s.asks && !strays.length) {
     return undefined;
   }
@@ -136,5 +179,7 @@ export function buildDesk(s: Snapshot, stored: Record<string, StoredAnswer>): De
     submitted: cards.filter((c) => c.mark?.state === 'submitted').length,
     noSubmit: refused,
     message: refused ? '' : messageOf(stored, s.project.prefix, asks),
+    dropped: moved.dropped,
+    since: countMarks(moved.marks),
   };
 }

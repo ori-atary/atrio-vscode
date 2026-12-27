@@ -5,8 +5,10 @@ import { ANSWERS_KEY, AnswerDesk, StoredAnswer } from '../../src/actions/answerD
 import { buildSnapshot } from '../../src/data/snapshot';
 import { machinePaths } from '../../src/data/gauge';
 import { Settings } from '../../src/settings';
-import { readyCount, unreadableText, waitingCount } from '../../src/views/desk';
+import { movedOf, readyCount, unreadableText, waitingCount } from '../../src/views/desk';
 import { toView } from '../../src/views/viewModel';
+import { everyAsk, MAX_CLOSED } from '../../src/data/asks';
+import { droppedOf, Memory, remember } from '../../src/data/since';
 import { cleanup, tmp } from '../helpers';
 
 const DAY = 86_400_000;
@@ -219,7 +221,8 @@ suite('desk: the list, Commit and Submit', function () {
     const d = (await view(root, h.d.entries())).desk;
     assert.deepStrictEqual(d?.strays.map((m) => [m.id, m.state, m.held]).sort(), [
       ['CEO-2', 'held', 'This ask is closed: answered on 23 Dec.'],
-      ['CEO-3', 'held', 'This ask is closed.'],
+      // A file that is gone says nothing of how its ask ended.
+      ['CEO-3', 'held', 'This ask is no longer on record.'],
     ]);
     assert.strictEqual(d?.strays.find((m) => m.id === 'CEO-2')?.words, 'mine');
     assert.strictEqual(d?.closed.find((c) => c.id === 'CEO-1')?.mark?.state, 'submitted');
@@ -327,16 +330,10 @@ suite('desk: the list, Commit and Submit', function () {
       await h.d.copyAgain();
       assert.strictEqual(h.clipboard.length, gone.length < 3 ? 2 : 1, String(gone));
       put(root, 'board/BOARD.md', board(bullets));
-      assert.strictEqual((await view(root, h.d.entries())).desk?.submitted, 3, 'back again');
+      // Back again: those whose bullet was seen to leave the list do not stand again by themselves.
+      const back = (await view(root, h.d.entries())).desk?.open.map((c) => c.mark?.state);
+      assert.deepStrictEqual(back, [1, 2, 3].map((n) => (gone.includes(n) ? 'held' : 'submitted')), String(gone));
     }
-    // Once files hold the asks, a missing one is said to be gone.
-    const moved = project(0);
-    put(moved, 'board/BOARD.md', board(bullets));
-    const m = desk(moved);
-    await commit(m, moved, 3, 0);
-    await m.d.submit();
-    const two = project(2);
-    fs.cpSync(path.join(two, 'board/decisions'), path.join(moved, 'board/decisions'), { recursive: true });
     // One not submitted, and one he saw in a file, are still said to be gone.
     const root = project(0);
     put(root, 'board/BOARD.md', board(bullets));
@@ -348,9 +345,24 @@ suite('desk: the list, Commit and Submit', function () {
     await commit(f, files, 2, 0);
     await f.d.submit();
     fs.rmSync(path.join(files, 'board/decisions/asks/CEO-2.md'));
-    for (const [where, who] of [[moved, m], [root, h], [files, f]] as const) {
+    for (const [where, who] of [[root, h], [files, f]] as const) {
       assert.deepStrictEqual((await view(where, who.d.entries())).desk?.strays.map((m) => m.held), ['This ask is no longer on record.']);
     }
+  });
+
+  test('a submitted answer to a bullet that is gone is recorded, also once the project has files', async () => {
+    const root = project(0);
+    put(root, 'board/BOARD.md', '# Board\n\n## Decisions waiting\n\n- CEO-3 r1: Which? Options: (A) left, (B) right.\n');
+    const h = desk(root);
+    await commit(h, root, 3, 0);
+    await h.d.submit();
+    put(root, 'board/BOARD.md', '# Board\n');
+    ask(root, 1);
+    const d = (await view(root, h.d.entries())).desk;
+    assert.deepStrictEqual([d?.strays, d?.submitted], [[], 0]);
+    await commit(h, root, 1, 0);
+    await h.d.submit();
+    assert.ok(!h.boxes.at(-1)!.detail.includes('CEO-3'));
   });
 
   test('bullets that become files: a submitted answer stays so but is not copied again, a committed one is held', async () => {
@@ -380,6 +392,271 @@ suite('desk: the list, Commit and Submit', function () {
     assert.ok(h.boxes.at(-1)!.detail.includes(`Left out, as they no longer hold:\nCEO-1: ${sent}`));
     await commit(h, root, 2, 0);
     assert.strictEqual((await view(root, h.d.entries())).desk?.open[1].mark?.state, 'committed');
+  });
+
+  const REOPENED = 'This question was closed after you answered, and is open again.';
+  const marks = async (root: string, h: ReturnType<typeof desk>) => (await view(root, h.d.entries())).desk?.open.map((c) => [c.mark?.state, c.mark?.held]);
+
+  test('an answer whose ask was seen to end is held when the ask is open again, at the same revision and words', async () => {
+    for (const state of ['answered', 'withdrawn', 'overtaken']) {
+      const root = project(2);
+      const h = desk(root);
+      await commit(h, root, 1, 0);
+      await h.d.submit();
+      await commit(h, root, 2, 0);
+      put(root, 'board/decisions/asks/CEO-1.md', closedFile(1, state));
+      put(root, 'board/decisions/asks/CEO-2.md', closedFile(2, state));
+      await h.d.see(await snap(root));
+      ask(root, 1);
+      ask(root, 2);
+      assert.deepStrictEqual(await marks(root, h), [['held', REOPENED], ['held', REOPENED]], state);
+      const s = await snap(root);
+      assert.strictEqual(waitingCount(s, h.d.entries()), 2, 'open again, so it counts');
+      await h.d.submit();
+      await h.d.copyAgain();
+      assert.strictEqual(h.clipboard.length, 1, 'only the first Submit copied anything');
+      // Committed anew, it goes.
+      await commit(h, root, 2, 0);
+      assert.strictEqual((await view(root, h.d.entries())).desk?.ready, 1);
+    }
+  });
+
+  test('a missing file, or one that cannot be read, has not ended', async () => {
+    const root = project(2);
+    const h = desk(root);
+    await commit(h, root, 1, 0);
+    await commit(h, root, 2, 0);
+    fs.rmSync(path.join(root, 'board/decisions/asks/CEO-1.md'));
+    put(root, 'board/decisions/asks/CEO-2.md', 'nonsense');
+    await h.d.see(await snap(root));
+    ask(root, 1);
+    ask(root, 2);
+    assert.deepStrictEqual(await marks(root, h), [['committed', undefined], ['committed', undefined]]);
+  });
+
+  test('where bullets are the record, the last one leaving a list that was read ends it; no list ends nothing', async () => {
+    const bullet = '- CEO-1 r1: Which way? Options: (A) left, (B) right.';
+    for (const [without, state] of [['## Decisions waiting\n', 'held'], ['## Something else\n', 'committed']]) {
+      const root = project(0);
+      put(root, 'board/BOARD.md', `# Board\n\n## Decisions waiting\n\n${bullet}\n`);
+      const h = desk(root);
+      await commit(h, root, 1, 0);
+      put(root, 'board/BOARD.md', `# Board\n\n${without}`);
+      await h.d.see(await snap(root));
+      put(root, 'board/BOARD.md', `# Board\n\n## Decisions waiting\n\n${bullet}\n`);
+      assert.strictEqual((await view(root, h.d.entries())).desk?.open[0].mark?.state, state);
+    }
+  });
+
+  test('closed and reopened while nothing watched: the record of changes tells; an answer kept by 0.8.0 is not held for it', async () => {
+    const root = project(2);
+    const state = memento();
+    const h = desk(root, state);
+    await commit(h, root, 1, 0);
+    await commit(h, root, 2, 0);
+    const kept = state.map.get(ANSWERS_KEY) as Record<string, { answers: Record<string, StoredAnswer> }>;
+    delete kept[root].answers['CEO-2'].seen.changesPrint;
+    for (const n of [1, 2]) {
+      ask(root, n, {}, { Changes: '- r1 (2026-12-22 10:00): brought back: asked again.' });
+    }
+    const got = await marks(root, desk(root, state));
+    assert.deepStrictEqual(got?.map((g) => g[0]), ['held', 'committed']);
+    assert.match(got?.[0][1] ?? '', /record of what changed/);
+  });
+
+  test('a question in a brief leaves the list once its answer stands behind it, and only then', async () => {
+    const root = project(0);
+    const brief = (items: string[]) => put(root, 'board/briefs/demo-20261220-1.md', `---\nid: demo-20261220-1\n---\n# Brief demo-20261220-1: A thing\n\n**Decisions for the CEO.**\n${items.map((i) => `- ${i}`).join('\n')}\n`);
+    const listed = async () => (await snap(root)).needs.map((n) => n.question.replace('Brief demo-20261220-1: ', ''));
+    const answered = [
+      'Which colour? Answered (2026-12-21): blue.',
+      'Which day? **Answered (2026-12-21 10:00, in the window):** Thursday.',
+    ];
+    const open = [
+      'Which shop? Answered (2026-12-21): the old one?',
+      'Which van? Answered (2026-12-21):',
+      'Which road? Answered: the north one.',
+      'Which hour? Answered on 2026-12-21: noon.',
+      'Which hat? Not yet answered (2026-12-21): none.',
+    ];
+    brief([...answered, ...open]);
+    assert.deepStrictEqual(await listed(), open.map((o) => o.replace(/\*/g, '')));
+    // A state line repeating an answered question asks nothing new; one that only points at a brief with nothing left
+    // to ask is listed as it stands.
+    put(root, 'board/state/cto.md', '# CTO\n\n## Work in flight\n\n- demo-20261220-1: one question waits for the CEO.\n');
+    brief([answered[0]]);
+    assert.deepStrictEqual((await listed()).length, 1);
+  });
+
+  test('a dropped ask says why on the card of his answer; "What changed" does not stand there', async () => {
+    const root = project(3);
+    const h = desk(root);
+    for (const n of [1, 2, 3]) {
+      await commit(h, root, n, 0);
+    }
+    const changes = '- r1: something was reworded.';
+    put(root, 'board/decisions/asks/CEO-1.md', askFile(1, { state: 'withdrawn', closed: '2026-12-26 09:00' }, { Answer: 'The plan was dropped.', Changes: changes }));
+    put(root, 'board/decisions/asks/CEO-2.md', askFile(2, { state: 'overtaken', private: 'yes', closed: '2026-12-26 09:00' }, { Answer: 'A secret reason.' }));
+    put(root, 'board/decisions/asks/CEO-3.md', askFile(3, { state: 'open' }, { Changes: changes }));
+    const strays = (await view(root, h.d.entries())).desk?.strays ?? [];
+    const by = (id: string) => strays.find((m) => m.id === id);
+    assert.deepStrictEqual([by('CEO-1')?.held, by('CEO-1')?.why, by('CEO-1')?.changes], ['This ask is closed: withdrawn on 26 Dec.', 'The plan was dropped.', undefined]);
+    assert.strictEqual(by('CEO-2')?.why, undefined);
+    assert.ok(!JSON.stringify(strays).includes('secret'));
+  });
+
+  const BULLET = '- CEO-1 r1: Which way? Options: (A) left, (B) right.';
+  const onBoard = (rows: string[]) => `# Board\n\n## Decisions waiting\n\n${rows.join('\n')}\n`;
+
+  test('an answer to a bullet that was seen to leave is held also where the ask is a file by now', async () => {
+    const root = project(0);
+    put(root, 'board/BOARD.md', onBoard([BULLET]));
+    const h = desk(root);
+    await commit(h, root, 1, 0);
+    await h.d.submit();
+    put(root, 'board/BOARD.md', onBoard([]));
+    await h.d.see(await snap(root));
+    ask(root, 1);
+    assert.deepStrictEqual(await marks(root, h), [['held', REOPENED]]);
+    assert.strictEqual(waitingCount(await snap(root), h.d.entries()), 1);
+  });
+
+  test('a missing file ends no answer given to a bullet, and an empty board none given to a file', async () => {
+    const root = project(0);
+    put(root, 'board/BOARD.md', onBoard([BULLET]));
+    const h = desk(root);
+    await commit(h, root, 1, 0);
+    fs.mkdirSync(path.join(root, 'board/decisions/asks'), { recursive: true });
+    await h.d.see(await snap(root));
+    assert.strictEqual(h.d.entries()['CEO-1'].ended, undefined);
+    const files = project(1);
+    const f = desk(files);
+    await commit(f, files, 1, 0);
+    fs.rmSync(path.join(files, 'board/decisions'), { recursive: true });
+    put(files, 'board/BOARD.md', onBoard([]));
+    await f.d.see(await snap(files));
+    assert.strictEqual(f.d.entries()['CEO-1'].ended, undefined);
+  });
+
+  test('a reading that began before the answer was given does not end it', async () => {
+    const root = project(1);
+    const h = desk(root);
+    put(root, 'board/decisions/asks/CEO-1.md', closedFile(1));
+    const stale = await snap(root);
+    ask(root, 1);
+    h.now = stale.builtAt + 1000;
+    await commit(h, root, 1, 0);
+    await h.d.see(stale);
+    assert.strictEqual(h.d.entries()['CEO-1'].ended, undefined);
+    await h.d.see({ ...stale, builtAt: h.now + 1 });
+    assert.strictEqual(h.d.entries()['CEO-1'].ended, true);
+  });
+
+  test('a closed ask past the reader\'s limit is on record: never taken for a missing file', async () => {
+    const root = project(2);
+    const h = desk(root);
+    for (const n of [1, 2]) {
+      await commit(h, root, n, 0);
+    }
+    await h.d.submit();
+    const s = await snap(root);
+    const looked = remember(undefined, s.asks!.asks);
+    for (let n = 3; n < 3 + MAX_CLOSED; n++) {
+      put(root, `board/decisions/asks/CEO-${n}.md`, closedFile(n));
+    }
+    put(root, 'board/decisions/asks/CEO-1.md', closedFile(1));
+    put(root, 'board/decisions/asks/CEO-2.md', askFile(2, { state: 'withdrawn', private: 'yes', closed: '2026-12-23 09:00' }, { Answer: 'A.' }));
+    const full = await snap(root);
+    assert.strictEqual(full.asks?.asks.length, MAX_CLOSED);
+    const now = remember(looked, everyAsk(full.asks));
+    assert.deepStrictEqual(droppedOf(now, everyAsk(full.asks)), [{ id: 'CEO-2', how: 'withdrawn', closed: '2026-12-23 09:00', private: true }]);
+    // What the views are given, from a memory that last saw both open: the answered one is not told as gone.
+    const open = { 'CEO-1': { rev: 1, print: 'p', closed: true as const }, 'CEO-2': { rev: 1, print: 'p', closed: true as const } };
+    assert.deepStrictEqual(movedOf(full, { memory: open }).dropped.map((x) => [x.id, x.how]), [['CEO-2', 'withdrawn']]);
+    await h.d.see(full);
+    assert.deepStrictEqual([h.d.entries()['CEO-1'].ended, h.d.entries()['CEO-2'].ended], [true, true]);
+    const d = (await view(root, h.d.entries())).desk;
+    assert.deepStrictEqual([d?.closedTotal, d?.strays.map((m) => m.held)], [MAX_CLOSED, ['This ask is closed: withdrawn on 23 Dec.']]);
+    // It turned private: not what he was shown before.
+    assert.match(d?.strays[0].question ?? '', /^A private question/);
+    ask(root, 1);
+    ask(root, 2);
+    await h.d.copyAgain();
+    assert.strictEqual(h.clipboard.length, 1, 'neither old answer is copied again');
+  });
+
+  test('a question stays listed in any writing but the one strict form of an answer', async () => {
+    const root = project(0);
+    const brief = (body: string) => put(root, 'board/briefs/demo-20261220-1.md', `---\nid: demo-20261220-1\n---\n# Brief demo-20261220-1: A thing\n\n**Decisions for the CEO.**\n${body}\n`);
+    const count = async () => (await snap(root)).needs.length;
+    const A = 'Answered (2026-12-21): blue.';
+    const stay = [
+      `Which colour\u061f ${A.replace('blue.', 'blue\u061f')}`,
+      `Which colour? Answered (2026-12-21): blue\uff1f`,
+      `Which colour\u2047 Which size\u2047 ${A}`,
+      `Which colour? And which size? ${A}`,
+      `(1) Which colour, and (2) which size? ${A}`,
+      `${A.replace('Answered', 'Which colour? Answered')} Still open: choose the size, S or M.`,
+      `Pick the colour. Pick the size. ${A}`,
+      `Which colour? Default: blue, or is it green? ${A}`,
+      `_Which colour?_ Which size? ${A}`,
+      `Which colour?; which size? ${A}`,
+      `\u00abWhich colour?\u00bb which size? ${A}`,
+      `Which colour?And which size? ${A}`,
+      `Which colour? Answered (2026-12-21): ${'blue and '.repeat(600)}blue.`,
+    ];
+    for (const body of stay) {
+      brief(body);
+      assert.strictEqual(await count(), 1, body.slice(0, 80));
+    }
+    for (const body of [
+      'Which colour? Asked 14:07. Default: yes. Answered (2026-12-21 15:00): blue, as in `logo.v2.svg`.',
+      'Pick a colour for the logo. Recommended: blue. Answered (2026-12-21): blue.',
+    ]) {
+      brief(body);
+      assert.strictEqual(await count(), 0, body);
+    }
+  });
+
+  test('an answered question takes a state line with it only where the words are the same', async () => {
+    const root = project(0);
+    put(root, 'board/briefs/demo-20261220-1.md', '---\nid: demo-20261220-1\n---\n# Brief demo-20261220-1: A thing\n\n**Decisions for the CEO.**\n- Approve the hosting vendor contract as it waits for the CEO? Answered (2026-12-21): yes.\n- Which day?\n');
+    const state = (line: string) => put(root, 'board/state/cto.md', `# CTO\n\n## Work in flight\n\n- ${line}\n`);
+    const listed = async () => (await snap(root)).needs.length;
+    state('Approve the hosting vendor contract as it waits for the CEO?');
+    assert.strictEqual(await listed(), 1, 'the open one alone');
+    state('demo-20261220-1 waits for the CEO: approve the hosting vendor contract renewal at double the price?');
+    assert.strictEqual(await listed(), 2);
+  });
+
+  test('the dropped line says nothing where no list was read', async () => {
+    const s = await snap(project(1));
+    const looked = { memory: { 'CEO-9': { rev: 1, print: 'p', closed: true as const } } };
+    assert.strictEqual(movedOf(s, looked).dropped.length, 1);
+    for (const asksRead of [undefined, 'board' as const]) {
+      assert.strictEqual(movedOf({ ...s, asksRead }, looked).dropped.length, 0);
+    }
+  });
+
+  test('the desk has the marks and the dropped ones, also with no ask open, and the views get no more than the mark', async () => {
+    const root = project(2);
+    const s = await snap(root);
+    const looked = remember(undefined, s.asks!.asks);
+    ask(root, 1, { rev: '2' }, { Changes: '- r2: brought back: again.' });
+    put(root, 'board/decisions/asks/CEO-2.md', closedFile(2, 'withdrawn'));
+    ask(root, 3);
+    const look = async (memory: Memory) => toView(await snap(root), [], SETTINGS, 1, {}, {}, {}, { memory }).desk;
+    let now = remember(looked, (await snap(root)).asks!.asks);
+    const d = await look(now);
+    assert.deepStrictEqual(d?.open.map((c) => [c.id, c.since]), [['CEO-1', 'back'], ['CEO-3', 'new']]);
+    assert.deepStrictEqual([d?.since, d?.dropped.map((x) => [x.id, x.how, x.why])], [{ new: 1, changed: 0, back: 1 }, [['CEO-2', 'withdrawn', 'A.']]]);
+    assert.ok(d?.open.every((c) => c.broughtBack === undefined && c.changesPrint === undefined));
+    // Only a dropped one left to tell, and its file gone: still a desk.
+    for (const n of [1, 2, 3]) {
+      fs.rmSync(path.join(root, `board/decisions/asks/CEO-${n}.md`), { force: true });
+    }
+    now = { 'CEO-2': { rev: 1, print: 'p', closed: true } };
+    assert.deepStrictEqual((await look(now))?.dropped, [{ id: 'CEO-2', how: 'gone' }]);
   });
 
   test('Copy again checks once more after the box', async () => {

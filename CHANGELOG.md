@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.0 (experimental)
+
+The list of what waits for you follows the records more closely, and you see at a glance what moved.
+
+**Install it from a VS Code window that holds no role panels, or into its own VS Code profile:** installing can reload
+the window, and a reload ends every Claude Code panel in it.
+
+- **What moved since you last looked.** An ask is marked **New**, **Changed** or **Back again** until you press on it, in
+  the sidebar and on the CEO page. **Mark all as seen** takes all marks off. The status bar says how many changes there are.
+- **Dropped since you last looked.** Asks you had on your list that were withdrawn or overtaken, or whose file is gone,
+  stand in one line until you open it, each with how it ended and, where the record says it, why.
+- **An ask that is open again counts again.** An answer you gave before it was closed no longer stands by itself when it
+  comes back, even in the same words: the card asks you to look once more. The guide names the one case the panel cannot
+  see.
+- **A dropped ask says why,** also on the card of the answer you had already given.
+- **An answered question in a brief leaves the list,** where its answer stands behind it as
+  `Answered (2026-12-22): yes.`
+
+**What it needs in your project.** The marks and the dropped line are for asks that have a file each, in
+`board/decisions/asks/`. Where asks are bullets on the board there are no marks and no dropped line; the rest of
+this version applies. The first time you open a project nothing is marked: what is there counts as seen.
+
 ## 0.8.0 (experimental)
 
 One list of what waits for you, answered at your own pace and copied as one message, and a page for each request.

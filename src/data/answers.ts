@@ -16,6 +16,8 @@ export interface Seen {
   print: string;
   question: string;
   option?: string;
+  /** Of the record's "## Changes"; an answer kept by 0.8.0, and one to a bullet, has none. */
+  changesPrint?: string;
 }
 
 export type Verdict = 'holds' | 'changed' | 'closed' | 'gone' | 'unreadable' | 'no such option';
@@ -96,9 +98,7 @@ export function checkAnswer(answer: Answer, seen: Seen, asks: Ask[]): Check {
   const found = asks.filter((a) => a.id === answer.id);
   const ask = found[0];
   if (!ask) {
-    // Past the limit of closed asks an old one is no longer listed.
-    const below = Number(answer.id.slice(4)) < Math.max(0, ...asks.map((a) => a.n));
-    return { verdict: below ? 'closed' : 'gone' };
+    return { verdict: 'gone' };
   }
   if (found.length > 1 || ask.state === 'unreadable') {
     return { verdict: 'unreadable' };
