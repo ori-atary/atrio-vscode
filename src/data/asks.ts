@@ -41,6 +41,10 @@ export interface Ask {
   forExactly?: string;
   more: More[];
   changes?: string;
+  /** The fingerprint of a file's "## Changes" part; not in `print`, so that no kept answer is held by an update. */
+  changesPrint?: string;
+  /** The highest revision a "brought back:" bullet of that part names. */
+  broughtBack?: number;
   answer?: string;
   request?: string;
   /** `request` taken apart, for links: "22, 176" is two. */
@@ -61,7 +65,19 @@ export interface Ask {
 export interface Asks {
   from: 'files' | 'board' | 'none';
   asks: Ask[];
+  /** The folder could not be listed: the empty list says nothing of what is on record. */
+  unlisted?: true;
+  /** The closed asks past MAX_CLOSED: not listed, but on record. Only ID, revision, state and time are kept. */
+  older?: Ask[];
 }
+
+/** Every ask on record, for whoever asks what became of one. */
+export const everyAsk = (a: { asks: Ask[]; older?: Ask[] } | undefined): Ask[] => (a ? [...a.asks, ...(a.older ?? [])] : []);
+
+// A private one keeps its fixed title, so that nothing he was shown before is shown for it.
+const stub = ({ id, n, rev, type, state, closed, private: hidden, question, src }: Ask): Ask => ({
+  id, n, rev, type, state, closed, private: hidden, question: hidden ? question : '', options: [], requests: [], more: [], print: '', src,
+});
 
 export const MAX_ASK_BYTES = 64 * 1024;
 export const MAX_CLOSED = 500;
@@ -186,7 +202,11 @@ export async function readAsks(root: string): Promise<Asks> {
   const dir = path.join(root, 'board', 'decisions', 'asks');
   const folder = await fs.promises.lstat(dir).catch(() => undefined);
   if (folder?.isDirectory()) {
-    return { from: 'files', asks: ordered(await fromFiles(dir)) };
+    const read = await fromFiles(dir).catch(() => undefined);
+    if (!read) {
+      return { from: 'files', asks: [], unlisted: true };
+    }
+    return { from: 'files', asks: ordered(read.asks), ...(read.older.length ? { older: read.older.map(stub) } : {}) };
   }
   const board = await readText(path.join(root, 'board', 'BOARD.md'));
   // A commented-out example is no ask; each of its lines stays as an empty comment, so the line numbers hold.
@@ -223,15 +243,16 @@ function ordered(asks: Ask[]): Ask[] {
 /**
  * The entries of a folder that `numberOf` takes, highest number first. Each is read up to the cap; a link or a folder
  * is not followed, and `parse` gets null for it and for a file that cannot be opened. All open records are kept,
- * closed ones only up to MAX_CLOSED, the highest numbers.
+ * closed ones only up to MAX_CLOSED, the highest numbers; the others go to `left`.
  */
 export async function readFolder<T>(
   dir: string,
   numberOf: (name: string) => number | undefined,
   parse: (name: string, n: number, raw: string | null, tooLong: boolean) => T,
   isClosed: (value: T) => boolean,
+  left?: (value: T) => void,
 ): Promise<T[]> {
-  const entries = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true });
   const files = entries
     .flatMap((e) => {
       const n = numberOf(e.name);
@@ -247,12 +268,15 @@ export async function readFolder<T>(
     const value = parse(f.name, f.n, text, (stat?.size ?? 0) > MAX_ASK_BYTES);
     if (!isClosed(value) || closed++ < MAX_CLOSED) {
       out.push(value);
+    } else {
+      left?.(value);
     }
   }
   return out;
 }
 
-async function fromFiles(dir: string): Promise<Ask[]> {
+async function fromFiles(dir: string): Promise<{ asks: Ask[]; older: Ask[] }> {
+  const older: Ask[] = [];
   const read = await readFolder(
     dir,
     (name) => (/\.md$/i.test(name) ? Number(/^CEO-([1-9]\d{0,8})\.md$/.exec(name)?.[1] ?? 0) : undefined),
@@ -266,6 +290,7 @@ async function fromFiles(dir: string): Promise<Ask[]> {
       return fromFile(`CEO-${n}`, n, text, tooLong ? ['The file is longer than 64 KB, so only its start was read.'] : []);
     },
     (r) => !waiting(r.ask),
+    (r) => older.push(r.ask),
   );
   const asks = read.map((r) => r.ask);
   for (const r of read) {
@@ -276,7 +301,7 @@ async function fromFiles(dir: string): Promise<Ask[]> {
       other.problem = other.problem ? `${other.problem} ${note}` : note;
     }
   }
-  return asks;
+  return { asks, older };
 }
 
 /**
@@ -426,6 +451,14 @@ export function readForm(raw: string): {
 /** A part given again, and whether with the same words. */
 export function partsTwice(sections: Part[], parts: Map<string, Line[]>): { key: string; same: boolean; part: Part }[] {
   return sections.filter((p) => parts.get(p.key) !== p.body).map((part) => ({ key: part.key, same: inner(part.body) === inner(parts.get(part.key)), part }));
+}
+
+const BROUGHT_BACK = /^r([1-9]\d{0,8})\s*(?:\([^()]*\))?\s*:\s*brought back:/i;
+
+/** Taken before a private ask is hidden: of the words, only the number is kept. */
+function broughtBack(body: Line[] | undefined): number | undefined {
+  const revs = items(body ?? [], false).list.flatMap((i) => BROUGHT_BACK.exec(i.rows[0].replace(HIDDEN, ''))?.[1] ?? []).map(Number);
+  return revs.length ? Math.max(...revs) : undefined;
 }
 
 const STATES = ['open', 'answered', 'withdrawn', 'overtaken'];
@@ -623,7 +656,10 @@ function fromFile(id: string, n: number, raw: string, first: string[]): { ask: A
     goesOn: prose('goes on without it', 600),
     forExactly: exact(parts.get('for exactly')),
     more,
-    changes: block(parts.get('changes')),
+    // Read after "What changed:", where the mark of a list item would stand as a stray dash.
+    changes: block(parts.get('changes'))?.replace(/^[-*] +(?=r\d+\b)/gm, ''),
+    changesPrint: createHash('sha256').update(inner(parts.get('changes')), 'utf8').digest('hex'),
+    broughtBack: broughtBack(parts.get('changes')),
     answer,
     request: none(line(field('request'), 80)),
     requests: requestsIn(none(line(field('request'), 80))),

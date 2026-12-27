@@ -50,6 +50,9 @@ export class PanelModel implements vscode.Disposable {
   private outside: string[] = [];
   private visibleViews = 0;
   private disposables: vscode.Disposable[] = [];
+  private readonly read = new vscode.EventEmitter<Snapshot>();
+  /** Every reading, one that changes nothing on the screen too, before the views are told of a change. */
+  readonly onDidRead = this.read.event;
   private readonly changed = new vscode.EventEmitter<Snapshot>();
   readonly onDidChange = this.changed.event;
   private settings: Settings;
@@ -203,6 +206,7 @@ export class PanelModel implements vscode.Disposable {
     }
     this.current = snap;
     this.outside = outside;
+    this.read.fire(snap);
     if (key !== this.currentKey) {
       this.currentKey = key;
       // A minute passing redraws the ages; only a change of the records is logged.
@@ -305,6 +309,7 @@ export class PanelModel implements vscode.Disposable {
     if (this.quick) {
       clearInterval(this.quick);
     }
+    this.read.dispose();
     this.changed.dispose();
     for (const d of this.disposables) {
       d.dispose();

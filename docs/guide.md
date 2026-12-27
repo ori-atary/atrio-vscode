@@ -21,7 +21,8 @@ refresh button and **?** for help.
   the tab, the headline and the status bar. The "Decisions for the CEO" of each brief in flight and the lines of the
   CTO's state worded as a wait on you (marked *inferred*) come after it, under **Named in a brief or a state file:
   may come later, or be answered already**: you can answer them, but no button is marked as the one to press.
-  "None open." gives no card. Where your board keeps no "Decisions waiting" list, the page, the sidebar and the
+  "None open." gives no card, nor does a brief's question once its answer stands behind it in one sentence, as in
+  "May the menus go? Default: yes. Answered (2026-12-22): yes." Written any other way, it stays listed. Where your board keeps no "Decisions waiting" list, the page, the sidebar and the
   tooltip say so and give the number of questions named elsewhere; where the list is empty, they say that none waits
   and still give that number. Each group shows its first twelve and says how many it leaves out. A state line that asks a brief's own question is not a second card: it shows on the brief's card
   under **Also in**, with a link to its line. It folds only when it names the brief and its words match the decision,
@@ -191,9 +192,25 @@ warning where it needs another look (press one to go to it), the message exactly
    that no longer holds is named and left out, and so is a letter that stands for other words since the question moved
    from the board into a file.
 
+**What moved since you last looked.** Where each ask has a file of its own, one that moved carries a mark: **New**,
+**Changed**, or **Back again** for one that was closed and is open again. A line over the list counts them. A mark goes when you
+press on the card, on the mark, or on its row in the panel beside it; in the sidebar, when you open its line or press the
+mark. It never goes only because the page was on the screen. **Mark all as seen** takes off all of them. Marks change neither the order of the list nor the count of
+what waits for you. The first time the panel sees a project's asks, nothing is marked. An ask whose record cannot be read has no mark.
+
+**Dropped since you last looked** is one line for asks you had on your list that were withdrawn or overtaken by events, or
+whose file is gone. Open it to read how each ended and, where the record says it, why; that also marks them as seen. They
+stay in sight there until you fold the line, or restart or reload VS Code. Those with a file are also under **Closed asks** on
+the CEO page, which shows the newest thirty. A private one shows only its number and how it ended. An ask that was
+answered is not in the line: that one is settled. The status bar shows the number of changes after the bell, these included.
+
 **If a question changes** after you answered it, your answer is not sent. The card opens again, says what changed and
 shows what you had answered, with your words still in the box, to commit again. If the question was closed in the
-meantime, your answer shows under the list, to read and take back. When the CTO first moves the questions from the
+meantime, your answer shows under the list on the CEO page, with the reason where the question was dropped and the record
+gives one, to read and take back. If it was closed and is open again, your
+earlier answer does not stand by itself, even where not a word has changed: look once more and commit again. The panel knows this from
+what it saw, or from a new revision or a line under "Changes" in the ask's file. If VS Code was closed all the while and the file says
+neither, it cannot know. When the CTO first moves the questions from the
 board into files of their own, look once more at what you had committed and not yet submitted. One you had submitted then stays "not recorded yet", but **Copy submitted answers again** leaves it out
 and says so.
 
@@ -205,7 +222,8 @@ puts it right.
 
 **Where it is kept.** The questions are the CTO's files, `board/decisions/asks/CEO-<n>.md` (before that folder
 exists, the "Decisions waiting" bullets of `board/BOARD.md` that begin with an ID). Your committed answers are kept
-by VS Code in this workspace on this machine, not in the project: the panel writes no project file. VS Code keeps drafts
+by VS Code in this workspace on this machine, not in the project: the panel writes no project file. There it also keeps which revision of each ask
+you last looked at, with no word of the question. VS Code keeps drafts
 with the view that holds them.
 
 ## The page of a request

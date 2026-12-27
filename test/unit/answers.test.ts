@@ -71,7 +71,7 @@ suite('answers', () => {
     assert.deepStrictEqual(check([]), { verdict: 'gone' });
     assert.deepStrictEqual(check([ask({ id: 'CEO-2', n: 2 })]), { verdict: 'gone' });
     // An old closed ask drops off the end of the list.
-    assert.deepStrictEqual(check([ask({ id: 'CEO-31', n: 31 })]), { verdict: 'closed' });
+    assert.deepStrictEqual(check([ask({ id: 'CEO-31', n: 31 })]), { verdict: 'gone' }, 'a higher number says nothing of a missing one');
     assert.deepStrictEqual(check([ask({ state: 'answered' })]), { verdict: 'closed' });
     assert.deepStrictEqual(check([ask({ state: 'withdrawn', rev: 3 })]), { verdict: 'closed' });
     assert.deepStrictEqual(check([ask({ state: 'unreadable' })]), { verdict: 'unreadable' });

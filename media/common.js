@@ -1082,6 +1082,145 @@ function clearCommittedDrafts(d, ui, save) {
   }
 }
 
+// What moved since the last look: the host remembers and marks; a view only tells it what was pressed.
+
+// Not "Back" alone: on a button that reads as navigation.
+const MARKS = { new: 'New', changed: 'Changed', back: 'Back again' };
+const DROPPED_HOW = { withdrawn: 'Withdrawn', overtaken: 'Overtaken by events', gone: 'No longer on record' };
+
+// Told to the host as seen and not yet answered: a second press before the redraw says nothing more.
+const sawSent = new Set();
+
+const seenKey = (d, a) => draftKey(d, a.id) + '|' + a.rev + '|' + a.print;
+
+/** Whether this is the first word to the host of this marked ask, as it stands on the screen. */
+function toTell(d, a) {
+  if (!a.since || sawSent.has(seenKey(d, a))) {
+    return false;
+  }
+  sawSent.add(seenKey(d, a));
+  return true;
+}
+
+const seenAs = (a) => ({ id: a.id, rev: a.rev, print: a.print });
+
+function sawAsk(d, a) {
+  if (toTell(d, a)) {
+    post(Object.assign({ type: 'sawAsk' }, seenAs(a)));
+  }
+}
+
+/** A press on a marked card, or typing in it, is a look. Caught on the way down: a link in it stops the way up. */
+function watchCard(el, d, a) {
+  if (a.since) {
+    el.addEventListener('click', (e) => {
+      const sel = window.getSelection();
+      // A drag that selects words ends in a click too, and the redraw would take the selection away.
+      if (e.target.closest('button') || sel.isCollapsed || !el.contains(sel.anchorNode)) {
+        sawAsk(d, a);
+      }
+    }, true);
+    el.addEventListener('input', () => sawAsk(d, a), true);
+  }
+  return el;
+}
+
+/** The mark, in a word, and itself the way to say "seen" without opening anything. */
+function sinceMark(d, a) {
+  return a.since ? h('button', { class: 'btn mini since', 'data-key': 'desk:' + a.id + ':seen', title: 'Mark as seen',
+    'aria-label': a.id + ': ' + MARKS[a.since] + '. Press to mark it as seen', onclick: () => sawAsk(d, a) }, MARKS[a.since]) : null;
+}
+
+/** "1 new, 2 back"; empty where there is none. */
+function countsSaid(n) {
+  return Object.keys(MARKS).filter((k) => n[k]).map((k) => n[k] + ' ' + k).join(', ');
+}
+
+/** An older host sends no counts: nothing moved. */
+function sinceSentence(d) {
+  const said = countsSaid((d.desk && d.desk.since) || {});
+  return said ? 'Since you last looked: ' + said + '.' : '';
+}
+
+let saidSince = '';
+
+/**
+ * A screen reader hears the sentence when it changes, not at each redraw. `was` is what the live region held before
+ * this redraw: something said since then, such as a commit, is said first and not lost.
+ */
+function announceSince(d, was) {
+  const said = sinceSentence(d);
+  // A failed reading changes nothing: the sentence after it is not news.
+  if (!d.ok || said === saidSince) {
+    return;
+  }
+  const quiet = liveRegion.textContent === was;
+  if (said) {
+    announce(quiet ? said : liveRegion.textContent + ' ' + said);
+  } else if (quiet && was.endsWith(saidSince)) {
+    // All seen: the region does not go on saying what is no longer so.
+    announce('');
+  }
+  saidSince = said;
+}
+
+/**
+ * One line for what left the list; opening it is the look. The view keeps no words of a dropped ask, only which ones it
+ * opened, by project: the host goes on sending those, as they stand now and as `seen`. Of a private one only the ID and
+ * how it ended are drawn.
+ */
+function droppedLine(d, store) {
+  const project = draftKey(d, '');
+  const dropped = d.desk.dropped || [];
+  let opened = (store.ui.dropped || {})[project];
+  // Open only while something of what was opened is still sent: after a new start, or once all of it left, it is folded.
+  if (opened && !dropped.some((x) => opened.includes(x.id))) {
+    delete store.ui.dropped[project];
+    store.save();
+    opened = undefined;
+  }
+  // One dropped while the line is open joins it, and is not told as seen: you did not press for it.
+  const list = dropped.filter((x) => !x.seen || (opened && opened.includes(x.id)));
+  if (!list.length) {
+    return null;
+  }
+  const toggle = () => {
+    store.ui.dropped = store.ui.dropped || {};
+    if (opened) {
+      delete store.ui.dropped[project];
+      store.save();
+    } else {
+      const ids = list.map((x) => x.id);
+      store.ui.dropped[project] = ids;
+      store.save();
+      post({ type: 'sawDropped', ids });
+    }
+    store.render();
+  };
+  return h('div', { class: 'dropped' },
+    h('button', { class: 'link small', 'data-key': 'desk:dropped', 'aria-expanded': String(!!opened), onclick: toggle },
+      (opened ? '\u25be ' : '\u25b8 ') + 'Dropped since you last looked (' + list.length + ')'),
+    opened ? h('ul', { class: 'plain' }, list.map((x) => h('li', { class: 'wrap', 'data-dropped': x.id },
+      h('b', {}, x.id), ' ', x.private ? 'private' : x.question,
+      h('div', { class: 'small muted' }, DROPPED_HOW[x.how] + (!x.private && x.closed ? ' on ' + dayText(x.closed) : '')),
+      !x.private && x.why ? h('div', { class: 'small' }, x.why) : null))) : null);
+}
+
+/** What stands over the list in both views; nothing where nothing moved. */
+function deskMoved(d, store) {
+  const said = sinceSentence(d);
+  return [
+    said ? h('div', { class: 'since-line small' }, h('span', {}, said),
+      h('button', { class: 'link', 'data-key': 'desk:seenall', onclick: () => {
+        const asks = d.desk.open.filter((a) => toTell(d, a)).map(seenAs);
+        if (asks.length) {
+          post({ type: 'sawAll', asks });
+        }
+      } }, 'Mark all as seen')) : null,
+    droppedLine(d, store),
+  ];
+}
+
 /** Focus stays where it was; where that button is gone, it moves to the next one of the same card. */
 function restoreFocus(app, keep) {
   const all = [...app.querySelectorAll('[data-key]')];
@@ -1089,6 +1228,15 @@ function restoreFocus(app, keep) {
   const card = /^desk:([^:]+):/.exec(keep.key);
   if (!again && card) {
     again = all.find((x) => x.dataset.key.startsWith(card[0]) && !x.disabled);
+  }
+  // "Mark all as seen" goes with the marks: on to the first ask.
+  if (!again && keep.key === 'desk:seenall') {
+    again = all.find((x) => /^desk:[^:]+:(line|card)$/.test(x.dataset.key));
+  }
+  // The dropped line goes once there is nothing in it: to the heading over it, where the page has one.
+  if (!again && /^desk:(seenall|dropped|head)$/.test(keep.key) && (again = app.querySelector('h1, h2'))) {
+    again.setAttribute('tabindex', '-1');
+    again.setAttribute('data-key', 'desk:head');
   }
   if (again) {
     again.focus({ preventScroll: true });
@@ -1193,9 +1341,10 @@ function takeBackButton(d, store, a, m) {
   } }, 'Take back');
 }
 
-function askHead(a) {
+function askHead(d, a) {
   return h('div', { class: 'ask-head small' },
     h('b', {}, a.id), a.rev >= 2 ? h('span', { class: 'muted' }, 'r' + a.rev) : null,
+    sinceMark(d, a),
     a.type ? h('span', { class: 'tag' }, ASK_KINDS[a.type] || a.type) : null,
     a.blocks ? h('span', { class: 'tag blocks' }, 'Holds up work') : null);
 }
@@ -1239,16 +1388,18 @@ function committedCard(a, d, store, bare) {
     store.save();
     store.render();
   };
-  return h('article', { class: 'card desk-card committed', tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + state },
+  const card = h('article', { class: 'card desk-card committed', tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + state },
     h('div', { class: 'done-row' },
       h('div', { class: 'done-line', title: [a.question, m.choice, m.words].filter(Boolean).join('\n') },
         h('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713'),
         bare ? null : [h('b', {}, a.id), ' \u00b7 '], state + (sent ? ' \u00b7 ' : ': '), said),
+      bare ? null : sinceMark(d, a),
       h('button', { class: 'btn mini', 'data-key': 'desk:' + a.id + ':change', 'aria-label': 'Change your answer to ' + a.id, onclick: change }, 'Change'),
       takeBackButton(d, store, a, m)),
     questionLine(d, store, a),
     sent && m.held ? h('div', { class: 'small muted' }, m.held) : null,
     extra ? h('div', { class: 'small warn' }, 'You also typed words here that are not committed. Change shows them.') : null);
+  return watchCard(card, d, a);
 }
 
 /** The question on one line, whole when opened. */
@@ -1267,10 +1418,10 @@ function deskCard(a, d, store, bare) {
   const m = a.mark;
   const ui = store.ui;
   const draft = draftOf(d, ui, a.id);
-  const card = (cls, label, ...body) => h('article', { class: 'card desk-card' + cls, tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + label }, body);
+  const card = (cls, label, ...body) => watchCard(h('article', { class: 'card desk-card' + cls, tabindex: '-1', 'data-key': 'desk:' + a.id + ':card', 'data-ask': a.id, 'aria-label': a.id + ': ' + label }, body), d, a);
   if (a.state === 'unreadable') {
     return card(' unreadable', 'its record cannot be read',
-      h('div', { class: 'ask-top' }, bare ? null : askHead(Object.assign({}, a, { type: '', rev: 1 })), a.question ? h('h3', {}, a.question) : null),
+      h('div', { class: 'ask-top' }, bare ? null : askHead(d, Object.assign({}, a, { type: '', rev: 1 })), a.question ? h('h3', {}, a.question) : null),
       m ? [m.held ? h('div', { class: 'small warn' }, m.held) : null, hadAnswered(a, m)] : null,
       typed(draft) ? h('div', { class: 'had' }, h('span', { class: 'muted' }, 'What you had typed:'), h('div', { class: 'wrap own' }, draft.words)) : null,
       askRecords(a, h('span', {}, h('span', { class: 'warn' }, 'Its record cannot be read'), a.problem ? ': ' + a.problem : null)),
@@ -1388,7 +1539,7 @@ function deskCard(a, d, store, bare) {
     held ? takeBackButton(d, store, a, m) : null);
   const g = d.glossary || [];
   return card(held ? ' again' : '', a.question,
-    h('div', { class: 'ask-top' }, bare ? null : askHead(a), h('h3', {}, a.question)),
+    h('div', { class: 'ask-top' }, bare ? null : askHead(d, a), h('h3', {}, a.question)),
     changed ? h('div', { class: 'small warn' }, 'The question changed while you were answering. What you typed is still here: read it again before you commit.',
       draft.question && !a.private ? h('div', { class: 'muted wrap' }, 'When you began, it read: ' + draft.question) : null) : null,
     a.problem ? h('div', { class: 'small muted' }, 'The record has a small fault: ' + a.problem) : null,
@@ -1499,7 +1650,9 @@ function discardButton(d, store, id) {
 function markStrays(d, store) {
   return d.desk.strays.map((m) => h('article', { class: 'card desk-card again small', 'data-stray': m.id },
     h('div', {}, h('b', {}, m.id), ' \u00b7 ', m.question),
-    h('div', { class: 'wrap' }, h('span', { class: 'warn' }, m.held || 'This question is no longer open.'), m.changes ? ' What changed: ' + m.changes : null),
+    // Where its ask was dropped, the reason stands in place of what an earlier revision changed.
+    h('div', { class: 'wrap' }, h('span', { class: 'warn' }, m.held || 'This question is no longer open.'), !m.why && m.changes ? ' What changed: ' + m.changes : null),
+    m.why ? h('div', { class: 'wrap' }, m.why) : null,
     h('div', { class: 'stray-end' }, hadAnswered(null, m), takeBackButton(d, store, null, m))));
 }
 
@@ -1549,7 +1702,9 @@ function deskPanel(d, store) {
     const state = a.state === 'unreadable' ? 'unreadable' : a.mark ? a.mark.state : '';
     const mark = PANEL_MARK[state];
     const text = a.short || (a.question ? headline(a.question) : 'Its record cannot be read');
-    return h('li', {}, h('button', { class: 'panel-ask ' + state, 'data-key': 'panel:' + a.id, title: a.question, 'aria-label': a.id + ': ' + text + (mark ? ', ' + mark[1] : ''), onclick: () => {
+    const since = a.since ? MARKS[a.since] : '';
+    return h('li', {}, h('button', { class: 'panel-ask ' + state, 'data-key': 'panel:' + a.id, title: a.question, 'aria-label': a.id + ': ' + text + (mark ? ', ' + mark[1] : '') + (since ? ', ' + since.toLowerCase() : ''), onclick: () => {
+      sawAsk(d, a);
       ui.deskGoto = a.id;
       // A card of one line shows its question whole.
       ui.whole = Object.assign({}, ui.whole, { [draftKey(d, a.id)]: true });
@@ -1558,6 +1713,7 @@ function deskPanel(d, store) {
     } },
     h('span', { class: 'panel-mark', 'aria-hidden': 'true' }, mark ? mark[0] : ''),
     h('b', {}, a.id),
+    since ? h('span', { class: 'tag since' }, since) : null,
     h('span', { class: 'ellipsis' }, text)));
   }));
   const shown = !!ui.showMessage;
@@ -1583,6 +1739,7 @@ function deskPage(page, d, c, store, folded) {
   const desk = d.desk;
   page.classList.add('desk');
   page.appendChild(h('p', { class: 'lead' }, deskSentence(d, c)));
+  append(page, deskMoved(d, store));
   const main = h('div', { class: 'desk-main' }, deskOrder(desk.open).map((a) => deskCard(a, d, store)), markStrays(d, store), draftStrays(d, store),
     desk.closedTotal ? folded('closed', 'Closed asks (' + desk.closedTotal + ')', closedList(desk)) : null);
   page.appendChild(h('div', { class: 'desk-cols' }, deskPanel(d, store), main));
@@ -1605,7 +1762,14 @@ function deskSidebar(into, d, shown, accordion, store) {
     const open = !!(ui.fold && ui.fold[key]);
     const state = a.mark ? a.mark.state : '';
     const line = h('button', { class: 'xfold ask-line', 'data-key': 'desk:' + a.id + ':line', 'aria-expanded': String(open), title: a.question || 'Its record cannot be read',
-      onclick: () => (open ? setFold([key], false, store) : openOnly(key, accordion, store)) },
+      onclick: () => {
+        if (open) {
+          setFold([key], false, store);
+        } else {
+          sawAsk(d, a);
+          openOnly(key, accordion, store);
+        }
+      } },
     h('span', { class: 'chev' }, open ? '\u25be' : '\u25b8'),
     state === 'committed' || state === 'submitted' ? h('span', { class: 'tick', 'aria-hidden': 'true' }, '\u2713') : null,
     h('b', {}, a.id),
@@ -1614,7 +1778,7 @@ function deskSidebar(into, d, shown, accordion, store) {
       : h('span', { class: 'grow ellipsis' }, a.question || 'Its record cannot be read'),
     state ? h('span', { class: state === 'held' ? 'warn' : 'muted' }, words[state]) : null,
     a.blocks ? h('span', { class: 'tag blocks' }, 'holds up work') : null);
-    into.appendChild(h('div', { class: 'desk-item' }, line, open ? deskCard(a, d, store, true) : null));
+    into.appendChild(h('div', { class: 'desk-item' }, line, sinceMark(d, a), open ? deskCard(a, d, store, true) : null));
   }
   const rest = desk.open.filter((a) => !shown.includes(a));
   if (rest.length) {
@@ -1623,7 +1787,8 @@ function deskSidebar(into, d, shown, accordion, store) {
     const again = rest.filter((a) => a.mark && a.mark.state === 'held').length;
     const of = [blocking ? blocking + (blocking === 1 ? ' holds up work' : ' hold up work') : null,
       done ? countOf(done, 'committed answer') : null,
-      again ? countOf(again, 'answer') + ' to look at again' : null].filter(Boolean).join(', ');
+      again ? countOf(again, 'answer') + ' to look at again' : null,
+      countsSaid(rest.reduce((n, a) => (a.since ? Object.assign(n, { [a.since]: (n[a.since] || 0) + 1 }) : n), {}))].filter(Boolean).join(', ');
     into.appendChild(h('button', { class: 'link small', 'data-key': 'desk:more', onclick: () => post({ type: 'openTab', tab: 'ceo' }) },
       'and ' + rest.length + ' more on the CEO page' + (of ? ': ' + of : '')));
   }

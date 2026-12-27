@@ -58,7 +58,8 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
   const ctoState = roles.find((r) => r.seat === 'cto')?.state;
   // The request files are read once, for the pages and for the asks' links.
   const requests = await readRequestRecords(opts.root, warnings);
-  const asks = await safe(() => readDeskRecords(opts.root, requests ?? [], warnings), undefined, warnings, 'asks');
+  const desk = await safe(() => readDeskRecords(opts.root, requests ?? [], warnings), {}, warnings, 'asks');
+  const asks = desk.asks;
   // With an ask on record, the lines that name it fold into it and are no needs of their own.
   const needs = await safe(() => readNeeds(opts.root, briefs, ctoState, backlog.rows, asks?.asks), [], warnings, 'needs');
   const keepsList = await safe(() => keepsDecisionsList(opts.root), false, warnings, 'decisions list');
@@ -148,6 +149,7 @@ export async function buildSnapshot(opts: SnapshotOptions): Promise<Snapshot> {
     subprojects,
     needs,
     asks,
+    asksRead: desk.read,
     requests,
     keepsList,
     glossary,
@@ -174,25 +176,30 @@ async function readRequestRecords(root: string, warnings: string[]): Promise<Sna
   return at?.isDirectory() ? safe(() => readRequests(root), [], warnings, 'requests') : undefined;
 }
 
-/** The asks, and the requests their links need. A record or folder that cannot be read leaves a warning. */
-async function readDeskRecords(root: string, requests: NonNullable<Snapshot['requests']>, warnings: string[]): Promise<Snapshot['asks']> {
+/**
+ * The asks, and the requests their links need. A record or folder that cannot be read leaves a warning. `read` says
+ * which list was read, an empty one too.
+ */
+async function readDeskRecords(root: string, requests: NonNullable<Snapshot['requests']>, warnings: string[]): Promise<{ asks?: Snapshot['asks']; read?: Snapshot['asksRead'] }> {
   const dir = path.join(root, 'board', 'decisions', 'asks');
   const at = await fs.promises.lstat(dir).catch(() => undefined);
   if (at && !at.isDirectory()) {
     warnings.push('board/decisions/asks is not a folder, so the asks are read from the board.');
   }
-  const { from, asks } = await readAsks(root);
-  if (from === 'files') {
-    await fs.promises.readdir(dir).catch(() => warnings.push('The folder board/decisions/asks could not be read, so no ask is listed.'));
+  const { from, asks, unlisted, older } = await readAsks(root);
+  if (unlisted) {
+    warnings.push('The folder board/decisions/asks could not be read, so no ask is listed.');
   }
+  // With something else where the folder belongs, the board is shown but is not taken as the record of what ended.
+  const read = from === 'none' || unlisted || (at && !at.isDirectory()) ? undefined : from;
   if (from === 'none' || (from === 'board' && !asks.length)) {
-    return undefined;
+    return { read };
   }
   const bad = asks.filter((a) => a.state === 'unreadable').length;
   if (bad) {
     warnings.push(`${bad === 1 ? 'One ask\'s record' : `The records of ${bad} asks`} cannot be read; the list says why.`);
   }
-  return { from, asks, requests };
+  return { asks: { from, asks, requests, older }, read };
 }
 
 async function safe<T>(fn: () => Promise<T>, fallback: T, warnings: string[], what: string): Promise<T> {

@@ -10,7 +10,9 @@ import { teamRows } from '../data/subprojects';
 import { WORKING_SECONDS, writingNow } from '../actions/stepRules';
 import { readSettings } from '../settings';
 import { AnswerDesk, StoredAnswer } from '../actions/answerDesk';
-import { readyCount, unreadableText, waitingCount } from './desk';
+import { movedOf, readyCount, unreadableText, waitingCount } from './desk';
+import type { LastLook } from '../actions/lastLook';
+import type { Looked } from '../data/since';
 import { barScale, crossed, crossedTokens, currentTokens, CYCLE_WORDS, gaugeMarks, LINE_NAMES, namedMarks, pastSaid, shortTokens, groupedTokens, tokensText } from './gaugeLines';
 import { activityLabel, leadCard } from './viewModel';
 
@@ -86,7 +88,13 @@ function readyText(s: Snapshot, answers: Record<string, StoredAnswer>): string |
   return n ? `${countOf(n, 'answer')} ready to submit` : undefined;
 }
 
-export function statusText(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}): string {
+/** What moved, new, changed, back and dropped together: by ID only. */
+function changes(s: Snapshot, looked: Looked | undefined): string[] {
+  const { marks, dropped } = movedOf(s, looked);
+  return [...[...marks].map(([id, since]) => `${id} ${since}`), ...dropped.filter((d) => !d.seen).map((d) => `${d.id} dropped`)];
+}
+
+export function statusText(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}, looked?: Looked): string {
   const parts = ['$(organization) ATRIO'];
   if (!s.ok) {
     return `${parts[0]} $(error)`;
@@ -95,10 +103,12 @@ export function statusText(s: Snapshot, heavyWorkAt = 55, answers: Record<string
   const waiting = waitingCount(s, answers);
   const ready = readyText(s, answers);
   const unreadable = unreadableText(s)?.split(';')[0];
+  const moved = changes(s, looked).length;
+  const movedText = moved ? countOf(moved, 'change') : undefined;
   if (!s.roles.some((r) => r.sessionId)) {
     // No seat file on this machine names a window: one item, in words, rather than a dash per role.
     const bell = waiting ? `  |  $(bell) ${waiting}` : '';
-    return `${parts[0]} · no seats on this machine${team ? `  |  ${team}` : ''}${bell}${unreadable ? `  |  ${unreadable}` : ''}${ready ? `  |  ${ready}` : ''}`;
+    return `${parts[0]} · no seats on this machine${team ? `  |  ${team}` : ''}${bell}${movedText ? `  |  ${movedText}` : ''}${unreadable ? `  |  ${unreadable}` : ''}${ready ? `  |  ${ready}` : ''}`;
   }
   parts.push(...s.roles.map((r) => roleText(r, heavyWorkAt)));
   if (team) {
@@ -106,6 +116,9 @@ export function statusText(s: Snapshot, heavyWorkAt = 55, answers: Record<string
   }
   if (waiting) {
     parts.push(`$(bell) ${waiting}`);
+  }
+  if (movedText) {
+    parts.push(movedText);
   }
   if (unreadable) {
     parts.push(unreadable);
@@ -149,7 +162,7 @@ function waitingLine(s: Snapshot, decisions: number): string {
   return `Needs you: ${countOf(decisions, 'decision')} · ${countOf(next, 'next step')}.${other && !decisions ? ` ${named}.` : ''}`;
 }
 
-export function statusTooltip(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}): vscode.MarkdownString {
+export function statusTooltip(s: Snapshot, heavyWorkAt = 55, answers: Record<string, StoredAnswer> = {}, looked?: Looked): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.isTrusted = false;
   md.supportHtml = false;
@@ -179,6 +192,10 @@ export function statusTooltip(s: Snapshot, heavyWorkAt = 55, answers: Record<str
     lines.push('', s.guard.hookInSettings ? `Role guard: the hook is in ${s.guard.src.file}${s.guard.interpreterSet ? '' : '; ATRIO_PY is not in the local settings'}.` : 'Role guard: no hook in the project settings.');
   }
   lines.push('', needsLine(s, answers));
+  const moved = changes(s, looked);
+  if (moved.length) {
+    lines.push(`Since you last looked: ${moved.slice(0, 12).join(', ')}${moved.length > 12 ? ` and ${moved.length - 12} more` : ''}.`);
+  }
   lines.push('', 'Click to open the panel.');
   md.appendText(lines.join('\n'));
   return md;
@@ -224,6 +241,7 @@ export class StatusBar implements vscode.Disposable {
   constructor(
     private readonly model: PanelModel,
     private readonly answers?: AnswerDesk,
+    private readonly looked?: LastLook,
   ) {
     this.item = vscode.window.createStatusBarItem('atrio.status', vscode.StatusBarAlignment.Left, 50);
     this.item.name = 'ATRIO';
@@ -231,6 +249,9 @@ export class StatusBar implements vscode.Disposable {
     const subs = [model.onDidChange((s) => this.update(s))];
     if (answers) {
       subs.push(answers.onDidChange(() => this.model.snapshot && this.update(this.model.snapshot)) as vscode.Disposable);
+    }
+    if (looked) {
+      subs.push(looked.onDidChange(() => this.model.snapshot && this.update(this.model.snapshot)) as vscode.Disposable);
     }
     this.sub = vscode.Disposable.from(...subs);
     if (model.snapshot) {
@@ -241,8 +262,9 @@ export class StatusBar implements vscode.Disposable {
   update(s: Snapshot): void {
     const heavy = readSettings().heavyWorkAt;
     const answers = this.answers?.entries() ?? {};
-    this.item.text = statusText(s, heavy, answers);
-    this.item.tooltip = statusTooltip(s, heavy, answers);
+    const looked = this.looked?.looked();
+    this.item.text = statusText(s, heavy, answers, looked);
+    this.item.tooltip = statusTooltip(s, heavy, answers, looked);
     const hot = s.roles.some(isHot);
     this.item.backgroundColor = hot ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     this.item.show();

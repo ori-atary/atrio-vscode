@@ -3,8 +3,9 @@
 // No `vscode` import, so it runs in the unit tests; the box, the clipboard and the storage are handed in.
 
 import { Answer, answerOf, answersMessage, checkAnswer, Seen } from '../data/answers';
-import { Ask, HIDDEN, readAsks } from '../data/asks';
+import { Ask, everyAsk, HIDDEN, readAsks } from '../data/asks';
 import { readProject } from '../data/project';
+import { Snapshot } from '../data/types';
 
 export const ANSWERS_KEY = 'atrio.answers';
 export const MAX_WORDS = 20_000;
@@ -24,6 +25,8 @@ export interface StoredAnswer {
   words?: string;
   at: number;
   submittedAt?: number;
+  /** Its ask was seen to end, so it does not stand again by itself where the ask is open again. */
+  ended?: true;
 }
 
 interface ProjectAnswers {
@@ -81,6 +84,9 @@ const MOVED_HELD = `${MOVED} Look at it once more and commit again.`;
 const MOVED_SENT = `${MOVED} If you have not pasted the message yet, look at it once more and commit again.`;
 const onBoard = (a: Ask) => a.src.file === 'board/BOARD.md';
 
+const REOPENED = 'This question was closed after you answered, and is open again.';
+const REWRITTEN = 'The record of what changed in this question is not as it was when you answered.';
+
 export interface Judged {
   /** 'done': submitted, and its ask has since closed as answered or its bullet has left the board. */
   state: 'committed' | 'submitted' | 'held' | 'done';
@@ -92,14 +98,22 @@ export interface Judged {
 export function judge(s: StoredAnswer, asks: Ask[]): Judged {
   const check = checkAnswer(s.answer, s.seen, asks);
   const ask = asks.find((a) => a.id === s.answer.id);
+  // Before every other reason to let it stand: it was closed after he answered.
+  if (s.ended && ask?.state === 'open') {
+    return { state: 'held', held: REOPENED };
+  }
   if (check.verdict === 'holds') {
+    const rewritten = s.seen.changesPrint !== undefined && ask?.changesPrint !== s.seen.changesPrint;
+    if (rewritten) {
+      return { state: 'held', held: REWRITTEN };
+    }
     return { state: s.submittedAt === undefined ? 'committed' : 'submitted' };
   }
-  // On the board an answer is recorded by taking its bullet away. Once files hold the asks, a missing one says nothing.
-  if (!ask && s.submittedAt !== undefined && s.seen.from === 'board' && asks.every(onBoard)) {
+  // On the board an answer is recorded by taking its bullet away, and it stays recorded once files hold the asks.
+  if (!ask && s.submittedAt !== undefined && s.seen.from === 'board') {
     return { state: 'done' };
   }
-  if (check.verdict === 'closed' && s.submittedAt !== undefined && (!ask || ask.state === 'answered')) {
+  if (check.verdict === 'closed' && s.submittedAt !== undefined && ask?.state === 'answered') {
     return { state: 'done' };
   }
   // The record moved from a bullet to a file at the same revision: its words are written anew there, so nothing of
@@ -113,9 +127,8 @@ export function judge(s: StoredAnswer, asks: Ask[]): Judged {
         ? `The question changed since you answered (r${s.seen.rev} to r${ask.rev}).`
         : CHANGED[check.what ?? 'question']
       : check.verdict === 'closed'
-        ? ask
-          ? `This ask is closed: ${ask.state}${ask.closed ? ` on ${day(ask.closed)}` : ''}.`
-          : 'This ask is closed.'
+        ? // Closed is only ever said of an ask that is there.
+          `This ask is closed: ${ask!.state}${ask!.closed ? ` on ${day(ask!.closed)}` : ''}.`
         : check.verdict === 'gone'
           ? 'This ask is no longer on record.'
           : check.verdict === 'unreadable'
@@ -236,15 +249,44 @@ export class AnswerDesk {
     }
   }
 
+  /** Every reading, before any view draws it. */
+  async see(s: Snapshot): Promise<void> {
+    if (s.ok && s.asksRead) {
+      await this.noteEnds(everyAsk(s.asks), s.asksRead, s.builtAt);
+    }
+  }
+
+  /**
+   * Marks the answers whose ask was seen to end: its file closed, or its bullet gone from a list that was read. A
+   * missing file, or one that cannot be read, has not ended. An answer given after the reading began is not ended
+   * by it.
+   */
+  private async noteEnds(asks: Ask[], read: 'files' | 'board' | 'none', began: number): Promise<void> {
+    const ended = Object.entries(this.entries()).filter(([id, s]) => {
+      const found = asks.filter((a) => a.id === id);
+      return !s.ended && s.at <= began && (found.some((a) => !isWaiting(a)) || (!found.length && read === 'board' && s.seen.from === 'board'));
+    });
+    if (ended.length) {
+      await this.change((p) => {
+        for (const [id] of ended) {
+          p.answers[id] = { ...p.answers[id], ended: true };
+        }
+      });
+    }
+  }
+
   /** The records as they are now: the asks and the project's name. No git, no snapshot. */
   private async read() {
     const project = await readProject(this.env.root);
-    const { asks } = await readAsks(this.env.root);
+    const began = this.now();
+    const records = await readAsks(this.env.root);
+    const asks = everyAsk(records);
+    await this.noteEnds(asks, records.from, began);
     return { prefix: project.prefix, prefixRead: project.prefixRead, asks };
   }
 
   /** A view's `commitAnswer`: its fields are data, so each is checked before anything is made of it. */
-  async commit(m: { id?: unknown; print?: unknown; choice?: unknown; words?: unknown }): Promise<void> {
+  async commit(m: { id?: unknown; print?: unknown; choice?: unknown; words?: unknown }): Promise<{ id: string; rev: number; print: string } | void> {
     const no = (why: string) => this.env.ui.warn(`Nothing was committed: ${why}`);
     const { id, print, choice, words } = m;
     if (
@@ -286,7 +328,7 @@ export class AnswerDesk {
     }
     const stored: StoredAnswer = {
       answer,
-      seen: { rev: ask.rev, print: ask.print, question: ask.question, from: ask.src.file === 'board/BOARD.md' ? 'board' : 'files', ...(option ? { option: option.words } : {}) },
+      seen: { rev: ask.rev, print: ask.print, question: ask.question, from: ask.src.file === 'board/BOARD.md' ? 'board' : 'files', changesPrint: ask.changesPrint, ...(option ? { option: option.words } : {}) },
       ...(option ? { choice: [option.letter, option.words].filter(Boolean).join(': ') } : {}),
       ...(words?.trim() ? { words } : {}),
       at: this.now(),
@@ -296,6 +338,7 @@ export class AnswerDesk {
       stored.at = Math.max(stored.at, (p.answers[id]?.at ?? 0) + 1);
       p.answers[id] = stored;
     });
+    return { id, rev: ask.rev, print: ask.print };
   }
 
   async takeBack(id: unknown): Promise<void> {

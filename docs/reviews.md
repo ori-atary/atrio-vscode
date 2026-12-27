@@ -212,3 +212,17 @@ These commits were joined into one before publishing.
 | `bbf757d` | A bullet taken off the board counts as recorded | PASS-WITH-MINORS |
 | `23e025e` | Fewer git starts | FAIL ("committed and pushed" could stand after it had stopped being true; a crashed git was kept as an answer) |
 | `d027d02` | The same, after its fixes | PASS-WITH-MINORS; its first three points were mended after it |
+
+## Reviews of 0.9.0: what moved since the last look
+
+Each by a fresh reviewer who ran the code. These commits were joined into one before publishing.
+
+| Head | What | Verdict |
+|---|---|---|
+| `eba95de` | The marks and the dropped line in the views | FAIL (an opened line kept the words of an ask that turned private) |
+| `72abc6f` | The same, after its fixes | FAIL (still so for one outside the newest thirty closed asks); after it a view keeps no words of a dropped ask at all |
+| `4d7a0b4` | What is remembered, and the repairs | FAIL (a reopened ask was not counted after the move from bullets to files; past 500 closed asks an old answer could go out; an answered question could hide an open one) |
+| `ed8b3f9` | Both, joined | FAIL (a mark that no press took off; an answer given during a reading could go out for a reopened ask); after it the marks are only for asks in files |
+| `2194de5` | The whole, after its fixes | PASS-WITH-MINORS, with 720 random steps: every open ask was listed and counted |
+
+What is filed is at the end of `docs/plans/2026-12-27-0.9.0-live-decisions.md`.

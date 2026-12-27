@@ -1058,6 +1058,32 @@ export async function keepsDecisionsList(root: string): Promise<boolean> {
   return board !== null && findSection(board, /^Decisions waiting\b/i) !== undefined;
 }
 
+// The question marks of every script.
+const MARKS = '?\\u037e\\u055e\\u061f\\u1367\\u1945\\u203d\\u2047-\\u2049\\u2cfa\\u2cfb\\u2e2e\\ua60f\\ua6f7\\ufe16\\ufe56\\uff1f\\u{11143}';
+const QUESTION = new RegExp(`[\\u00bf${MARKS}]`, 'u');
+// Not the inverted mark, which opens the question its partner closes.
+const EACH_QUESTION = new RegExp(`[${MARKS}]`, 'gu');
+/** A sentence ends at its stop, with the quotes and brackets that close on it; the full-width stops need no space. */
+const SENTENCE_END = new RegExp(`(?<=[.!\\u2026${MARKS}]["'\\u201d\\u2019)\\]]*)\\s+|(?<=[\\u3002\\uff01\\uff1f])`, 'u');
+const AFTER_QUESTION = /^(?:Asked\b|Default:|Recommended:|Options:|So what:)/;
+
+/**
+ * The question of a brief's item whose answer stands behind it, in the one strict form: at most one question mark;
+ * after the first sentence only sentences that begin with "Asked", "Default:", "Recommended:", "Options:" or
+ * "So what:"; then "Answered (YYYY-MM-DD...): " and one sentence, which asks nothing and ends the item. Undefined for
+ * any other writing, a list numbered "(1) ... (2)" and a text that was cut among them: it stays a question.
+ */
+function answeredQuestion(item: string): string | undefined {
+  const m = /^(.*?\S)\s+Answered \(\d{4}-\d{2}-\d{2}[^()]*\):\s+(.*)$/.exec(item);
+  if (!m || item.endsWith('\u2026')) {
+    return undefined;
+  }
+  const [, before, answer] = m;
+  const [asked, ...rest] = before.split(SENTENCE_END).filter(Boolean);
+  const one = answer.split(SENTENCE_END).filter(Boolean).length === 1 && /[\p{L}\p{N}]/u.test(answer) && !QUESTION.test(answer);
+  return one && !before.includes('(2)') && (before.match(EACH_QUESTION)?.length ?? 0) <= 1 && rest.every((s) => AFTER_QUESTION.test(s)) ? asked : undefined;
+}
+
 /**
  * The decisions for the CEO, from the records that hold them, most authoritative first. Only those on the board's own
  * list are `listed`, and only they are said to wait: a brief or a state file may name one early, or after its answer.
@@ -1086,6 +1112,11 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
       (a) => answered || (opens.startsWith(a.id) && !/^[\w-]/.test(opens.slice(a.id.length))) || words(text, a.id) === words(a.question, a.id),
     );
   };
+  const decisionsOf = (b: BriefView) => b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : []);
+  // Each brief's decision that is answered in its own item, with its question.
+  const answered = new Map(briefs.flatMap((b) => decisionsOf(b).flatMap((d) => { const q = answeredQuestion(d.text); return q === undefined ? [] : [[d, { q, brief: b }] as const]; })));
+  // One takes a line with it only where the words are the same.
+  const settled = [...answered.values()].filter((x) => inFlight(x.brief));
   const folded = new Map<NeedItem, Ask[]>();
   const also = (into: { alsoIn?: Source[] }, src: Source) => {
     if (!(into.alsoIn ?? []).some((s) => s.file === src.file && s.line === src.line)) {
@@ -1135,12 +1166,15 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
   const cards = new Map<string, (NeedItem | undefined)[]>();
   for (const b of briefs) {
     if (inFlight(b) && b.decisionsForCeo) {
-      asked.push(b.id);
-      const items = b.decisionItems ?? [b.decisionsForCeo];
+      const items = decisionsOf(b);
+      // A brief whose every question is answered asks none: a line that only points at it is listed as it stands.
+      if (!items.every((d) => answered.has(d))) {
+        asked.push(b.id);
+      }
       cards.set(
         b.id,
         items.map((d) =>
-          add(
+          answered.has(d) ? undefined : add(
             {
             id: needId(`brief:${b.id}`, d.text),
             question: `Brief ${b.id}: ${d.text}`,
@@ -1165,6 +1199,9 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
           continue;
         }
         const src = { file: cto.file, line: item.line };
+        if (settled.some((x) => words(sentence, x.brief.id) === words(x.q, x.brief.id))) {
+          continue;
+        }
         const into = itsAsks(sentence);
         if (into.length) {
           into.forEach((a) => also(a, src));
@@ -1173,7 +1210,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         // A folded line is never invisible: the card names it, once per line.
         const fold = (card: NeedItem) => (folded.get(card) ?? [card]).forEach((into) => also(into, src));
         const askMatch = (b: BriefView) =>
-          (b.decisionItems ?? (b.decisionsForCeo ? [b.decisionsForCeo] : [])).findIndex((d) => sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
+          decisionsOf(b).findIndex((d) => !answered.has(d) && sameAsk(sentence, summarise(d.text, { briefs: [] }).what));
         // A sentence about a brief whose question is listed from the brief itself: when it asks that question (the words
         // match), it folds into that card. When it only points at it ("one question waits for the CEO"), it folds into
         // the brief's first card. Anything else ("the CEO decides which cloud vendor we pay") is listed: fail safe.
@@ -1194,7 +1231,7 @@ export async function readNeeds(root: string, briefs: BriefView[], cto: StateFil
         }
         // The brief the line is about: one its sentence names, else one its bullet names.
         const brief = briefs.find((b) => namesId(sentence, b.id)) ?? briefs.find((b) => namesId(item.text, b.id));
-        const decisions = brief ? brief.decisionItems ?? (brief.decisionsForCeo ? [brief.decisionsForCeo] : []) : [];
+        const decisions = brief ? decisionsOf(brief) : [];
         const match = brief ? askMatch(brief) : -1;
         // The same ask as a decision already on a card: the card names this line too, and it is not listed again.
         const card = brief && match >= 0 ? cards.get(brief.id)?.[match] : undefined;

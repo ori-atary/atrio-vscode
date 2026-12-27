@@ -9,6 +9,7 @@ import { Explanation, explain, modelSummary, summaryPrompt } from './actions/exp
 import { ResetSteps, StepKind } from './actions/resetSteps';
 import { Deliverer } from './actions/deliver';
 import { HelpWhat, runHelp } from './actions/help';
+import type { LastLook } from './actions/lastLook';
 import { PanelModel } from './model';
 import { readSettings } from './settings';
 import { inProject } from './data/fsutil';
@@ -31,6 +32,9 @@ export type Intent =
   | { type: 'takeBack'; id: string }
   | { type: 'submitAnswers'; uncommitted?: string[] }
   | { type: 'copyAnswersAgain' }
+  | { type: 'sawAsk'; id: string; rev: number; print: string }
+  | { type: 'sawAll'; asks: { id: string; rev: number; print: string }[] }
+  | { type: 'sawDropped'; ids: string[] }
   | { type: 'openTab'; tab: string; focus?: string }
   | { type: 'explain'; eventId: string }
   | { type: 'summarize'; eventId: string }
@@ -82,6 +86,8 @@ export class Controller {
     private readonly log: vscode.OutputChannel,
     /** The CEO's committed answers; the views draw them and listen for their changes. */
     readonly answers?: AnswerDesk,
+    /** What he last looked at, for the marks. */
+    readonly looked?: LastLook,
   ) {
     this.onSnapshot = model.onDidChange?.((snapshot) => noteEnds(snapshot, this.seenAgents));
   }
@@ -130,14 +136,26 @@ export class Controller {
           );
         case 'grill':
           return await this.grill(String(m.needId));
-        case 'commitAnswer':
-          return await this.answers?.commit(m);
+        case 'commitAnswer': {
+          // Committing an answer is a look at its ask.
+          const committed = await this.answers?.commit(m);
+          if (committed) {
+            await this.looked?.sawAsk(this.model.snapshot, committed);
+          }
+          return;
+        }
         case 'takeBack':
           return await this.answers?.takeBack(m.id);
         case 'submitAnswers':
           return await this.answers?.submit(m.uncommitted);
         case 'copyAnswersAgain':
           return await this.answers?.copyAgain();
+        case 'sawAsk':
+          return await this.looked?.sawAsk(this.model.snapshot, m);
+        case 'sawAll':
+          return await this.looked?.sawAll(this.model.snapshot, m);
+        case 'sawDropped':
+          return await this.looked?.sawDropped(this.model.snapshot, m);
         case 'openTab':
           if (/^(map|timeline|board|ceo|help|role:[a-z0-9-]{2,34})$/.test(String(m.tab)) || agentTab(String(m.tab)) || requestTab(String(m.tab))) {
             // A card on the Board to bring into view: its key, as the view model gave it. On a role's tab, the

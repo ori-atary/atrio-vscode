@@ -14,6 +14,8 @@ import { prepareText } from '../../src/actions/stepRules';
 const EXT = path.resolve(__dirname, '..', '..', '..');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ext = require('../../src/extension') as typeof import('../../src/extension');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { PanelModel } = require('../../src/model') as typeof import('../../src/model');
 const media = (f: string) => fs.readFileSync(path.join(EXT, 'media', f), 'utf8');
 const sleep = () => new Promise((r) => setTimeout(r, 20));
 const until = async (cond: () => boolean, ms = 15_000): Promise<void> => {
@@ -236,14 +238,19 @@ suite('compact-roleopt: the real buttons', function () {
   });
 
   test('a reading asked for while one is in hand comes from a build that starts after the question', async () => {
-    // A build an earlier test asked for may still be in hand; with it, all three below would share the next one.
-    await api.refresh();
-    const first = api.refresh();
-    const second = api.refresh();
-    const third = api.refresh();
-    const old = await first;
-    assert.notStrictEqual(await second, old);
-    assert.notStrictEqual(await third, old);
+    // A model of its own: a rebuild an earlier test left waiting on a timer must not start in between.
+    host.config['atrio.claudeConfigDir'] = machine;
+    const model = new PanelModel({ root: workspace, log: { appendLine: () => undefined } as never });
+    try {
+      const first = model.refresh();
+      const second = model.refresh();
+      const third = model.refresh();
+      const old = await first;
+      assert.notStrictEqual(await second, old);
+      assert.notStrictEqual(await third, old);
+    } finally {
+      model.dispose();
+    }
   });
 
   test('a user who still has the retired Safe reset setting is told once', async () => {

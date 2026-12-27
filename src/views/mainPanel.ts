@@ -36,6 +36,7 @@ export class MainPanel implements vscode.Disposable {
       model.onDidChange(() => this.post()),
       steps.onDidChange(() => this.post()),
       ...(controller.answers ? [controller.answers.onDidChange(() => this.post())] : []),
+      ...(controller.looked ? [controller.looked.onDidChange(() => this.post())] : []),
       controller.onDidExplain((x) => void this.panel?.webview.postMessage({ type: 'explanation', data: x })),
     );
     controller.openTab = (tab, focus) => this.show(tab, focus);
@@ -132,7 +133,7 @@ export class MainPanel implements vscode.Disposable {
     if (!this.panel || !snap) {
       return;
     }
-    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects, this.steps.confirmations, this.steps.pushConfirmations, this.controller.answers?.entries());
+    this.lastPosted = toView(snap, this.steps.history, readSettings(), this.model.projects, this.steps.confirmations, this.steps.pushConfirmations, this.controller.answers?.entries(), this.controller.looked?.looked());
     void this.panel.webview.postMessage(withTab ? { type: 'data', data: this.lastPosted, tab: this.tab, focus: this.focus } : { type: 'data', data: this.lastPosted });
     if (withTab && this.focus) {
       this.lastFocus = this.focus;

@@ -23,6 +23,7 @@ window.addEventListener('message', (e) => {
   }
   if (m.type === 'data') {
     data = m.data;
+    sawSent.clear();
     if (m.tab) {
       if (m.tab === 'board' && typeof m.focus === 'string') {
         focusCard(m.focus);
@@ -188,9 +189,15 @@ function render() {
   }
   // Each data message redraws the page; keep the CEO's place in a text box they are typing in.
   const act = document.activeElement;
-  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON' || act.tagName === 'ARTICLE') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop } : null;
+  const keep = act && (act.tagName === 'TEXTAREA' || act.tagName === 'INPUT' || act.tagName === 'BUTTON' || act.tagName === 'ARTICLE' || act.tagName === 'H1') && act.dataset.key ? { key: act.dataset.key, a: act.selectionStart, b: act.selectionEnd, top: act.scrollTop } : null;
+  const was = liveRegion.textContent;
   clearSentAnswers(data, ui, save);
   clearCommittedDrafts(data, ui, save);
+  // The sentence is on the CEO page: heard there, not over another tab.
+  // That nothing has moved is taken from the region whatever is shown.
+  if (ui.tab === 'ceo' || !sinceSentence(data)) {
+    announceSince(data, was);
+  }
   // A redraw keeps where the CEO had scrolled each Board column and the page.
   const same = drawnTab === ui.tab;
   const scrolls = same ? [...app.querySelectorAll('.bcol')].map((c) => [c.dataset.col, c.querySelector('.blist') ? c.querySelector('.blist').scrollTop : 0]) : [];

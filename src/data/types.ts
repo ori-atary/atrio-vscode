@@ -709,7 +709,9 @@ export interface Snapshot {
   subprojects?: SubProject[];
   needs: NeedItem[];
   /** The CEO's asks and the request records; absent when neither the asks folder nor a bullet with an ID exists. */
-  asks?: { from: 'files' | 'board'; asks: Ask[]; requests: RequestRecord[] };
+  asks?: { from: 'files' | 'board'; asks: Ask[]; requests: RequestRecord[]; older?: Ask[] };
+  /** Which list of asks this reading read, an empty one too; absent where none was read, which says nothing. */
+  asksRead?: 'files' | 'board';
   /** The request records; absent without the folder board/decisions/requests. */
   requests?: RequestRecord[];
   /** Whether the board keeps a "Decisions waiting" list. */

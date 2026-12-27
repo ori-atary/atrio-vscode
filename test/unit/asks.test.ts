@@ -471,6 +471,37 @@ suite('asks', () => {
     }
   });
 
+  test('"brought back:" is read where a bullet opens with it, at the highest revision, a private one too', async () => {
+    const changes = (text: string, fields: Record<string, string> = {}) => readAsks(project({ 'CEO-1.md': file(1, { rev: '4', ...fields }, { Changes: text }) })).then((r) => r.asks[0]);
+    const bullets = '- r4 (2026-12-27 10:00): reworded.\n- r3 (2026-12-26 10:00): brought back: the plan returned.\n  It had been withdrawn.\n- r2: brought back: once.';
+    assert.strictEqual((await changes(bullets)).broughtBack, 3);
+    assert.strictEqual((await changes('- r2 (2026-12-20 10:00): brought back: asked for.\n  - it had ended\n- r1: first')).changes, 'r2 (2026-12-20 10:00): brought back: asked for.\n  - it had ended\nr1: first', 'no stray dash after "What changed:"');
+    assert.strictEqual((await changes('- r4: brought back: no time written.')).broughtBack, 4);
+    assert.strictEqual((await changes('- r3: the colour was brought back to blue.')).broughtBack, undefined);
+    assert.strictEqual((await changes('- r3: reworded.\n  - r3: brought back: in an indented line.')).broughtBack, undefined);
+    const hidden = await changes('- r3 (2026-12-27 10:00): brought back: Private.', { private: 'yes' });
+    assert.deepStrictEqual([hidden.broughtBack, hidden.changes], [3, undefined]);
+  });
+
+  test('the fingerprint of "## Changes" moves with that part alone, and is not in the print', async () => {
+    const one = async (parts: Record<string, string>) => (await readAsks(project({ 'CEO-1.md': file(1, { private: 'yes' }, parts) }))).asks[0];
+    const [a, b] = [await one({ Changes: '- r1: a word.' }), await one({ Changes: '- r1: another.' })];
+    assert.notStrictEqual(a.changesPrint, b.changesPrint);
+    assert.strictEqual(a.print, b.print);
+    assert.match(a.changesPrint ?? '', /^[0-9a-f]{64}$/);
+  });
+
+  test('a folder of asks that cannot be listed says so, and is not an empty one', async () => {
+    const root = project({ 'CEO-1.md': file(1) });
+    const real = fs.promises.readdir;
+    fs.promises.readdir = (() => Promise.reject(new Error('no'))) as unknown as typeof real;
+    try {
+      assert.deepStrictEqual(await readAsks(root), { from: 'files', asks: [], unlisted: true });
+    } finally {
+      fs.promises.readdir = real;
+    }
+  });
+
   test('the IDs a text names', () => {
     assert.deepStrictEqual(namesAsk('Waits on CEO-3 r2, CEO-31 and (CEO-4). CEO-3.'), ['CEO-3', 'CEO-31', 'CEO-4']);
     assert.deepStrictEqual(namesAsk('CEO-31'), ['CEO-31']);
